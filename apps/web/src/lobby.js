@@ -51,7 +51,7 @@ export function createLobby({onPlay,onResume,onInvite,onAuth}){
    $('account-avatar').textContent=(account.username||'G').slice(0,1).toUpperCase();
    $('hero-sign-in').hidden=signedIn;
    $('lobby-profile').textContent=signedIn?'View profile':'Sign in';
-   $('lobby-greeting').textContent=signedIn?'Welcome back, '+account.username+'. Choose your next challenge and track your progress.':'Welcome to Chess Arena. Sign in for online matches and saved progress, or play locally as a guest.';
+   $('lobby-greeting').textContent=signedIn?'Welcome back, '+account.username+'. Ready for another match?':'Play a quick game on this device or sign in to invite a friend and save your online matches.';
    $('friend-access').textContent=signedIn?'Private rooms · WhatsApp invitations':'Sign in or create an account to play online.';
    $('play-friend').disabled=false;
    refresh();

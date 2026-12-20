@@ -1,0 +1,30 @@
+// Only device preferences are stored. Authentication stays in HttpOnly cookies.
+const defaults={speed:'normal',quality:'auto',volume:32,mute:false,coordinates:true};
+const key='arena.preferences.v1';
+export const preferences={...defaults};
+export function setupPreferences(changed){
+  const dialog=document.querySelector('#preferences');
+  let stored;
+  try{stored=JSON.parse(localStorage.getItem(key));}catch{/* Storage may be disabled. */}
+  for(const field of dialog.querySelectorAll('[name]')){
+    const name=field.name,value=stored?.[name];
+    if(typeof value===typeof defaults[name]){
+      if(field.type==='checkbox')field.checked=value;
+      else if(field.type==='range'||[...field.options].some(o=>o.value===value))field.value=value;
+    }
+    function read(){
+      preferences[name]=field.type==='checkbox'?field.checked:field.type==='range'?field.valueAsNumber:field.value;
+    }
+    read();
+    field.addEventListener('input',()=>{
+      read();
+      try{localStorage.setItem(key,JSON.stringify(preferences));}catch{
+        document.querySelector('#storage-note').textContent='Changes apply to this tab only.';
+      }
+      changed(name);
+    });
+  }
+  for(const button of document.querySelectorAll('[data-preferences]')){
+    button.addEventListener('click',()=>dialog.showModal());
+  }
+}

@@ -32,8 +32,8 @@ export function sampleMotion(track,progress){
   const phase=track.castle?clamp01(t/.40):t;
   // Keep the validated castle path. Other moves settle with zero endpoint acceleration.
   const u=track.castle?smooth(phase):phase**3*(10+phase*(-15+6*phase));
-  const lift=track.type==='n'?.95:track.castle?.28:.12;
-  return {x:x+(tx-x)*u,y:BOARD_Y+Math.sin(Math.PI*phase)**(track.castle?2:3)*lift,z:z+(tz-z)*u};
+  const lift=track.type==='n'?1.17:track.castle?.28:.12;
+  return {x:x+(tx-x)*u,y:BOARD_Y+Math.sin(Math.PI*phase)**(track.castle||track.type==='n'?2:3)*lift,z:z+(tz-z)*u};
 }
 function planStep(map,move){
   const moving=map.get(move.from);
@@ -57,7 +57,8 @@ function planStep(map,move){
   }
   if(next.has(move.to))return null;
   next.set(move.to,{...moving,square:move.to,type:move.promotion||moving.type});
-  return {move:{from:move.from,to:move.to,promotion:move.promotion},tracks,captured:captured?capturedSquare:null,
+  const sound=move.san?.endsWith('#')?'mate':move.san?.endsWith('+')?'check':move.promotion?'promote':castle?'castle':captured?'capture':'land';
+  return {sound,move:{from:move.from,to:move.to,promotion:move.promotion},tracks,captured:captured?capturedSquare:null,
     duration:castle?CASTLE_DURATION:Math.max(...tracks.map(t=>moveDuration(t.from,t.to))),next,after:[...next.values()]};
 }
 // Return [] for a repeated render, null for a discontinuity, or a validated

@@ -35,6 +35,9 @@ test('two accounts join via private link, see the same move, reconnect and resig
     await expect(left.locator('#scene')).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
     await expect(right.locator('#scene')).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
     for(const page of [left,right])await page.evaluate(()=>{window.landed=[];document.querySelector('#scene').addEventListener('arena:move-landed',e=>window.landed.push(e.detail));});
+    await expect(right.locator('#scene')).toHaveAttribute('data-orientation','b');
+    await expect(right.locator('#match-notice')).toContainText('You play Black');
+    await right.screenshot({path:'test-results/black-side.png'});
     await moveWhite(left);
     await expect(left.locator('#status')).toHaveText('Black to move');
     await expect(right.locator('#status')).toHaveText('Black to move');

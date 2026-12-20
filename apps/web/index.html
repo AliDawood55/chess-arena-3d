@@ -2,68 +2,72 @@
 <html lang="en">
 <head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"/><meta name="referrer" content="no-referrer"/><meta name="theme-color" content="#fff9ef"/><title>Chess Arena 3D — Royal Edition</title></head>
 <body>
+<div id="network" role="status" hidden></div>
 <main class="shell" id="app-shell">
   <header class="topbar">
     <div class="brand"><span class="brand-icon" aria-hidden="true">&#9812;</span><div class="brand-copy"><span class="eyebrow">CHESS ARENA</span><strong>Royal Edition<span>.</span></strong></div></div>
     <section class="account-bar" aria-label="Player account">
       <div class="account-identity"><span id="account-avatar" class="account-avatar" aria-hidden="true">G</span><div><strong id="account-name">Guest player</strong><span id="account-state" class="muted" aria-live="polite">Checking your session…</span></div></div>
-      <div class="account-actions"><button id="leaderboard-open" class="subtle" type="button">Leaderboard</button><button id="sign-in" class="subtle" type="button">Sign in</button><button id="sign-up" type="button">Create account</button><button id="profile" class="subtle" type="button" hidden>My profile</button><button id="sign-out" class="subtle" type="button" hidden>Sign out</button></div>
+      <div class="account-actions"><button class="subtle" data-preferences aria-label="Game preferences" title="Game preferences"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg></button><button id="leaderboard-open" class="subtle" type="button">Leaderboard</button><button id="sign-in" class="subtle" type="button">Sign in</button><button id="sign-up" type="button">Create account</button><button id="profile" class="subtle" type="button" hidden>My profile</button><button id="sign-out" class="subtle" type="button" hidden>Sign out</button></div>
     </section>
   </header>
   <section id="dashboard" class="dashboard" aria-labelledby="lobby-title">
     <div class="lobby-hero">
       <div class="hero-copy">
-        <div class="hero-kicker"><span></span> THE ROYAL ARENA</div>
-        <h1 id="lobby-title" tabindex="-1">Your next move<br/>starts here<span>.</span></h1>
+        <div class="hero-kicker"><span></span> STAUNTON COLLECTION</div>
+        <h1 id="lobby-title" tabindex="-1">Take your seat<span>.</span></h1>
         <p id="lobby-greeting">Welcome to Chess Arena. Challenge the computer, invite a friend, or enjoy a match on the same device.</p>
         <button id="hero-play" class="hero-button" type="button">Choose a game <span aria-hidden="true">↓</span></button>
-        <button id="hero-sign-in" class="subtle" type="button">Sign in to your account</button>
+        <button id="hero-sign-in" class="subtle" type="button">Sign in to play online</button>
       </div>
       <div class="hero-art" aria-hidden="true"></div>
     </div>
     <section id="invite-notice" class="invite-notice" hidden aria-label="Private invitation">
       <div><strong>Your friend has invited you.</strong><p class="muted">Sign in to accept the private match or open a saved game. The invitation is not redeemed automatically.</p></div><button id="invite-enter" type="button">Open invitation</button>
     </section>
-    <div class="section-heading"><div><span class="eyebrow">01 / GAME MODES</span><h2 id="mode-heading" tabindex="-1">Choose your challenge</h2></div><span class="section-note">Royal Arena &middot; 3D chess</span></div>
+    <div class="section-heading"><div><span class="eyebrow">PLAY</span><h2 id="mode-heading" tabindex="-1">Choose a match</h2></div><span class="section-note"></span></div>
     <section class="mode-grid" aria-label="Game modes">
       <article class="mode-card mode-ai">
         <div class="mode-card-top"><span class="mode-icon" aria-hidden="true">&#9822;</span><span class="mode-label">TRAINING</span></div>
-        <h3>Play vs AI</h3><p>Build your strategy against a computer opponent. Choose your level and enter the arena.</p>
-        <label for="lobby-difficulty">Difficulty</label><select id="lobby-difficulty"><option value="easy">Easy — learn the basics</option><option value="medium" selected>Medium — tactical search</option><option value="hard">Hard — Stockfish when available</option></select>
+        <h3>Play vs AI</h3><p>Practice at your own pace, from a first game to a tactical challenge.</p>
+        <label for="lobby-difficulty">Difficulty</label><select id="lobby-difficulty"><option value="easy">Easy — learn the basics</option><option value="medium" selected>Medium — tactical search</option><option value="hard">Hard — advanced</option></select>
         <button id="play-ai" type="button">Play vs AI <span aria-hidden="true">→</span></button>
       </article>
       <article class="mode-card mode-friend">
-        <div class="mode-card-top"><span class="mode-icon" aria-hidden="true">&#9818;</span><span class="mode-label">ONLINE · CASUAL</span></div>
-        <h3>Play with a friend</h3><p>Create a private match, send a WhatsApp invitation, or resume a saved online game.</p>
+        <div class="mode-card-top"><span class="mode-icon" aria-hidden="true">&#9818;</span><span class="mode-label">PRIVATE</span></div>
+        <h3>Play with a friend</h3><p>Invite a friend with a private link. Pick up your game anytime.</p>
         <p id="friend-access" class="mode-meta" aria-live="polite">Checking your account…</p>
         <button id="play-friend" type="button" disabled>Play with a friend <span aria-hidden="true">→</span></button>
       </article>
       <article class="mode-card mode-local">
-        <div class="mode-card-top"><span class="mode-icon" aria-hidden="true">&#9814;</span><span class="mode-label">OFFLINE</span></div>
-        <h3>Local two players</h3><p>Pass the controls to another player on the same device. No account or internet required.</p>
+        <div class="mode-card-top"><span class="mode-icon" aria-hidden="true">&#9814;</span><span class="mode-label">IN PERSON</span></div>
+        <h3>Local two players</h3><p>Share the board on this device. No sign-in required.</p>
         <p class="mode-meta">One board &middot; two players</p>
         <button id="play-local" class="subtle" type="button">Play locally <span aria-hidden="true">→</span></button>
       </article>
     </section>
     <div class="lobby-bottom">
       <section class="lobby-panel" aria-labelledby="stats-heading">
-        <div class="section-heading compact"><div><span class="eyebrow">02 / PROGRESSION</span><h2 id="stats-heading">Your progress</h2></div><button id="lobby-profile" class="subtle" type="button">Sign in</button></div>
+        <div class="section-heading compact"><div><span class="eyebrow">PLAYER RECORD</span><h2 id="stats-heading">Your progress</h2></div><button id="lobby-profile" class="subtle" type="button">Sign in</button></div>
         <div class="stat-grid">
           <div><span>LEVEL</span><strong id="lobby-level">—</strong></div><div><span>CASUAL WINS</span><strong id="lobby-wins">—</strong></div><div><span>ELO</span><strong id="lobby-elo">—</strong></div><div><span>COINS</span><strong id="lobby-coins">—</strong></div>
         </div>
         <p id="lobby-stats-message" class="muted" role="status">Sign in to see your progress.</p>
       </section>
       <section class="lobby-panel" aria-labelledby="recent-heading">
-        <div class="section-heading compact"><div><span class="eyebrow">03 / MATCH HISTORY</span><h2 id="recent-heading">Recent online games</h2></div></div>
+        <div class="section-heading compact"><div><span class="eyebrow">MATCH HISTORY</span><h2 id="recent-heading">Recent online games</h2></div></div>
         <p id="lobby-recent-message" class="muted" role="status">Your saved friend matches will appear here.</p>
         <div id="lobby-recent" class="recent-list"></div>
       </section>
     </div>
-    <footer>CHESS ARENA 3D &middot; ROYAL EDITION &middot; CASUAL PLAY</footer>
+    <footer>CHESS ARENA &middot; ROYAL EDITION</footer>
   </section>
   <section id="match-screen" class="match-screen" aria-label="Chess match" hidden>
-    <div id="scene" aria-label="Interactive 3D chessboard"></div>
+    <div id="scene" tabindex="0" role="application" aria-label="Chessboard. Use arrows to move, Enter to select and Escape to clear."></div>
+    <output id="square-info" aria-live="polite"></output>
     <span id="asset-status" hidden></span>
+    <div id="loading" role="status">Preparing the board…</div>
+    <div id="match-notice" role="status" hidden></div>
     <div class="hud">
       <button id="back-lobby" aria-label="Return to dashboard" title="Dashboard">
         <svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg>
@@ -92,7 +96,7 @@
         <div class="match-state"><h2 id="status" aria-live="polite">White to move</h2><p id="detail" class="muted">Choose a piece to see legal moves.</p></div>
         <div class="player-strip"><span class="player-mark light-mark" aria-hidden="true">&#9812;</span><div><span>WHITE</span><strong id="white-player">White</strong></div><span id="white-turn" class="active-turn" hidden>TURN</span></div>
         <div class="player-strip"><span class="player-mark dark-mark" aria-hidden="true">&#9818;</span><div><span>BLACK</span><strong id="black-player">Black</strong></div><span id="black-turn" class="active-turn" hidden>TURN</span></div>
-        <div class="controls"><div id="difficulty-controls" hidden><label for="difficulty">Bot difficulty</label><select id="difficulty" disabled><option value="easy">Easy / random</option><option value="medium" selected>Medium / local search</option><option value="hard">Hard / Stockfish or local search</option></select><p id="bot-engine" class="muted" aria-live="polite" hidden></p></div></div>
+        <div class="controls"><div id="difficulty-controls" hidden><label for="difficulty">Bot difficulty</label><select id="difficulty" disabled><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select><p id="bot-engine" class="muted" aria-live="polite" hidden></p></div></div>
         <section id="friend-controls" class="friend-controls" hidden>
           <span class="eyebrow">PRIVATE FRIEND MATCH</span><p class="muted">Signed-in players only. Casual, untimed, no ranking points.</p>
           <p id="friend-players" class="muted" aria-live="polite"></p>
@@ -103,13 +107,27 @@
         </section>
         <section class="history"><div class="history-title"><span>MOVE HISTORY</span><span id="count">0</span></div><ol id="moves"></ol></section>
 
-      <div class="view-actions"><button id="camera" class="subtle">Reset view</button><button id="fullscreen" class="subtle" aria-pressed="false">Full screen</button></div>
-      <p class="muted">Drag to orbit · Scroll or pinch to zoom</p>
+      <button data-preferences class="subtle">Sound, motion and graphics</button><div class="view-actions"><button id="camera" class="subtle">Reset view</button><button id="fullscreen" class="subtle" aria-pressed="false">Full screen</button></div>
+      <p class="muted">Drag to orbit · Scroll or pinch to zoom. Tab to the board, then use arrows and Enter to play.</p>
     </dialog>
   </section>
 </main>
-  <dialog id="promotion"><form method="dialog"><h2>Promote pawn</h2><p>Choose a piece.</p><div class="promo-buttons"><button value="q">Queen</button><button value="r">Rook</button><button value="b">Bishop</button><button value="n">Knight</button></div><button class="subtle" value="cancel">Cancel</button></form></dialog>
-  <dialog id="account-dialog" class="auth-dialog">
+  <dialog id="preferences" aria-labelledby="pref-title">
+    <form method="dialog">
+      <span class="eyebrow">ON THIS DEVICE</span>
+      <h2 id="pref-title">Game preferences</h2>
+      <label>Movement<select name="speed"><option value="normal">Normal</option><option value="smooth">Smooth</option><option value="fast">Fast</option><option value="disabled">Off</option></select></label>
+      <p>Reduced motion on your device takes priority.</p>
+      <label>Graphics<select name="quality"><option value="auto">Automatic</option><option value="low">Battery saver</option><option value="high">High detail</option></select></label>
+      <label><input type="checkbox" name="coordinates" checked> Show coordinates</label>
+      <label><input type="checkbox" name="mute"> Mute game sounds</label>
+      <label>Volume<input type="range" name="volume" min="0" max="100" value="32"></label>
+      <p id="storage-note" role="status">Changes are saved automatically on this device.</p>
+      <button>Done</button>
+    </form>
+  </dialog>
+  <dialog id="promotion" aria-label="Promote pawn"><form method="dialog"><h2>Promote pawn</h2><p>Choose a piece.</p><div class="promo-buttons"><button value="q">Queen</button><button value="r">Rook</button><button value="b">Bishop</button><button value="n">Knight</button></div><button class="subtle" value="cancel">Cancel</button></form></dialog>
+  <dialog id="account-dialog" class="auth-dialog" aria-labelledby="auth-heading">
     <form id="account-form">
       <span class="eyebrow">CHESS ARENA / PLAYER ACCOUNT</span><h2 id="auth-heading">Welcome back</h2>
       <p class="muted" id="auth-description">Sign in to your Arena account.</p>
@@ -122,7 +140,8 @@
       <button id="auth-close" class="subtle" type="button">Cancel</button>
     </form>
   </dialog>
-  <dialog id="profile-dialog" class="auth-dialog"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username"></h2><p id="profile-email" class="muted"></p><p id="profile-verified" class="muted"></p><section id="progression-panel" aria-label="Player progress" aria-busy="false">
+  <dialog id="profile-dialog" class="auth-dialog" aria-labelledby="profile-username"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username"></h2><p id="profile-email" class="muted"></p><p id="profile-verified" class="muted"></p><button data-preferences class="subtle">Game preferences</button><button id="logout-all" class="subtle">Sign out on all devices</button><p id="logout-error" role="alert"></p>
+  <section id="progression-panel" aria-label="Player progress" aria-busy="false">
   <p id="progression-message" class="muted" role="status">Loading progress…</p>
   <div id="progression-data" hidden>
     <div class="progress-heading"><div><span class="eyebrow">PLAYER LEVEL</span><strong id="progress-level">1</strong></div><div><span class="eyebrow">COINS</span><strong id="progress-coins">0</strong></div></div>
@@ -142,7 +161,7 @@
     <p class="muted">Badges are cosmetic. Ranked XP and coins cannot be earned in casual games.</p>
   </div>
   </section><form method="dialog"><button class="subtle">Close profile</button></form></dialog>
-  <dialog id="leaderboard-dialog" class="auth-dialog leaderboard-dialog">
+  <dialog aria-label="Leaderboard" id="leaderboard-dialog" class="auth-dialog leaderboard-dialog">
   <span class="eyebrow">CHESS ARENA / COMPETITION</span><h2>Leaderboard</h2>
   <p id="leaderboard-status" class="muted" role="status"></p>
   <div class="leaderboard-scroll"><table class="leaderboard-table"><thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Elo</th><th scope="col">Games</th></tr></thead><tbody id="leaderboard-rows"></tbody></table></div>

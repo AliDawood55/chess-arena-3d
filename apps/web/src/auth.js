@@ -13,7 +13,8 @@ function showAccount(profile,message){
   user=profile;
   clearProgression();
   $('account-name').textContent=user?user.username:'Guest player';
-  $('account-state').textContent=message||(user?'Signed in · '+(user.emailVerified?'Email verified':'Email verification coming soon'):'Local play is available without an account.');
+  $('account-state').classList.toggle('warning',!!message);
+  $('account-state').textContent=message||(user?'Signed in · '+(user.emailVerified?'Email verified':'Unverified email'):'Local play is available without an account.');
   for(const id of ['sign-in','sign-up'])$(id).hidden=!!user;
   for(const id of ['profile','sign-out'])$(id).hidden=!user;
   window.dispatchEvent(new CustomEvent('arena:account',{detail:{signedIn:!!user,username:user?.username||null}}));
@@ -46,7 +47,7 @@ $('account-form').addEventListener('submit',async event=>{
   if(mode==='register')body.username=$('username').value;
   const current=++epoch;setBusy(true);error();
   try{const profile=await request('/auth/'+mode,'POST',body);if(current===epoch){showAccount(profile);$('account-dialog').close();$('account-form').reset();}}
-  catch(e){error(e instanceof Error?e.message:'Could not sign in.');}
+  catch(e){error(e.status?e.message:'Could not reach the account service. Please try again.');}
   finally{$('password').value='';setBusy(false);}
 });
 $('profile').addEventListener('click',()=>{
@@ -55,7 +56,18 @@ $('profile').addEventListener('click',()=>{
 $('sign-out').addEventListener('click',async()=>{
   if(busy)return;const current=++epoch;setBusy(true);
   try{await request('/auth/logout','POST');if(current===epoch)showAccount(null);}
-  catch{if(current===epoch)$('account-state').textContent='Could not sign out. Please try again.';}
+  catch{if(current===epoch){$('account-state').classList.add('warning');$('account-state').textContent='Could not sign out. Please try again.';}}
+  finally{setBusy(false);}
+});
+$('logout-all').addEventListener('click',async()=>{
+  if(!user||busy||!confirm('Sign out of every session, including this device?'))return;
+  const current=++epoch;
+  setBusy(true);
+  $('logout-error').textContent='';
+  try{
+    await request('/auth/logout-all','POST');
+    if(current===epoch){$('profile-dialog').close();showAccount(null);}
+  }catch{$('logout-error').textContent='Could not sign out on all devices. Please retry.';}
   finally{setBusy(false);}
 });
 const initial=epoch;

@@ -158,3 +158,75 @@ body.playing {overflow:hidden}
 #resign-match {color:#942b23}
 @media(max-width:360px){.turn svg {display:none}}
 @media(prefers-reduced-motion:reduce){button {transition:none}}
+
+/* Paper, ink and brushed brass */
+:root {--ink:#302c26;--line:#ded9d0;--muted:#655e55;--bronze:#81531c;--paper:#fffefa;color:var(--ink);background:#f8f7f3;--shadow:0 5px 20px #43351909}
+body {background:#f8f7f3}
+.shell {width:min(92%,1280px)}
+.topbar {padding-block:22px}
+button {border-color:#dbb478;background:#ecd19f;border-radius:11px}
+button.subtle {background:var(--paper)}
+button:enabled:hover {box-shadow:0 2px 5px #302c2615}
+.brand-icon,.mode-icon {background:#f9f1e1;border-color:#e8dcc4;color:#735327}
+.brand-copy strong {font-size:1.52rem}
+.account-actions [data-preferences] {display:grid;place-items:center;padding:0;width:44px}
+.account-actions svg {width:22px;height:22px;stroke:currentColor;stroke-width:1.7;fill:none}
+#account-state.warning {display:block;max-width:240px;color:#8b3823}
+#network {background:#fff1cf;text-align:center;padding:10px}
+.lobby-hero,.mode-card,.lobby-panel {border-radius:20px}
+.lobby-hero {padding:clamp(28px,4vw,58px)}
+.hero-copy {max-width:50%}
+.hero-copy p {max-width:385px}
+.hero-copy button:first-of-type,.mode-ai button {color:white;background:#43382b;border-color:#43382b}
+.hero-kicker,.eyebrow,.mode-label {letter-spacing:.12em}
+.mode-card {gap:12px}
+.mode-card-top {margin:0}
+.mode-grid {gap:20px}
+.mode-card p {font-size:.96rem;line-height:1.55}
+.mode-card button {margin-top:4px}
+.mode-card label {margin-top:0}
+.mode-icon {font-size:1.85rem}
+#profile-dialog {width:min(94vw,540px)}
+.badge-list {list-style:none;display:grid;gap:8px;padding:0}
+.badge-list li {display:grid;padding:12px;border-radius:12px;background:#f7f4ed;font-size:.9rem}
+#progress-xp {display:block;width:100%;accent-color:#81531c}
+#preferences form {display:grid;gap:14px}
+#preferences select {margin-top:5px}
+#preferences input {accent-color:#755222;vertical-align:middle}
+#preferences input[type=checkbox]{width:20px;height:20px;min-height:0}
+#preferences label:has(input[type=checkbox]) {display:flex;gap:10px;align-items:center;min-height:44px;margin:0;cursor:pointer}
+#match-panel [data-preferences] {width:100%}
+#match-notice,#loading {position:absolute;left:50%;transform:translateX(-50%);padding:8px 15px;border-radius:22px;max-width:74vw;font-size:.88rem;background:#fffdf7f5;color:#362519;text-align:center;pointer-events:none}
+#match-notice {bottom:max(10px,env(safe-area-inset-bottom))}
+#loading {top:45%}
+#new-game {background:#f3d6a6}
+.annotations {position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.annotations span {position:absolute;transform:translate(-50%,-50%);font-size:clamp(11px,1vw,15px);font-weight:700;line-height:1;color:#302315;text-shadow:0 0 3px white,0 0 4px white}
+.target,.capture-target {background:#166645bf;border-radius:100%;width:clamp(10px,1.4vmin,19px);aspect-ratio:1;border:1px solid white}
+.capture-target {background:transparent;width:clamp(24px,6vmin,62px);border:3px solid #a63820;box-shadow:0 0 0 1px white}
+#match-panel.setup [data-preferences] {display:none}
+@media(max-width:900px){
+  .hero-copy {max-width:66%}
+  .account-identity:has(.warning) {display:flex}
+}
+@media(max-width:620px){
+  .topbar {gap:12px;padding-block:14px}
+  .hero-copy {max-width:none}
+  .lobby-hero {padding:142px 19px 22px}
+  .hero-copy p {margin:12px 0 16px}
+  .hero-copy button {padding-inline:10px}
+  .account-actions {justify-content:flex-start}
+  .mode-card {padding:20px}
+  .mode-grid {gap:13px}
+  .section-heading {margin:24px 0 14px}
+  .compact {margin-top:0}
+  .turn {height:auto;min-height:44px}
+}
+@media(max-height:530px) and (min-aspect-ratio:3/2){
+  #match-notice {left:max(8px,env(safe-area-inset-left));transform:none;max-width:19%;font-size:.76rem;padding:5px}
+}
+
+#scene:focus-visible {outline-offset:-4px}
+.cursor {width:clamp(23px,6vmin,54px);aspect-ratio:1;border:3px solid #144e94;box-shadow:0 0 0 2px white;border-radius:30%}
+#square-info:not(:empty) {position:fixed;left:12px;bottom:12px;color:#162a40;background:white;padding:8px;border-radius:10px;font-size:.8rem}
+@media(max-width:680px){#square-info:not(:empty){bottom:64px}}

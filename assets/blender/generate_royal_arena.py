@@ -224,11 +224,11 @@ def staunton_head(kind, body, h):
                 v.co.z+=.119*(.5+.5*math.cos(8*a))**2
         crown.data.update()
         return [crown,sphere('Diadem',(0,0,h+.156),(.149,.149,.137),body),
-                sphere('Queen tip',(0,0,h+.326),(.064,)*3,body,16)]
+                sphere('Queen tip',(0,0,h+.326),(.064,)*3,gold,16)]
     return [lathe('King crown',[(.13,h),(.207,h+.058),(.215,h+.11),(.194,h+.155),
                 (.143,h+.193),(.065,h+.21)],body),
-            box('Cross stem',(.086,.082,.31),(0,0,h+.35),body,.012),
-            box('Cross arms',(.26,.081,.078),(0,0,h+.394),body,.012)]
+            box('Cross stem',(.086,.082,.31),(0,0,h+.35),gold,.012),
+            box('Cross arms',(.26,.081,.078),(0,0,h+.394),gold,.012)]
 
 
 def piece(kind,side):
@@ -392,7 +392,10 @@ for screen in bpy.data.screens:
             view.shading.show_cavity=True
 def study_scene():
     study=bpy.data.scenes.new('Staunton | Studio')
-    study.world=scene.world
+    study.world=scene.world.copy()
+    study.world.use_nodes=True
+    background=next(node for node in study.world.node_tree.nodes if node.type=='BACKGROUND')
+    background.inputs[0].default_value=(.85,.77,.67,1)
     study.use_fake_user=True
     for row,side in enumerate('wb'):
         for i,kind in enumerate('rnbqkp'):

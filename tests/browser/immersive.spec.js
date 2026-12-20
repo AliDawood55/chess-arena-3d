@@ -47,3 +47,51 @@ test('touch arena fits the viewport and keeps every square clear of the HUD',asy
     }
   }
 });
+
+test('device preferences persist and leave the lobby free of WebGL work',async({page})=>{
+  await page.goto('/');
+  await expect(page.locator('canvas')).toHaveCount(0);
+  const button=page.getByRole('button',{name:'Game preferences',exact:true});
+  await button.focus();
+  await page.keyboard.press('Enter');
+  const prefs=page.locator('#preferences');
+  await prefs.locator('[name=speed]').selectOption('disabled');
+  await prefs.locator('[name=quality]').selectOption('low');
+  await prefs.locator('[name=mute]').check();
+  await prefs.locator('[name=coordinates]').uncheck();
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
+  await page.reload();
+  await expect(prefs.locator('[name=mute]')).toBeChecked();
+  await page.locator('#play-local').click();
+  await expect(page.locator('#scene')).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
+  await expect(page.locator('.annotations span:visible')).toHaveCount(0);
+  await page.locator('#match-menu').click();
+  await page.locator('#match-panel [data-preferences]').click();
+  await expect(prefs.locator('[name=quality]')).toHaveValue('low');
+  await expect(prefs.locator('[name=speed]')).toHaveValue('disabled');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#match-panel')).toBeVisible();
+});
+
+test('keyboard selects a legal target, clears and plays with fast motion',async({page})=>{
+  await page.goto('/');
+  await page.locator('.account-actions [data-preferences]').click();
+  await page.locator('[name=speed]').selectOption('fast');
+  await page.locator('#preferences button').click();
+  await page.locator('#play-local').click();
+  const board=page.locator('#scene');
+  await expect(board).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
+  await page.evaluate(()=>{
+    document.querySelector('#scene').addEventListener('arena:move-landed',e=>window.duration=e.detail.duration);
+  });
+  await page.keyboard.press('Tab');
+  await board.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.target:visible')).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.target:visible')).toHaveCount(0);
+  for(const key of ['Enter','ArrowUp','ArrowUp','Enter'])await page.keyboard.press(key);
+  await expect(page.locator('#moves')).toContainText('e4');
+  await expect.poll(()=>page.evaluate(()=>window.duration)).toBe(506);
+});

@@ -1,3 +1,6 @@
+import {annotations} from './annotations.js';
+import {preferences} from './preferences.js';
+import {cue} from './audio.js';
 import { frameBoard } from './framing.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -6,7 +9,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { BOARD_Y, MAX_CATCH_UP, boardKey, planTransitions, sampleMotion, squarePosition as pos } from './motion.js';
 const FILES='abcdefgh';
 const mesh=(geometry,material,x,y,z)=>{const m=new THREE.Mesh(geometry,material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;return m;};
-// All six silhouettes are procedural placeholder geometry, replaceable by GLB assets later.
+// Lightweight fallback used while the GLBs load or when the collection is unavailable.
 const profiles={p:[[.25,0],[.30,.07],[.23,.16],[.13,.38],[.17,.43]],r:[[.32,0],[.36,.08],[.25,.18],[.22,.48],[.32,.53],[.32,.65]],n:[[.3,0],[.34,.08],[.23,.17],[.19,.43],[.22,.56]],b:[[.31,0],[.34,.08],[.24,.18],[.12,.5],[.20,.54],[.20,.59]],q:[[.34,0],[.38,.08],[.26,.18],[.13,.66],[.26,.73],[.29,.83]],k:[[.34,0],[.38,.08],[.27,.18],[.15,.69],[.24,.76],[.24,.83]]};
 function makePiece(type,material){
  const g=new THREE.Group();
@@ -51,14 +54,18 @@ function windowLight(){
 }
 
 export function createBoard(host,onSquare){
+ let black=false,hallRoot;
+ const overlay=annotations(host);
+ host.dataset.orientation='w';
+ const fallbackResources=new Set();
  const scene=new THREE.Scene();scene.background=new THREE.Color('#fff1db');scene.fog=new THREE.Fog('#fff1db',23,55);
  const camera=new THREE.PerspectiveCamera(34,1,.1,100);frameBoard(camera,host.clientWidth,host.clientHeight);
- const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.81;host.append(renderer.domElement);
+ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.81;host.append(renderer.domElement);
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
  const reflection=pmrem.fromScene(studio,.04);scene.environment=reflection.texture;scene.environmentIntensity=.48;studio.dispose();pmrem.dispose();
  host.dataset.assets='loading';const assetStatus=document.getElementById('asset-status');
- const showAssets=(value,message)=>{host.dataset.assets=value;if(assetStatus)assetStatus.textContent=message;};
- const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.44,0);controls.enablePan=false;controls.enableDamping=true;controls.minDistance=8;controls.maxDistance=23;controls.maxPolarAngle=Math.PI/2.15;controls.update();controls.saveState();
+ const showAssets=(value,message)=>{host.dataset.assets=value;const loading=document.getElementById('loading');if(loading)loading.hidden=true;if(assetStatus)assetStatus.textContent=message;};
+ const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.44,0);controls.enablePan=false;controls.enableDamping=true;controls.minDistance=8;controls.maxDistance=23;controls.maxPolarAngle=Math.PI/2.65;controls.update();controls.saveState();
  scene.add(new THREE.HemisphereLight(0xfff7ed,0xffd8ab,.69));
  const key=new THREE.DirectionalLight(0xffe7c8,3.2);key.position.set(-8,10,-4);key.castShadow=true;const resolution=matchMedia('(pointer:coarse)').matches?1024:2048;key.shadow.mapSize.set(resolution,resolution);key.shadow.radius=1.65;Object.assign(key.shadow.camera,{left:-10,right:10,top:12,bottom:-8,near:.1,far:34});key.shadow.bias=-.00025;key.shadow.normalBias=.012;scene.add(key);
  const daylight=windowLight();
@@ -88,6 +95,7 @@ export function createBoard(host,onSquare){
  function updateContacts(){
   let i=0;
   for(const root of pieces.children){
+   if(i>=32||!root.scale.x)continue;
    const {x,y,z}=root.position;
    const size=root.scale.x*Math.max(0,1-(y-BOARD_Y));
    contacts.setMatrixAt(i++,stamp.makeScale(size,1,size).setPosition(x,.101,z));
@@ -96,7 +104,38 @@ export function createBoard(host,onSquare){
  }
  const materials={w:mat('#f2d7aa',.25,.32),b:mat('#30313b',.45,.29)};
  const models={};for(const color of ['w','b'])for(const type of ['p','r','n','b','q','k'])models[color+type]=makePiece(type,materials[color]);
- const selectedMat=mat('#f1bc45',.13,.45),legalMat=mat('#448d82',.08,.55);
+ const selectedMat=mat('#f1bc45',.13,.45);
+ // Keyboard and pointer input share the same legal-move handler.
+ const names={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
+ let cursor='e2';
+ function showCursor(){
+  const info=document.getElementById('square-info');
+  const focused=document.activeElement===host&&host.matches(':focus-visible');
+  overlay.focus(focused?cursor:null);
+  if(info){
+   const piece=last?.board.flat().find(p=>p?.square===cursor);
+   const label=piece?(piece.color==='w'?'White ':'Black ')+names[piece.type]:'empty';
+   const hint=last?.selected===cursor?' · selected':last?.legal.includes(cursor)?' · legal move':'';
+   info.textContent=focused?cursor+' · '+label+hint:'';
+  }
+  requestFrame();
+ }
+ host.addEventListener('focus',showCursor);
+ host.addEventListener('blur',showCursor);
+ host.addEventListener('keydown',event=>{
+  const step=black?-1:1;
+  const delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,step],ArrowDown:[0,-step]}[event.key];
+  if(!delta&&!['Enter',' ','Escape'].includes(event.key))return;
+  event.preventDefault();
+  if(activeMotion)return;
+  if(delta){
+   const file=THREE.MathUtils.clamp(FILES.indexOf(cursor[0])+delta[0],0,7);
+   cursor=FILES[file]+THREE.MathUtils.clamp(Number(cursor[1])+delta[1],1,8);
+  }else if(event.key==='Escape'){
+   if(last?.selected)onSquare(last.selected);
+  }else if(!event.repeat)onSquare(cursor);
+  showCursor();
+ });
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
  renderer.domElement.addEventListener('pointerdown',e=>{down=e.button===0&&e.isPrimary&&!activeMotion?[e.clientX,e.clientY]:null;});
  renderer.domElement.addEventListener('pointercancel',()=>{down=null;});
@@ -141,24 +180,36 @@ export function createBoard(host,onSquare){
    advanceMotion(time);
    updateContacts();
    controls.update();
+   overlay.draw(camera,preferences.coordinates,black);
    renderer.render(scene,camera);
    if(activeMotion)requestFrame();
   });
  }
- controls.addEventListener('change',requestFrame);
+ controls.addEventListener('change',()=>{overlay.invalidate();requestFrame();});
  renderer.domElement.addEventListener('webglcontextrestored',requestFrame);
  const resize=()=>{
   const w=host.clientWidth,h=host.clientHeight;
   if(!w||!h)return;
   controls.reset();
-  frameBoard(camera,w,h);
+  frameBoard(camera,w,h,black);
+  overlay.invalidate();
   controls.update();
   controls.saveState();
   renderer.setSize(w,h,false);
   requestFrame();
  };
  new ResizeObserver(resize).observe(host);
+ function applyPreferences(){
+  const low=preferences.quality==='low';
+  const cap=low?1:preferences.quality==='high'?2:matchMedia('(pointer:coarse)').matches?1.25:1.5;
+  renderer.setPixelRatio(Math.min(devicePixelRatio,cap));
+  renderer.shadowMap.enabled=!low;
+  daylight.visible=!low;
+  overlay.invalidate();
+  requestFrame();
+ }
  resize();
+ applyPreferences();
 
  // Keep the logical position separate from the meshes currently in motion.
  const pieceRoots=new Map(),reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -166,6 +217,8 @@ export function createBoard(host,onSquare){
  host.dataset.motion='idle';
  function rebuildPieces(position){
   pieces.clear();pieceRoots.clear();
+  for(const resource of fallbackResources)resource.dispose();
+  fallbackResources.clear();
   for(const p of position.flat()){
    if(!p)continue;
    const root=models[p.color+p.type].clone(),[x,z]=pos(p.square);
@@ -177,7 +230,8 @@ export function createBoard(host,onSquare){
   const key=(selected||'')+';'+legal.join(',');
   if(!force&&key===lastHighlight)return;
   lastHighlight=key;
-  for(const [square,obj] of squares)obj.material=square===selected?selectedMat:legal.includes(square)?legalMat:baseMaterials.get(square);
+  overlay.highlight(legal,pieceRoots);
+  for(const [square,obj] of squares)obj.material=square===selected?selectedMat:baseMaterials.get(square);
   requestFrame();
  }
  function cancelMotion(){
@@ -187,6 +241,7 @@ export function createBoard(host,onSquare){
   cancelMotion();rebuildPieces(position);requestFrame();
  }
  function resetMotion(){
+  cursor=black?'e7':'e2';
   cancelMotion();last=null;lastHighlight='';
  }
  function startNext(){
@@ -195,25 +250,39 @@ export function createBoard(host,onSquare){
   const tracks=step.tracks.map(track=>({track,root:pieceRoots.get(track.from)}));
   const captured=step.captured?pieceRoots.get(step.captured):null;
   if(tracks.some(t=>!t.root)||(step.captured&&!captured)){if(last)snap(last.board);return;}
-  activeMotion={step,tracks,captured,captureScale:captured?.scale.clone(),start:null};
+  const duration=Math.round(step.duration*({normal:1,fast:.55,smooth:1.24}[preferences.speed]||1));
+  const promoted=step.move.promotion?models[step.after.find(p=>p.square===step.move.to).color+step.move.promotion].clone():null;
+  cue('move');
+  activeMotion={duration,promoted,step,tracks,captured,captureScale:captured?.scale.clone(),start:null};
   down=null;host.dataset.motion='moving';requestFrame();
  }
  function advanceMotion(time){
   const active=activeMotion;if(!active)return;
   if(active.start===null)active.start=time;
-  const progress=Math.min(1,(time-active.start)/active.step.duration);
+  const progress=Math.min(1,(time-active.start)/active.duration);
   for(const {track,root} of active.tracks){
    const point=sampleMotion(track,progress);root.position.set(point.x,point.y,point.z);
   }
+  if(active.promoted&&progress>.75){
+   const pawn=active.tracks[0].root;
+   const phase=THREE.MathUtils.smoothstep(progress,.75,1);
+   pawn.scale.setScalar(phase<.5?1-.9*phase:0);
+   if(phase>=.5){
+    if(!active.promoted.parent)pieces.add(active.promoted);
+    active.promoted.position.copy(pawn.position);
+    active.promoted.scale.setScalar(.9*phase+.1);
+   }
+  }
   if(active.captured){
    // Remove the captured piece close to contact; do not mutate shared materials.
-   const fade=THREE.MathUtils.smoothstep(progress,.48,.86);
+   const fade=THREE.MathUtils.smoothstep(progress,.28,.58);
    const scale=1-fade;
    active.captured.scale.copy(active.captureScale).multiplyScalar(scale);
   }
   if(progress>=1){
    rebuildPieces(active.step.after);activeMotion=null;
-   host.dispatchEvent(new CustomEvent('arena:move-landed',{detail:{...active.step.move,duration:active.step.duration}}));
+   cue(active.step.sound);
+   host.dispatchEvent(new CustomEvent('arena:move-landed',{detail:{...active.step.move,duration:active.duration}}));
    if(queue.length)startNext();else host.dataset.motion='idle';
   }
  }
@@ -225,12 +294,13 @@ export function createBoard(host,onSquare){
    const steps=planTransitions(prior.board,position,prior.history,history);
    if(steps===null){snap(position);}
    else if(steps.length){
-    if(reducedMotion.matches||queue.length+(activeMotion?1:0)+steps.length>MAX_CATCH_UP){snap(position);}
+    if(reducedMotion.matches||preferences.speed==='disabled'||queue.length+(activeMotion?1:0)+steps.length>MAX_CATCH_UP){snap(position);if(steps.length===1)cue(steps[0].sound);}
     else{queue.push(...steps);startNext();}
    }
    else if(boardKey(prior.board)!==boardKey(position)){snap(position);}
   }
   highlight(selected,legal,!prior);
+  if(document.activeElement===host)showCursor();
  }
  reducedMotion.addEventListener('change',()=>{if(reducedMotion.matches&&last)snap(last.board);});
  async function loadRoyal(){
@@ -245,7 +315,7 @@ export function createBoard(host,onSquare){
     const assets=await Promise.all([...keys,'board','hall'].map(async k=>[k,(await loader.loadAsync(base+k+'.glb')).scene]));
     const map=new Map(assets);
     for(const [name,root] of assets){
-      root.traverse(obj=>{if(obj.isMesh){obj.castShadow=!/pavement|wall/i.test(obj.name);obj.receiveShadow=true;}});
+      root.traverse(obj=>{if(obj.isMesh){obj.castShadow=!/paving|satin|wall/i.test(obj.name);obj.receiveShadow=true;}});
       if(keys.includes(name)){
         const bounds=new THREE.Box3().setFromObject(root),size=bounds.getSize(new THREE.Vector3());
         if(bounds.isEmpty()||size.x>.95||size.z>.95||size.y<.4||size.y>1.6||Math.abs(bounds.min.y)>.035)throw Error('Invalid piece scale: '+name);
@@ -264,17 +334,23 @@ export function createBoard(host,onSquare){
       const center=new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3()),[x,z]=pos(name);
       if(Math.abs(center.x-x)>.025||Math.abs(center.z-z)>.025||Math.abs(center.y-.055)>.025)throw Error('Square coordinate mismatch: '+name);
     }
+    for(const root of [fallbackBoard,...Object.values(models)]){
+      root.traverse(obj=>{
+        if(obj.isMesh){fallbackResources.add(obj.geometry);if(obj.material!==selectedMat)fallbackResources.add(obj.material);}
+      });
+    }
     for(const k of keys)models[k]=map.get(k);
     const hall=map.get('hall');
+    hallRoot=hall;hall.rotation.y=black?Math.PI:0;
     hall.traverse(obj=>{
       if(obj.isMesh && obj.name.startsWith('Brazier_bowl')){
         const flame=new THREE.PointLight(0xff8036,18,6);
         flame.position.copy(obj.getWorldPosition(new THREE.Vector3()));
         flame.position.y+=.65;
-        scene.add(flame);
+        hall.worldToLocal(flame.position);hall.add(flame);
       }
     });
-    scene.remove(fallbackBoard);scene.add(artBoard,hall);
+    scene.remove(fallbackBoard);fallbackBoard.clear();scene.add(artBoard,hall);
     squares.clear();baseMaterials.clear();targets.length=0;
     for(const [name,obj] of artSquares){squares.set(name,obj);baseMaterials.set(name,obj.material);targets.push(obj);}
     if(last){if(!activeMotion)rebuildPieces(last.board);highlight(last.selected,last.legal,true);requestFrame();}
@@ -284,6 +360,18 @@ export function createBoard(host,onSquare){
   }
  }
  loadRoyal();
- return {resetCamera:()=>controls.reset(),update,resetMotion,isAnimating:()=>!!activeMotion};
+ function configure(name){
+  if(name==='speed'&&preferences.speed==='disabled'&&last)snap(last.board);
+  if(name==='quality'||name==='coordinates')applyPreferences();
+ }
+ function orient(side){
+  if(black===(side==='b'))return;
+  cursor=side==='b'?'e7':'e2';
+  black=side==='b';
+  if(hallRoot)hallRoot.rotation.y=black?Math.PI:0;
+  host.dataset.orientation=side;
+  resize();
+ }
+ return {resetCamera:()=>controls.reset(),configure,orient,update,resetMotion,isAnimating:()=>!!activeMotion};
 
 }

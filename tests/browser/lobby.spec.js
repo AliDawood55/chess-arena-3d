@@ -26,7 +26,7 @@ test('responsive dashboard enters an AI match with a large focusable board and r
   await expect(page.locator('#match-panel')).toBeHidden();
   expect(before.width).toBe(1440);
   expect(before.height).toBe(960);
-  await page.screenshot({path:'test-results/dashmatch-menu-match.png',fullPage:true});
+  await page.screenshot({path:'test-results/dashboard-focus-match.png',fullPage:true});
   await menu.focus();
   await page.keyboard.press('Enter');
   await expect(menu).toHaveAttribute('aria-expanded','true');
