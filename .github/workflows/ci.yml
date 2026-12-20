@@ -12,7 +12,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # Use npm ci after the first successful install and commit of package-lock.json.
       - run: npm install
+      - name: Export generated lockfile for initial review
+        run: node -e "console.log('LOCKFILE_JSON='+JSON.stringify(JSON.parse(require('fs').readFileSync('package-lock.json','utf8'))))"
       - run: npm test
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser

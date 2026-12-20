@@ -1,0 +1,30 @@
+import { test, expect } from '@playwright/test';
+import * as THREE from 'three';
+
+test('3D chess canvas renders and a legal local move changes the turn', async ({page}) => {
+  const errors=[]; page.on('pageerror', error=>errors.push(error.message));
+  await page.goto('/');
+  await expect(page.locator('#scene canvas')).toBeVisible();
+  await expect(page.locator('#status')).toHaveText('White to move');
+  const canvas = page.locator('#scene canvas');
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  const camera = new THREE.PerspectiveCamera(box.width/box.height<1.2?48:39,box.width/box.height,.1,100);
+  camera.position.set(7.4,10.4,12); camera.lookAt(0,.25,0); camera.updateMatrixWorld();
+  function project(square, y) {
+    const p = new THREE.Vector3(square.charCodeAt(0)-97-3.5,y,4.5-Number(square[1])).project(camera);
+    return {x:box.x+(p.x+1)*box.width/2,y:box.y+(1-p.y)*box.height/2};
+  }
+  const pawn=project('e2',.52), target=project('e4',.1);
+  await page.mouse.click(pawn.x,pawn.y);
+  await page.mouse.click(target.x,target.y);
+  await expect(page.locator('#status')).toHaveText('Black to move');
+  await expect(page.locator('#moves')).toContainText('e4');
+  await page.getByRole('button',{name:'Undo'}).click();
+  await expect(page.locator('#status')).toHaveText('White to move');
+  await page.locator('#mode').selectOption('bot');
+  await expect(page.locator('#difficulty')).toBeEnabled();
+  await page.getByRole('button',{name:'New game'}).click();
+  await expect(page.locator('#status')).toHaveText('White to move');
+  expect(errors).toEqual([]);
+});
