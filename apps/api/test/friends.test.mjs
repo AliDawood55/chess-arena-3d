@@ -1,0 +1,50 @@
+import test,{before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import pg from 'pg';
+import {startApp} from '../dist/app.js';
+let app,base,pool;
+const origin=process.env.APP_ORIGIN||'http://localhost:5173';
+const players=[];
+const request=(path,{method='GET',body,session,allowedOrigin=origin}={})=>fetch(base+path,{method,headers:{...(method!=='GET'?{Origin:allowedOrigin}:{}),...(body?{'Content-Type':'application/json'}:{}),...(session?{Cookie:session}:{})},...(body?{body:JSON.stringify(body)}:{})});
+async function player(){
+  const suffix=randomUUID().slice(0,8);
+  const response=await request('/auth/register',{method:'POST',body:{username:'Friend_'+suffix,email:'friend_'+suffix+'@example.test',password:'test-only-friend-password-123'}});
+  assert.equal(response.status,201);const user=await response.json();const p={id:user.id,cookie:response.headers.get('set-cookie').split(';')[0],name:user.username};players.push(p);return p;
+}
+before(async()=>{app=await startApp(0);base='http://127.0.0.1:'+app.getHttpServer().address().port+'/api/v1';pool=new pg.Pool({connectionString:process.env.DATABASE_URL});});
+after(async()=>{if(pool){const ids=players.map(p=>p.id);await pool.query('DELETE FROM games WHERE white_id=ANY($1::uuid[]) OR black_id=ANY($1::uuid[])',[ids]);await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[ids]);await pool.end();}if(app)await app.close();});
+test('private invitation, membership, turn/version checks, idempotency and persisted result',async()=>{
+  const a=await player(),b=await player(),c=await player();
+  assert.equal((await request('/games',{method:'POST',body:{}})).status,401);
+  const created=await request('/games',{method:'POST',body:{},session:a.cookie});assert.equal(created.status,201);
+  const room=await created.json(),id=room.game.id,token=room.invitation.token;
+  assert.equal(room.game.state,'waiting');assert.equal(room.game.myColor,'w');assert.equal(room.game.rated,false);
+  assert.equal((await request('/games/'+id,{session:c.cookie})).status,404);
+  assert.equal((await request('/invitations/redeem',{method:'POST',body:{token},session:a.cookie})).status,409);
+  const joined=await request('/invitations/redeem',{method:'POST',body:{token},session:b.cookie});assert.equal(joined.status,200);const start=await joined.json();assert.equal(start.state,'active');assert.equal(start.myColor,'b');assert.equal(start.version,1);
+  assert.equal((await request('/invitations/redeem',{method:'POST',body:{token},session:c.cookie})).status,409);
+  assert.equal((await request('/invitations/redeem',{method:'POST',body:{token},session:b.cookie})).status,200);
+  const path='/games/'+id+'/moves';
+  const first={from:'e2',to:'e4',expectedVersion:1,clientMoveId:randomUUID()};
+  assert.equal((await request(path,{method:'POST',body:{...first,from:'e7',to:'e5'},session:b.cookie})).status,403);
+  assert.equal((await request(path,{method:'POST',body:{...first,to:'e5'},session:a.cookie})).status,400);
+  assert.equal((await request(path,{method:'POST',body:first,session:a.cookie,allowedOrigin:'https://untrusted.invalid'})).status,403);
+  const move=await request(path,{method:'POST',body:first,session:a.cookie});assert.equal(move.status,200);const after=await move.json();assert.equal(after.version,2);assert.equal(after.moves[0].san,'e4');
+  const duplicate=await request(path,{method:'POST',body:first,session:a.cookie});assert.equal(duplicate.status,200);assert.equal((await duplicate.json()).moves.length,1);
+  assert.equal((await request(path,{method:'POST',body:{...first,to:'e3'},session:a.cookie})).status,409);
+  assert.equal((await request(path,{method:'POST',body:{from:'e7',to:'e5',expectedVersion:1,clientMoveId:randomUUID()},session:b.cookie})).status,409);
+  const simultaneous=await Promise.all(['e5','e6'].map(to=>request(path,{method:'POST',body:{from:'e7',to,expectedVersion:2,clientMoveId:randomUUID()},session:b.cookie})));
+  assert.deepEqual(simultaneous.map(r=>r.status).sort(),[200,409]);
+  const recovered=await (await request('/games/'+id,{session:a.cookie})).json();assert.equal(recovered.version,3);assert.equal(recovered.moves.length,2);
+  const list=await (await request('/games',{session:b.cookie})).json();assert.ok(list.some(g=>g.id===id));
+  const resign=await request('/games/'+id+'/resign',{method:'POST',body:{expectedVersion:3},session:b.cookie});assert.equal(resign.status,200);const end=await resign.json();assert.equal(end.result,'1-0');assert.equal(end.state,'finished');assert.equal(end.rated,false);
+});
+test('expired links cannot be redeemed and waiting games can be cancelled',async()=>{
+  const a=await player(),b=await player();
+  const room=await (await request('/games',{method:'POST',body:{},session:a.cookie})).json();
+  await pool.query("UPDATE game_invites SET expires_at=now()-interval '1 second' WHERE game_id=$1",[room.game.id]);
+  assert.equal((await request('/invitations/redeem',{method:'POST',body:{token:room.invitation.token},session:b.cookie})).status,409);
+  const response=await request('/games/'+room.game.id+'/resign',{method:'POST',body:{expectedVersion:0},session:a.cookie});
+  assert.equal(response.status,200);assert.equal((await response.json()).reason,'cancelled');
+});

@@ -1,0 +1,152 @@
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, Post, Req } from '@nestjs/common';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { Request } from 'express';
+import type { PoolClient } from 'pg';
+import { Chess } from 'chess.js';
+import { Accounts } from './accounts.js';
+import { Database } from './database.js';
+import { config } from './config.js';
+
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const square=/^[a-h][1-8]$/;
+const tokenPattern=/^[a-f0-9]{64}$/;
+const digest=(token:string)=>createHash('sha256').update(token).digest('hex');
+const inviteMs=30*60*1000;
+type GameRow={id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null};
+type MoveRow={ply:number;user_id:string;client_move_id:string;from_square:string;to_square:string;promotion:string|null;san:string;fen_after:string};
+function validId(value:unknown):string {
+  if(typeof value!=='string'||!uuid.test(value))throw new BadRequestException('Invalid identifier');
+  return value.toLowerCase();
+}
+function body(input:unknown):Record<string,unknown>{
+  if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid request body');
+  return input as Record<string,unknown>;
+}
+function version(input:unknown):number {
+  if(typeof input!=='number'||!Number.isInteger(input)||input<0||input>2147483646)throw new BadRequestException('Invalid expectedVersion');
+  return input;
+}
+function color(g:GameRow,user:string){return g.white_id===user?'w':g.black_id===user?'b':null;}
+function member(g:GameRow,user:string){if(!color(g,user))throw new NotFoundException('Game not found');}
+function summary(g:GameRow,user:string){
+  return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:false,timeControl:'untimed'};
+}
+
+@Injectable()
+export class Games {
+  constructor(private readonly db:Database){}
+  private async tx<T>(fn:(client:PoolClient)=>Promise<T>):Promise<T>{
+    const client=await this.db.pool.connect();
+    try{await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result;}
+    catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  }
+  private async row(client:PoolClient,id:string,write=false){
+    const query='SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.id=$1 '+(write?'FOR UPDATE OF g':'FOR SHARE OF g');
+    const {rows}=await client.query<GameRow>(query,[id]);
+    if(!rows[0])throw new NotFoundException('Game not found');
+    return rows[0];
+  }
+  private async moves(client:PoolClient,id:string){
+    return (await client.query<MoveRow>('SELECT ply,user_id,client_move_id,from_square,to_square,promotion,san,fen_after FROM game_moves WHERE game_id=$1 ORDER BY ply',[id])).rows;
+  }
+  private async snapshot(client:PoolClient,g:GameRow,user:string){
+    member(g,user);
+    const moves=await this.moves(client,g.id);
+    return {...summary(g,user),initialFen:g.initial_fen,moves:moves.map(m=>({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{}),san:m.san}))};
+  }
+  async list(user:string){
+    const {rows}=await this.db.pool.query<GameRow>('SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.white_id=$1 OR g.black_id=$1 ORDER BY g.created_at DESC LIMIT 20',[user]);
+    return rows.map(g=>summary(g,user));
+  }
+  async create(user:string){
+    return this.tx(async client=>{
+      await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[user]);
+      const {rows}=await client.query<{n:number}>("SELECT count(*)::int AS n FROM games WHERE (white_id=$1 OR black_id=$1) AND (state='active' OR (state='waiting' AND created_at>now()-interval '30 minutes'))",[user]);
+      if(rows[0].n>=5)throw new ConflictException('Finish or cancel a match before creating another');
+      const id=randomUUID(),fen=new Chess().fen(),token=randomBytes(32).toString('hex'),expiresAt=new Date(Date.now()+inviteMs);
+      await client.query("INSERT INTO games(id,white_id,state,initial_fen,current_fen) VALUES($1,$2,'waiting',$3,$3)",[id,user,fen]);
+      await client.query('INSERT INTO game_invites(token_hash,game_id,expires_at) VALUES($1,$2,$3)',[digest(token),id,expiresAt]);
+      return {game:await this.snapshot(client,await this.row(client,id,true),user),invitation:{token,expiresAt:expiresAt.toISOString()}};
+    });
+  }
+  async redeem(user:string,input:unknown){
+    const token=body(input).token;
+    if(typeof token!=='string'||!tokenPattern.test(token))throw new BadRequestException('Invalid invitation');
+    return this.tx(async client=>{
+      // Serialize concurrent claims of a seat; never redeem a link from a GET request.
+      const {rows}=await client.query<{game_id:string;expires_at:Date;redeemed_by:string|null}>('SELECT game_id,expires_at,redeemed_by FROM game_invites WHERE token_hash=$1 FOR UPDATE',[digest(token)]);
+      const invite=rows[0];if(!invite)throw new NotFoundException('Invitation unavailable');
+      const g=await this.row(client,invite.game_id,true);
+      if(g.white_id===user)throw new ConflictException('You cannot join your own invitation');
+      if(invite.redeemed_by===user&&g.black_id===user)return this.snapshot(client,g,user);
+      if(invite.redeemed_by||invite.expires_at.getTime()<=Date.now()||g.state!=='waiting'||g.black_id)throw new ConflictException('Invitation expired or already used');
+      await client.query("UPDATE games SET black_id=$2,state='active',version=version+1 WHERE id=$1",[g.id,user]);
+      await client.query('UPDATE game_invites SET redeemed_by=$2,redeemed_at=now() WHERE game_id=$1',[g.id,user]);
+      return this.snapshot(client,await this.row(client,g.id,true),user);
+    });
+  }
+  async get(user:string,id:string){
+    return this.tx(async client=>this.snapshot(client,await this.row(client,validId(id)),user));
+  }
+  async move(user:string,id:string,input:unknown){
+    id=validId(id);const data=body(input),expected=version(data.expectedVersion),moveId=validId(data.clientMoveId);
+    const from=data.from,to=data.to,promotion=data.promotion;
+    if(typeof from!=='string'||typeof to!=='string'||!square.test(from)||!square.test(to)||(promotion!==undefined&&(typeof promotion!=='string'||!['q','r','b','n'].includes(promotion))))throw new BadRequestException('Invalid move');
+    return this.tx(async client=>{
+      const g=await this.row(client,id,true);member(g,user);
+      const history=await this.moves(client,id);
+      const prior=history.find(m=>m.user_id===user&&m.client_move_id===moveId);
+      if(prior){
+        if(prior.from_square!==from||prior.to_square!==to||(prior.promotion||undefined)!==promotion)throw new ConflictException('Move identifier already used');
+        return this.snapshot(client,g,user);
+      }
+      if(g.state!=='active')throw new ConflictException('Game is not active');
+      if(g.version!==expected)throw new ConflictException('Game version changed; refresh and try again');
+      const chess=new Chess(g.initial_fen);
+      for(const m of history)chess.move({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{})});
+      if(chess.fen()!==g.current_fen)throw new Error('Stored game state is inconsistent');
+      if(chess.turn()!==color(g,user))throw new ForbiddenException('It is not your turn');
+      if(chess.isGameOver())throw new ConflictException('Game is over');
+      let played;
+      try{played=chess.move({from,to,...(promotion?{promotion}:{})});}catch{throw new BadRequestException('Illegal chess move');}
+      let result:string|null=null,reason:string|null=null;
+      if(chess.isCheckmate()){result=chess.turn()==='w'?'0-1':'1-0';reason='checkmate';}
+      else if(chess.isDraw()){result='1/2-1/2';reason='draw';}
+      await client.query('INSERT INTO game_moves(game_id,ply,user_id,client_move_id,from_square,to_square,promotion,san,fen_after) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,history.length+1,user,moveId,from,to,played.promotion||null,played.san,chess.fen()]);
+      await client.query("UPDATE games SET current_fen=$2,version=version+1,state=$3,result=$4,reason=$5,ended_at=CASE WHEN $3='finished' THEN now() ELSE NULL END WHERE id=$1",[id,chess.fen(),result?'finished':'active',result,reason]);
+      return this.snapshot(client,await this.row(client,id,true),user);
+    });
+  }
+  async resign(user:string,id:string,input:unknown){
+    id=validId(id);const expected=version(body(input).expectedVersion);
+    return this.tx(async client=>{
+      const g=await this.row(client,id,true);member(g,user);
+      if(g.state==='finished')return this.snapshot(client,g,user);
+      if(g.version!==expected)throw new ConflictException('Game version changed; refresh and try again');
+      const result=g.state==='waiting'?null:color(g,user)==='w'?'0-1':'1-0';
+      await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason=$3,ended_at=now() WHERE id=$1",[id,result,g.state==='waiting'?'cancelled':'resign']);
+      return this.snapshot(client,await this.row(client,id,true),user);
+    });
+  }
+}
+
+@Controller()
+export class GamesController {
+  private readonly settings=config();
+  constructor(private readonly accounts:Accounts,private readonly games:Games){}
+  private async user(req:Request,mutating=false){
+    if(mutating&&req.headers.origin!==this.settings.appOrigin)throw new ForbiddenException('Origin not allowed');
+    const prefix=this.settings.cookieName+'=';
+    const token=req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith(prefix))?.slice(prefix.length)||null;
+    return (await this.accounts.me(token)).id;
+  }
+  @Get('games') async list(@Req() req:Request){return this.games.list(await this.user(req));}
+  @Post('games') async create(@Req() req:Request){return this.games.create(await this.user(req,true));}
+  @Post('invitations/redeem') @HttpCode(200)
+  async redeem(@Req() req:Request,@Body() data:unknown){return this.games.redeem(await this.user(req,true),data);}
+  @Get('games/:id') async get(@Req() req:Request,@Param('id') id:string){return this.games.get(await this.user(req),id);}
+  @Post('games/:id/moves') @HttpCode(200)
+  async move(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){return this.games.move(await this.user(req,true),id,data);}
+  @Post('games/:id/resign') @HttpCode(200)
+  async resign(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){return this.games.resign(await this.user(req,true),id,data);}
+}
