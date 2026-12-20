@@ -30,9 +30,12 @@ jobs:
         with:
           node-version: '22'
       - name: Install Blender and native Stockfish
-        run: sudo apt-get update -qq && sudo apt-get install -y stockfish blender
+        run: sudo apt-get update -qq && sudo apt-get install -y stockfish blender python3-numpy
       - name: Generate real Blender source and GLB assets
-        run: blender --version && blender --background --python-exit-code 1 --python assets/blender/generate_royal_arena.py
+        run: |
+          blender --version
+          blender --background --python-exit-code 1 --python-expr "import numpy; print(numpy.__version__)"
+          blender --background --python-exit-code 1 --python assets/blender/generate_royal_arena.py
       - run: npm ci
       - run: npm test
       - run: npm run build
