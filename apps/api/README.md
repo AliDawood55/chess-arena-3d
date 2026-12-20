@@ -1,5 +1,5 @@
 # Accounts API (first implementation)
-NestJS + PostgreSQL. From repository root: copy .env.example to .env, docker compose up -d --wait, npm install, npm run db:migrate, npm run dev:api. In a second terminal run npm run dev and use the exact APP_ORIGIN. To test, use a disposable database: npm run test:api.
+NestJS + PostgreSQL. From repository root: copy .env.example to .env, docker compose up -d --wait, npm ci, npm run db:migrate, npm run dev:api. In a second terminal run npm run dev and use the exact APP_ORIGIN. To test, use a disposable database: npm run test:api.
 
 POST /api/v1/auth/register, /auth/login, /auth/logout and GET /api/v1/me. Browser mutations require the configured exact Origin, including login and logout. Passwords are hashed with Argon2id; opaque sessions have SHA-256 hashes in the database; session cookie is HttpOnly, SameSite=Lax and Secure with __Host- prefix in production. Login replaces the previous cookie's session. SQL is parameterized; registration is transactional. No real secrets are committed.
 

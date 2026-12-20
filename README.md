@@ -12,7 +12,7 @@ An early browser-first 3D chess prototype and modular project scaffold.
 Install Node.js 22.12+ and npm. From this repository root:
 
 ~~~sh
-npm install
+npm ci
 npm test
 npm run dev
 ~~~
@@ -21,11 +21,11 @@ Open the local URL printed by Vite (normally http://localhost:5173). npm run bui
 WebGL2 is required. This first prototype has pointer/touch controls, an English interface and no persistent local storage. The simple bot uses the UI thread; a worker is planned. Draw handling uses chess.js automatic draw detection; competition-specific draw claims will be refined for rated play. Do not deploy this as a production rated game.
 
 ## Accounts development
-The account API and UI are now included in this feature branch. Use Node 22.12+ and Docker:
+The account API and UI are included in this version. Use Node 22.12+ and Docker:
 ~~~sh
 cp .env.example .env
 docker compose up -d --wait
-npm install
+npm ci
 npm run db:migrate
 npm run dev:api
 # In a second terminal:
@@ -34,7 +34,7 @@ npm run dev
 Open the exact APP_ORIGIN (default http://localhost:5173). Registration, login, logout and profile persist to local PostgreSQL. Guest local chess works even without the API. Do not expose the development database or credentials publicly. For API and browser tests use a disposable database and run npm run db:migrate, npm run test:api, npx playwright install chromium, npm run test:browser. See apps/api/README.md for security limitations.
 
 ## Validation status
-The original foundation passed dependency installation, five chess tests and Vite build in GitHub Actions. Browser tests and account integration tests are configured; consult the latest CI result for this branch before merging. The dependency lockfile is pending generation and review. The Blender script is syntax-checked only; it still needs to be run in Blender. Accounts are implemented in this branch; email verification and recovery remain outstanding. No online match, score or reward functionality is implemented yet.
+GitHub Actions verified the local chess tests, TypeScript and Vite builds, PostgreSQL migration, account API tests and Chromium browser flows. The lockfile was generated in CI; use npm ci for repeatable installs. Check the latest workflow status for the exact commit. The Blender script is syntax-checked only; it still needs to be run in Blender. Accounts are implemented in this branch; email verification and recovery remain outstanding. No online match, score or reward functionality is implemented yet.
 
 ## Structure
 - apps/web: client prototype.
