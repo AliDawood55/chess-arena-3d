@@ -7,6 +7,7 @@ import { config, SESSION_MS } from './config.js';
 import { Database } from './database.js';
 import { Games, GamesController } from './games.js';
 import { Progression, ProgressionController } from './progression.js';
+import { StockfishEngine, AiController } from './ai.js';
 
 @Controller()
 class AccountController {
@@ -39,7 +40,7 @@ class AccountController {
     this.origin(req);await this.accounts.logout(this.token(req));res.clearCookie(this.settings.cookieName,this.cookie());
   }
 }
-@Module({controllers:[AccountController,GamesController,ProgressionController],providers:[Database,Accounts,Games,Progression]})
+@Module({controllers:[AccountController,GamesController,ProgressionController,AiController],providers:[Database,Accounts,Games,Progression,StockfishEngine]})
 class AppModule {}
 
 export async function startApp(port=3000,host='127.0.0.1'){
