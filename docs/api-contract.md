@@ -1,6 +1,6 @@
 # API and realtime contract
 
-Account registration, login, logout and GET /me are implemented; all game, invitation, ranking and realtime endpoints remain draft.
+Accounts and the initial untimed private match API are implemented. Socket events, competitive clocks, ratings, rewards and matchmaking remain draft. The MVP uses authenticated snapshot polling.
 
 Use /api/v1, JSON over HTTPS and authenticated Socket.IO connection. Server timestamps are UTC milliseconds; game ID and move ID are opaque strings. Use session cookies, never send passwords or auth tokens in invitation URLs.
 
@@ -10,15 +10,18 @@ Use /api/v1, JSON over HTTPS and authenticated Socket.IO connection. Server time
 | POST | /auth/login | Establish session |
 | POST | /auth/logout | Revoke session |
 | GET | /me | Profile and progress |
-| POST | /games | Create private or local-sync game (server checks mode) |
+| POST | /games | Create an untimed private game; return invitation token and expiry |
+| GET | /games | List the authenticated player's latest 20 private games |
+| POST | /games/:id/moves | Versioned, idempotent legal move |
+| POST | /games/:id/resign | Versioned resignation or waiting-room cancellation |
 | GET | /games/:id | Authorized game snapshot |
-| POST | /games/:id/invitations | Generate expiring private invitation |
+| POST | /games/:id/invitations | Planned: regenerate a waiting-room invitation |
 | POST | /invitations/redeem | Authenticated, transactional token redemption |
 | GET | /me/games | Game history |
 | GET | /leaderboard | Paginated ranked leaderboard |
 | GET | /me/rewards | User rewards |
 
-## Events
+## Planned realtime events (not implemented in the polling MVP)
 - Client game:join {gameId,lastSeenVersion?} -> server checks participant/allowed spectator and returns snapshot.
 - Client game:move {gameId,expectedVersion,clientMoveId,from,to,promotion?} -> ACK {ok:true,version} or {ok:false,code}.
 - Server game:state {gameId,version,fen,lastMove,turn,whiteMs,blackMs,serverNow,turnStartedAt,result?} -> only authorized room members.

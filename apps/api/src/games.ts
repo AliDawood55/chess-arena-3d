@@ -109,6 +109,7 @@ export class Games {
       if(chess.isGameOver())throw new ConflictException('Game is over');
       let played;
       try{played=chess.move({from,to,...(promotion?{promotion}:{})});}catch{throw new BadRequestException('Illegal chess move');}
+      if(played.promotion!==promotion)throw new BadRequestException('Promotion is only valid for a promoting pawn');
       let result:string|null=null,reason:string|null=null;
       if(chess.isCheckmate()){result=chess.turn()==='w'?'0-1':'1-0';reason='checkmate';}
       else if(chess.isDraw()){result='1/2-1/2';reason='draw';}
