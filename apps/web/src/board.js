@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { BOARD_Y, MAX_CATCH_UP, boardKey, planTransitions, sampleMotion, squarePosition as pos } from './motion.js';
 const FILES='abcdefgh';
-const pos=s=>[FILES.indexOf(s[0])-3.5,4.5-Number(s[1])];
 const mesh=(geometry,material,x,y,z)=>{const m=new THREE.Mesh(geometry,material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;return m;};
 // All six silhouettes are procedural placeholder geometry, replaceable by GLB assets later.
 const profiles={p:[[.25,0],[.30,.07],[.23,.16],[.13,.38],[.17,.43]],r:[[.32,0],[.36,.08],[.25,.18],[.22,.48],[.32,.53],[.32,.65]],n:[[.3,0],[.34,.08],[.23,.17],[.19,.43],[.22,.56]],b:[[.31,0],[.34,.08],[.24,.18],[.12,.5],[.20,.54],[.20,.59]],q:[[.34,0],[.38,.08],[.26,.18],[.13,.66],[.26,.73],[.29,.83]],k:[[.34,0],[.38,.08],[.27,.18],[.15,.69],[.24,.76],[.24,.83]]};
@@ -50,32 +50,98 @@ export function createBoard(host,onSquare){
  const models={};for(const color of ['w','b'])for(const type of ['p','r','n','b','q','k'])models[color+type]=makePiece(type,materials[color]);
  const selectedMat=mat('#f1bc45',.13,.45),legalMat=mat('#568e76',.08,.55);
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
- renderer.domElement.addEventListener('pointerdown',e=>{if(e.button===0)down=[e.clientX,e.clientY];});
+ renderer.domElement.addEventListener('pointerdown',e=>{if(e.button===0&&!activeMotion)down=[e.clientX,e.clientY];});
  renderer.domElement.addEventListener('pointercancel',()=>{down=null;});
- renderer.domElement.addEventListener('pointerup',e=>{if(!down)return;const d=Math.hypot(e.clientX-down[0],e.clientY-down[1]);down=null;if(d>6)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects([...pieces.children,...targets],true)[0];if(!hit)return;let obj=hit.object;while(obj&&!obj.userData.square)obj=obj.parent;if(obj)onSquare(obj.userData.square);});
+ renderer.domElement.addEventListener('pointerup',e=>{if(!down||activeMotion){down=null;return;}const d=Math.hypot(e.clientX-down[0],e.clientY-down[1]);down=null;if(d>6)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects([...pieces.children,...targets],true)[0];if(!hit)return;let obj=hit.object;while(obj&&!obj.userData.square)obj=obj.parent;if(obj)onSquare(obj.userData.square);});
  let framePending=false;
  function requestFrame(){
   if(framePending)return;
   framePending=true;
-  requestAnimationFrame(()=>{
+  requestAnimationFrame(time=>{
    framePending=false;
    if(!host.clientWidth||!host.clientHeight)return;
+   advanceMotion(time);
    controls.update();
    renderer.render(scene,camera);
+   if(activeMotion)requestFrame();
   });
  }
  controls.addEventListener('change',requestFrame);
  renderer.domElement.addEventListener('webglcontextrestored',requestFrame);
  const resize=()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.fov=camera.aspect<1.2?48:34;camera.updateProjectionMatrix();renderer.setSize(w,h,false);requestFrame();};new ResizeObserver(resize).observe(host);resize();
 
- let last=null,lastKey='';
- function update(board,selected,legal,force=false){
-  const key=board.flat().map(p=>p?p.square+p.color+p.type:'-').join('|')+';'+(selected||'')+';'+legal.join(',');
-  if(!force&&key===lastKey)return;
-  lastKey=key;last={board,selected,legal};requestFrame();
-  pieces.clear();for(const p of board.flat()){if(!p)continue;const g=models[p.color+p.type].clone();const [x,z]=pos(p.square);g.position.set(x,.102,z);if(p.color==='b')g.rotation.y=Math.PI;g.userData.square=p.square;pieces.add(g);}
-  for(const [square,obj] of squares)obj.material=square===selected?selectedMat:legal.includes(square)?legalMat:baseMaterials.get(square);
+ // Keep the logical position separate from the meshes currently in motion.
+ const pieceRoots=new Map(),reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+ let last=null,lastHighlight='',activeMotion=null,queue=[];
+ host.dataset.motion='idle';
+ function rebuildPieces(position){
+  pieces.clear();pieceRoots.clear();
+  for(const p of position.flat()){
+   if(!p)continue;
+   const root=models[p.color+p.type].clone(),[x,z]=pos(p.square);
+   root.position.set(x,BOARD_Y,z);if(p.color==='b')root.rotation.y=Math.PI;
+   root.userData.square=p.square;pieces.add(root);pieceRoots.set(p.square,root);
+  }
  }
+ function highlight(selected,legal,force=false){
+  const key=(selected||'')+';'+legal.join(',');
+  if(!force&&key===lastHighlight)return;
+  lastHighlight=key;
+  for(const [square,obj] of squares)obj.material=square===selected?selectedMat:legal.includes(square)?legalMat:baseMaterials.get(square);
+  requestFrame();
+ }
+ function cancelMotion(){
+  activeMotion=null;queue=[];down=null;host.dataset.motion='idle';
+ }
+ function snap(position){
+  cancelMotion();rebuildPieces(position);requestFrame();
+ }
+ function resetMotion(){
+  cancelMotion();last=null;lastHighlight='';
+ }
+ function startNext(){
+  if(activeMotion||!queue.length)return;
+  const step=queue.shift();
+  const tracks=step.tracks.map(track=>({track,root:pieceRoots.get(track.from)}));
+  const captured=step.captured?pieceRoots.get(step.captured):null;
+  if(tracks.some(t=>!t.root)||(step.captured&&!captured)){if(last)snap(last.board);return;}
+  activeMotion={step,tracks,captured,captureScale:captured?.scale.clone(),start:null};
+  down=null;host.dataset.motion='moving';requestFrame();
+ }
+ function advanceMotion(time){
+  const active=activeMotion;if(!active)return;
+  if(active.start===null)active.start=time;
+  const progress=Math.min(1,(time-active.start)/active.step.duration);
+  for(const {track,root} of active.tracks){
+   const point=sampleMotion(track,progress);root.position.set(point.x,point.y,point.z);
+  }
+  if(active.captured){
+   // Remove the captured piece close to contact; do not mutate shared materials.
+   const scale=1-Math.max(0,Math.min(1,(progress-.65)/.35));
+   active.captured.scale.copy(active.captureScale).multiplyScalar(scale);
+  }
+  if(progress>=1){
+   rebuildPieces(active.step.after);activeMotion=null;
+   host.dispatchEvent(new CustomEvent('arena:move-landed',{detail:{...active.step.move,duration:active.step.duration}}));
+   if(queue.length)startNext();else host.dataset.motion='idle';
+  }
+ }
+ function update(position,selected,legal,history=[]){
+  const prior=last;
+  last={board:position,selected,legal,history};
+  if(!prior){snap(position);}
+  else{
+   const steps=planTransitions(prior.board,position,prior.history,history);
+   if(steps===null){snap(position);}
+   else if(steps.length){
+    if(reducedMotion.matches||queue.length+(activeMotion?1:0)+steps.length>MAX_CATCH_UP){snap(position);}
+    else{queue.push(...steps);startNext();}
+   }
+   else if(boardKey(prior.board)!==boardKey(position)){snap(position);}
+  }
+  highlight(selected,legal,!prior);
+ }
+ reducedMotion.addEventListener('change',()=>{if(reducedMotion.matches&&last)snap(last.board);});
  async function loadRoyal(){
   const base=import.meta.env.BASE_URL+'models/royal/';
   try{
@@ -120,13 +186,13 @@ export function createBoard(host,onSquare){
     scene.remove(fallbackBoard);scene.add(artBoard,hall);
     squares.clear();baseMaterials.clear();targets.length=0;
     for(const [name,obj] of artSquares){squares.set(name,obj);baseMaterials.set(name,obj.material);targets.push(obj);}
-    if(last)update(last.board,last.selected,last.legal,true);
+    if(last){if(!activeMotion)rebuildPieces(last.board);highlight(last.selected,last.legal,true);requestFrame();}
     showAssets('royal','ROYAL ARENA / BLENDER GLB');
   }catch{
     showAssets('fallback','CLASSIC / PROCEDURAL FALLBACK');
   }
  }
  loadRoyal();
- return {resetCamera:()=>controls.reset(),update};
+ return {resetCamera:()=>controls.reset(),update,resetMotion,isAnimating:()=>!!activeMotion};
 
 }

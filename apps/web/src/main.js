@@ -21,11 +21,12 @@ function clearSelection(){
 const friend=createFriendMatch({
   isFriend,
   render:()=>render(),
-  resetBoard:()=>{clearSelection();game=createGame();},
+  resetBoard:()=>{board?.resetMotion();clearSelection();game=createGame();},
   applySnapshot:snapshot=>{
     const rebuilt=createGame(snapshot.initialFen);
     for(const move of snapshot.moves)rebuilt.move({from:move.from,to:move.to,...(move.promotion?{promotion:move.promotion}:{})});
     if(rebuilt.fen()!==snapshot.fen)throw new Error('Game state mismatch. Please reload.');
+    if(friend.snapshot()?.id!==snapshot.id)board?.resetMotion();
     clearSelection();game=rebuilt;
   }
 });
@@ -52,7 +53,7 @@ function render(){
  const moves=game.history();$('moves').replaceChildren();for(let i=0;i<moves.length;i+=2){const li=document.createElement('li');li.textContent=moves[i]+'   '+(moves[i+1]||'');$('moves').append(li);}$('moves').scrollTop=$('moves').scrollHeight;$('count').textContent=String(moves.length);
  $('undo').disabled=isFriend()||!moves.length||!!pending;$('new-game').disabled=isFriend();$('difficulty').disabled=!isBot();$('difficulty-controls').hidden=!isBot();$('local-actions').hidden=isFriend();
  friend.renderControls();
- board?.update(game.board(),selected,selected?legalMoves(game,selected).map(m=>m.to):[]);
+ board?.update(game.board(),selected,selected?legalMoves(game,selected).map(m=>m.to):[],game.history({verbose:true}));
 }
 function cancelBot(){if(botJob){botJob.abort();botJob=null;}}
 async function scheduleBot(){
@@ -78,18 +79,18 @@ function commit(from,to,promotion){
  if(playMove(game,from,to,promotion)){selected=null;render();scheduleBot();}
 }
 function selectSquare(square){
- if(!playing||game.isGameOver()||pending||(isBot()&&game.turn()==='b')||(isFriend()&&!friend.canMove(game.turn())))return;
+ if(!playing||board?.isAnimating()||game.isGameOver()||pending||(isBot()&&game.turn()==='b')||(isFriend()&&!friend.canMove(game.turn())))return;
  const p=game.get(square);if(p?.color===game.turn()){selected=selected===square?null:square;render();return;}
  if(!selected)return;const options=legalMoves(game,selected).filter(m=>m.to===square);if(!options.length)return;
  if(options.length>1){pending={from:selected,to:square};$('promotion').returnValue='cancel';$('promotion').showModal();render();return;}
  commit(selected,square,options[0].promotion);
 }
 $('promotion').addEventListener('close',()=>{const move=pending;pending=null;const choice=$('promotion').returnValue;if(move&&['q','r','b','n'].includes(choice))commit(move.from,move.to,choice);render();});
-function reset(){cancelBot();botEngine='';clearSelection();game=createGame();render();}
+function reset(){cancelBot();board?.resetMotion();botEngine='';clearSelection();game=createGame();render();}
 $('new-game').addEventListener('click',()=>{if(!isFriend())reset();});
 $('difficulty').addEventListener('change',()=>{botEngine='';if(isBot()&&game.turn()==='b'&&!game.isGameOver())scheduleBot();else render();});
 $('camera').addEventListener('click',()=>board?.resetCamera());
-$('undo').addEventListener('click',()=>{if(pending||isFriend())return;cancelBot();botEngine='';game.undo();if(isBot()&&game.turn()==='b')game.undo();selected=null;render();});
+$('undo').addEventListener('click',()=>{if(pending||isFriend())return;cancelBot();board?.resetMotion();botEngine='';game.undo();if(isBot()&&game.turn()==='b')game.undo();selected=null;render();});
 const lobby=createLobby({
   onPlay:mode=>enterGame(mode),
   onResume:id=>{if(signedIn){const url=new URL(location.href);url.hash='game='+encodeURIComponent(id);history.replaceState(null,'',url);enterGame('friend');}},
@@ -102,7 +103,7 @@ function setFocus(focused){
   $('board-focus').textContent=focused?'Show controls':'Focus board';
 }
 function showLobby({keepLink=false}={}){
-  cancelBot();botEngine='';clearSelection();
+  cancelBot();board?.resetMotion();botEngine='';clearSelection();
   if(!keepLink)friend.leave();
   playing=false;pendingFriend=false;setFocus(false);
   $('match-screen').hidden=true;$('dashboard').hidden=false;document.body.classList.remove('playing');
