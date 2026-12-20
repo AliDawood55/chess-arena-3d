@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
-const origin='http://127.0.0.1:5173';
+const origin=process.env.ARENA_TEST_ORIGIN||'http://127.0.0.1:5173';
 test('guest leaderboard and authenticated profile show real progression state',async({page})=>{
   await page.goto('/');
   await page.getByRole('button',{name:'Leaderboard',exact:true}).click();

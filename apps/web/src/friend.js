@@ -6,8 +6,8 @@ function readLink(){
   const invite=params.get('invite'),game=params.get('game');
   return {invite:invite&&validToken.test(invite)?invite:null,game:game&&validId.test(game)?game:null};
 }
-async function request(path,method='GET',data){
-  const response=await fetch('/api/v1'+path,{method,credentials:'same-origin',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json',...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+async function request(path,method='GET',data,version){
+  const response=await fetch('/api/v1'+path,{method,credentials:'same-origin',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json',...(version!=null?{'X-Game-Version':String(version)}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
   if(!response.headers.get('content-type')?.includes('application/json'))throw new Error('Game service unavailable');
   const payload=await response.json();
   if(!response.ok){const e=new Error(response.status===401?'Sign in or create an account to play with friends.':response.status>=500?'Game service unavailable. Try again.':typeof payload.message==='string'?payload.message:'Request failed');e.status=response.status;throw e;}
@@ -15,13 +15,16 @@ async function request(path,method='GET',data){
 }
 const errorText=e=>e instanceof Error?e.message:'Connection failed. Try again.';
 export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
-  let state=null,roomId=null,invite=null,share=null,busy=false,generation=0,timer=null,message='',blocked=false,polling=false;
+  let pollingFailures=0,state=null,roomId=null,invite=null,share=null,busy=false,generation=0,timer=null,message='',blocked=false,polling=false;
   function setHash(key,value){
     const url=new URL(location.href);url.hash=key?key+'='+encodeURIComponent(value):'';history.replaceState(null,'',url);
   }
   function clearTimer(){clearTimeout(timer);timer=null;}
   function setSnapshot(next){
-    if(state&&state.id===next.id&&next.version<=state.version)return;
+    if(state&&state.id===next.id&&next.version<=state.version){
+      if(next.version===state.version&&'opponentPresent' in next)state.opponentPresent=next.opponentPresent;
+      return;
+    }
     applySnapshot(next);state=next;roomId=next.id;
     if(next.state!=='waiting')share=null;
   }
@@ -29,16 +32,22 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
     state=null;share=link;invite=null;roomId=next.id;setSnapshot(next);setHash('game',next.id);message='';blocked=false;
   }
   function schedule(){
-    clearTimer();if(isFriend()&&roomId&&!busy&&!blocked&&state?.state!=='finished')timer=setTimeout(sync,1500);
+    clearTimer();if(isFriend()&&roomId&&!busy&&!blocked&&state?.state!=='finished')timer=setTimeout(sync,Math.min(15000,1500*2**pollingFailures));
   }
   async function sync(){
     if(!isFriend()||!roomId||busy||polling||blocked)return;
     const id=roomId,epoch=generation;polling=true;
     try{
-      const next=await request('/games/'+encodeURIComponent(id));
-      if(epoch===generation&&id===roomId&&!busy&&isFriend()){setSnapshot(next);if(message.startsWith('Connection'))message='';render();}
+      const next=await request('/games/'+encodeURIComponent(id),'GET',undefined,state?.version);
+      if(epoch===generation&&id===roomId&&!busy&&isFriend()){
+        const changed=!next.unchanged||state?.opponentPresent!==next.opponentPresent||pollingFailures>0;
+        pollingFailures=0;
+        setSnapshot(next);
+        if(message.startsWith('Connection'))message='';
+        if(changed)render();
+      }
     }catch(e){
-      if(epoch===generation&&id===roomId&&isFriend()){blocked=e.status===401||e.status===404;message=blocked?errorText(e):'Connection interrupted. Retrying…';render();}
+      if(epoch===generation&&id===roomId&&isFriend()){pollingFailures=Math.min(4,pollingFailures+1);blocked=e.status===401||e.status===404;message=blocked?errorText(e):'Connection interrupted. Retrying…';render();}
     }finally{polling=false;if(epoch===generation)schedule();else if(isFriend())schedule();}
   }
   async function action(fn){
@@ -48,7 +57,9 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
     catch(e){if(epoch===generation&&isFriend()){message=errorText(e);if(e.status===401)blocked=true;}}
     finally{if(epoch===generation&&isFriend()){busy=false;render();schedule();}}
   }
+  window.addEventListener('online',()=>{pollingFailures=0;clearTimer();sync();});
   function enter(){
+    pollingFailures=0;
     generation++;clearTimer();state=null;share=null;busy=false;blocked=false;message='';resetBoard();
     const link=readLink();invite=link.invite;roomId=link.game;
     if(invite)message='You received a private invitation. Sign in, then accept it.';
@@ -97,7 +108,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
   });
   return {
     hasLink:()=>!!(readLink().invite||readLink().game),
-    snapshot:()=>state,enter,leave,
+    snapshot:()=>state,connection:()=>blocked?'Sign in again':pollingFailures?'Reconnecting…':'',enter,leave,
     canMove:turn=>!!(isFriend()&&state?.state==='active'&&state.myColor===turn&&!busy&&!blocked),
     move(from,to,promotion){
       if(!state||state.state!=='active'||busy||blocked)return;
@@ -110,7 +121,8 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
     renderControls(){
       $('friend-controls').hidden=!isFriend();if(!isFriend())return;
       $('friend-players').textContent=state?state.white+' (White) vs '+(state.black||'Waiting')+' (Black) · You: '+(state.myColor==='w'?'White':'Black'):'';
-      $('create-match').disabled=busy||!!(state&&state.state!=='finished');
+      $('create-match').hidden=!!invite||!!(state&&state.state!=='finished');
+      $('create-match').disabled=busy;
       $('join-match').hidden=!invite;$('join-match').disabled=busy;
       $('load-matches').disabled=busy;$('recent-matches').disabled=busy;
       $('share-match').hidden=!(share&&state?.state==='waiting');

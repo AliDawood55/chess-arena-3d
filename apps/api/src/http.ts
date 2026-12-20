@@ -1,0 +1,51 @@
+import type {Request,Response,NextFunction} from 'express';
+import {json} from 'express';
+import {createHash,randomUUID} from 'node:crypto';
+import {config} from './config.js';
+import type {Database} from './database.js';
+
+// Atomic shared counters for production replicas. Parameters contain no raw identities.
+export async function consume(db:Database,key:string,limit:number,seconds:number){
+  const bucket=createHash('sha256').update(key).digest('hex');
+  const result=await db.pool.query(`
+    INSERT INTO request_budgets AS b VALUES ($1,1,now()+$2*interval '1 second')
+    ON CONFLICT (bucket) DO UPDATE SET
+      hits=CASE WHEN b.expires_at<=now() THEN 1 ELSE b.hits+1 END,
+      expires_at=CASE WHEN b.expires_at<=now() THEN excluded.expires_at ELSE b.expires_at END
+    WHERE b.expires_at<=now() OR b.hits<$3 RETURNING hits`,[bucket,seconds,limit]);
+  return result.rowCount===1;
+}
+
+export function boundary(db:Database){
+  const settings=config();
+  const parse=json({limit:'16kb',inflate:false,strict:true});
+  return async(req:Request,res:Response,next:NextFunction)=>{
+    const requestId=randomUUID();
+    res.set({
+      'X-Request-Id':requestId,'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+      'X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin',
+      'X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    });
+    if(settings.production)res.set('Strict-Transport-Security','max-age=31536000');
+    res.on('finish',()=>{
+      if(res.statusCode>=500)console.error(JSON.stringify({requestId,status:res.statusCode}));
+    });
+    if(req.method!=='POST')return next();
+    if(req.headers.origin!==settings.appOrigin)return res.status(403).json({message:'Origin not allowed'});
+    if((req.headers['transfer-encoding']||Number(req.headers['content-length']))&&!req.is('application/json')){
+      return res.status(415).json({message:'JSON required'});
+    }
+    if(settings.production){
+      try{
+        const auth=/\/auth\/(register|login)\/?$/i.test(req.path);
+        if(!await consume(db,(auth?'account:':'write:')+req.ip,auth?20:120,auth?900:60)){
+          return res.status(429).json({message:'Too many requests. Try again later.'});
+        }
+      }catch{return res.status(503).json({message:'Service temporarily unavailable'});}
+    }
+    parse(req,res,(err?:{status?:number})=>{
+      if(err)return res.status(err.status===413?413:err.status===415?415:400).json({message:'Invalid request body'});
+      next();
+    });
+  };
+}

@@ -1,56 +1,27 @@
 # Chess Arena 3D
 
-An early browser-first 3D chess prototype and modular project scaffold.
+A browser chess game with an ivory and charcoal Staunton set, local two-player play, computer opponents and private online games. Accounts, match history and progression use NestJS and PostgreSQL. Public ranked matchmaking is disabled.
 
-## Implemented in 0.1
-- Procedural 3D board and six distinct chess piece silhouettes, camera orbit and zoom, legal-square highlights.
-- Same-device play for two sides; local bot with random or two-ply minimax move selection.
-- Move validation, castling, en passant, promotion chooser, check/checkmate, draw detection, undo, move history.
-- Shared chess rules module and five automated test cases.
-
-## Local development
-Install Node.js 22.12+ and npm. From this repository root:
-
+## Run locally
+Use Node 22.12+, Docker and Blender with NumPy. For a fresh checkout, create the environment file only if none exists.
 ~~~sh
-npm ci
-npm test
-npm run dev
-~~~
-
-Open the local URL printed by Vite (normally http://localhost:5173). npm run build creates apps/web/dist.
-WebGL2 is required. This first prototype has pointer/touch controls, an English interface and no persistent local storage. The simple bot uses the UI thread; a worker is planned. Draw handling uses chess.js automatic draw detection; competition-specific draw claims will be refined for rated play. Do not deploy this as a production rated game.
-
-## Accounts development
-The account API and UI are included in this version. Use Node 22.12+ and Docker:
-~~~sh
-cp .env.example .env
+test -f .env || cp .env.example .env
 docker compose up -d --wait
 npm ci
+# Generate art in a separate Blender process after backing up previous outputs
+npm run art:generate
+npm run art:validate
 npm run db:migrate
 npm run dev:api
 # In a second terminal:
 npm run dev
 ~~~
-Open the exact APP_ORIGIN (default http://localhost:5173). Registration, login, logout and profile persist to local PostgreSQL. Guest local chess works even without the API. Do not expose the development database or credentials publicly. For API and browser tests use a disposable database and run npm run db:migrate, npm run test:api, npx playwright install chromium, npm run test:browser. See apps/api/README.md for security limitations.
+Use a WebGL2 browser. Open the exact APP_ORIGIN (default http://localhost:5173). Registration, login, logout and profile persist to local PostgreSQL. Guest local chess works even without the API. Do not expose the development database or credentials publicly. For API and browser tests use a disposable database and run npm run db:migrate, npm run test:api, npx playwright install chromium, npm run test:browser. See apps/api/README.md for security limitations.
 
 ## Private friend matches (development)
-Run the API, database and web client as above. Register two test accounts in separate browser profiles. Player A selects Online / play with friend and creates a private room. Copy the link or use Share on WhatsApp. Player B opens the link on the same reachable application origin, signs in and explicitly accepts the invitation. The room uses server-authoritative legal moves and version checks, persistent move history, resume and resignation. Invitations expire after 30 minutes and are single-use; raw invitation tokens appear only in the link fragment and are hashed in storage. A localhost link is only useful on the same machine; friends on other devices need a reachable HTTPS deployment and correct APP_ORIGIN.
+Run the API, database and web client as above. Register two test accounts in separate browser profiles. Player A selects Play with a friend and creates a private room. Copy the link or use Share on WhatsApp. Player B opens the link on the same reachable application origin, signs in and explicitly accepts the invitation. The room uses server-authoritative legal moves and version checks, persistent move history, resume and resignation. Invitations expire after 30 minutes and are single-use; raw invitation tokens appear only in the link fragment and are hashed in storage. A localhost link is only useful on the same machine; friends on other devices need a reachable HTTPS deployment and correct APP_ORIGIN.
 
-This first friend mode is casual, untimed and uses 1.5-second authenticated HTTP snapshot polling, not Socket.IO. It awards no score, XP or Elo; no public hosting or matchmaking. Do not deploy publicly until identity verification, abuse mitigation, clocks, reconnect policy and operational security are ready.
-
-## Validation status
-GitHub Actions verified the local chess tests, TypeScript and Vite builds, PostgreSQL migration, account API tests and Chromium browser flows. The lockfile was generated in CI; use npm ci for repeatable installs. Check the latest workflow status for the exact commit. The Blender script is syntax-checked only; it still needs to be run in Blender. Accounts are implemented in this branch; email verification and recovery remain outstanding. Private casual matches and invitation sharing are implemented and verified. Player statistics, one-time profile badges and the ranked settlement infrastructure are included in this branch. Public ranked matchmaking and production safeguards remain disabled. Latest CI results determine validation.
-
-## Structure
-- apps/web: client prototype.
-- apps/api: NestJS account API and PostgreSQL migrations; future realtime modules.
-- packages/chess-core: reusable chess rules and prototype bot.
-- packages/protocol: future versioned API/event contracts.
-- assets/blender: Blender authoring pipeline.
-- assets/models: future exported GLB assets.
-- docs: architecture, protocols and delivery milestones.
-
-See [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [API contract](docs/api-contract.md).
+Friend mode is casual and untimed. It checks for updates every 1.5 seconds during normal play and awards no XP or Elo. Do not deploy publicly until identity verification, abuse mitigation, clocks, reconnect policy and operational security are ready.
 
 ## Project policy
 This repository is public as requested by the project owner. Public visibility does not itself grant an open-source license. No project license has been selected yet. Do not commit secrets, real accounts, tokens, production database dumps or service API keys. Review asset provenance and licensing before adding external or generated assets. Third-party packages retain their own licenses; if Stockfish is distributed later, meet GPLv3 obligations for the exact binary and corresponding source.
@@ -62,3 +33,16 @@ This repository is public as requested by the project owner. Public visibility d
 Easy (random), Medium (bounded two-ply local search) and Hard (bounded three-ply local search or native Stockfish) are available. Local computation runs in a dedicated Web Worker; restart, undo, mode and difficulty changes cancel outstanding work. Every returned move is revalidated on the client. These are training games, not rated games.
 
 To enable optional Stockfish, install the native executable from https://stockfishchess.org/download/ or your OS package manager and set `STOCKFISH_PATH` to its absolute path in the API environment, then restart the API. Sign in and choose Hard. Guests, an unavailable engine and rate-limited requests automatically use the local worker. The app does not bundle a Stockfish binary; the separately installed process communicates over UCI. Review GPLv3 source and license obligations before redistributing any binary (https://official-stockfish.github.io/docs/stockfish-wiki/Developers.html). The API limits engine processes to two, one thread per process, bounded hash and search time, canonical replayed UCI moves and authenticated per-user quotas. Production still needs distributed limits and process isolation.
+
+## Royal Arena 3D art
+Run `npm run art:generate` with Blender on PATH before starting the web app. The generator creates the editable `assets/models/generated/royal-arena.blend` plus 14 GLB assets in `apps/web/public/models/royal`. Three.js loads and validates the assets, preserves chess-square coordinates and server rules, and falls back to procedural pieces if art files are absent. CI runs Blender in a new headless process, checks the loaded board in Chromium, and uploads the editable scene, models, static web build and real browser screenshots as `royal-arena-preview`. The static build supports local play; account and friend features require the API and database. See `assets/blender/ROYAL.md`. The dashboard uses a WebP preview of the court. Gameplay always renders the live scene.
+
+## Controls and preferences
+
+Choose a training difficulty, invite a friend or play locally. Touch or click a piece and then its destination. Drag to orbit and pinch or scroll to zoom. Tab to the board, use arrow keys to choose a square, Enter or Space to select and play, and Escape to clear. History and settings includes camera reset and fullscreen where supported. Leaving a private match keeps it available from the dashboard.
+
+Device preferences include coordinates, graphics quality, volume, mute and Normal, Smooth, Fast or Disabled motion. System reduced motion takes precedence. Sounds start after interaction. Profile controls include signing out across devices.
+
+## Engineering review
+
+See the [engineering report](docs/engineering-report.md) for branch checkpoints. Read the [architecture](docs/architecture.md), [asset guide](assets/blender/ROYAL.md), [security audit](docs/security-audit.md), [measurements](docs/performance-report.md), [tests](docs/testing-report.md) and [release checklist](docs/deployment.md). Development defaults require changes before public deployment.

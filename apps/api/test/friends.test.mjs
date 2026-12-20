@@ -48,3 +48,28 @@ test('expired links cannot be redeemed and waiting games can be cancelled',async
   const response=await request('/games/'+room.game.id+'/resign',{method:'POST',body:{expectedVersion:0},session:a.cookie});
   assert.equal(response.status,200);assert.equal((await response.json()).reason,'cancelled');
 });
+
+test('one concurrent seat claim succeeds and polling remains member-only',async()=>{
+  const [a,b,c]=await Promise.all([player(),player(),player()]);
+  const {game,invitation}=await (await request('/games',{method:'POST',session:a.cookie,body:{}})).json();
+  const claims=await Promise.all([b,c].map(p=>request('/invitations/redeem',{method:'POST',body:{token:invitation.token},session:p.cookie})));
+  assert.deepEqual(claims.map(r=>r.status).sort(),[200,409]);
+  const read=p=>fetch(base+'/games/'+game.id,{headers:{Cookie:p.cookie,'X-Game-Version':'1'}});
+  const winner=claims[0].ok?b:c;
+  assert.equal((await read(winner===b?c:b)).status,404);
+  const snapshot=await (await read(winner)).json();
+  assert.equal(snapshot.unchanged,true);assert.equal(snapshot.moves,undefined);
+  assert.equal((await (await read(a)).json()).opponentPresent,true);
+});
+
+test('joining and creating use the same seat budget',async()=>{
+  const [a,b]=await Promise.all([player(),player()]);
+  const create=session=>request('/games',{method:'POST',session,body:{}});
+  for(let i=0;i<5;i++)assert.equal((await create(a.cookie)).status,201);
+  const room=await (await create(b.cookie)).json();
+  assert.equal((await create(a.cookie)).status,409);
+  const response=await request('/invitations/redeem',{method:'POST',session:a.cookie,body:{token:room.invitation.token}});
+  assert.equal(response.status,409);
+  const game=await (await request('/games/'+room.game.id,{session:b.cookie})).json();
+  assert.equal(game.state,'waiting');
+});

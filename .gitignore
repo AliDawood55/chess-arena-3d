@@ -11,3 +11,7 @@ coverage/
 
 playwright-report/
 test-results/
+
+# Reproducible Blender exports (CI artifacts)
+/assets/models/generated/
+/apps/web/public/models/royal/

@@ -1,46 +1,30 @@
-# Architecture decision record: 0.1
+# Chess Arena 3D architecture
 
-## Decision
-Start with an npm-workspace monorepo, modular monolith backend and browser-first 3D client. The current prototype uses JavaScript, Vite, Three.js and chess.js. Adopt TypeScript and evaluate React before larger account/menu UI work. Planned server: Node.js/NestJS, Socket.IO, PostgreSQL, Redis for transient coordination only. Consider independent repos or services when deployment/ownership needs justify them. No commercial license or asset style is final.
+## Browser
 
-## Boundaries
-- web: rendering, input, legal move previews, local play, menus, API transport; never authoritative for online moves, clocks or rewards.
-- chess-core: chess rules abstraction, FEN/PGN and game state; share with server and client. Local prototype bot is NOT Stockfish.
-- api/auth: registration, email verification, login, session lifecycle, profile; use secure httpOnly cookies and Argon2id password hashing, rate limits and CSRF protection where applicable.
-- api/game: authenticated player seats, server-side legal validation, time controls, persistence, game state versions and reconnect snapshots.
-- api/matchmaking: private invitations and public queues. Socket.IO rooms are server-only.
-- api/ranking: separate rated/casual, provisional rating 1200, initial Elo K=32 subject to balancing; atomic result settlement.
-- api/rewards: XP and cosmetic achievements, noncash rewards, idempotent reward ledger.
-- ai: separate Stockfish worker/service after prototype; restrict resource usage, cancel stale requests. Do not block the realtime game server with engine computation. Review GPLv3 and exact source distribution before bundling.
-- assets: Blender sources, exported GLB, provenance and licenses. Use placeholder meshes until visual style approved.
+Vite serves the dashboard and a pre-rendered WebP. The client defers the board module until a match begins. The live board requires WebGL2. The board loads a manifest, the court, the board and twelve reusable models. Missing art can fall back to procedural meshes. The CI art test requires real assets.
 
-## Online move flow
-1. Authenticated player sends gameId, expectedVersion, clientMoveId, from, to and optional promotion.
-2. Server checks membership, current turn, active game and authoritative server-clock deadline. Transaction locks the game row, checks version and idempotency key; duplicate accepted requests get the prior result.
-3. Server applies a legal move using authoritative history (not solely FEN, since repetition needs history); persists move, clock, new position and version. If over, finalize game once and settle ranking/rewards idempotently.
-4. Commit before broadcast. A transactional outbox and/or reconnect reconciliation handles publication failures. Clients receive server state, never trust a peer's move or award. A reconnect obtains a snapshot and resumes from the canonical version.
+| Module under apps/web/src | Responsibility |
+| --- | --- |
+| main.js, lobby.js | Navigation, controls, game lifecycle and local state |
+| auth.js, friend.js | Cookie-backed account UI, invitations, member snapshots and retry |
+| preferences.js, audio.js | Device preferences and gesture-activated synthesized cues |
+| board.js, framing.js | Three.js scene, camera, pointer and keyboard input, lighting and on-demand drawing |
+| annotations.js | Board labels, keyboard focus marker and legal destinations |
+| motion.js | History comparison and time-based tracks independent of rendering |
 
-## Proposed relational tables
-- users(id, username, email_normalized, password_hash, created_at, verified_at); unique normalized email/username.
-- sessions(id, user_id, token_hash, expires_at, revoked_at).
-- games(id, white_id, black_id, mode, rated, state, initial_fen, current_fen, version, white_ms, black_ms, turn_started_at, result, ended_at).
-- moves(id, game_id, ply, user_id, client_move_id, uci, san, fen_after, created_at); unique(game_id,ply), unique(game_id,user_id,client_move_id).
-- invitations(id, game_id, created_by, token_hash, expires_at, redeemed_by, redeemed_at); use opaque random token, one-time transactional redeem, avoid leaking it in analytics.
-- ratings(user_id, pool, rating, games_played); unique(user_id,pool).
-- rating_events(game_id, user_id, old_rating, new_rating); unique(game_id,user_id).
-- reward_events(id,user_id,game_id,event_type,xp,created_at); unique(game_id,user_id,event_type) for per-game awards.
-- achievements, user_achievements, cosmetic_items, user_cosmetics (ownership unique by user + item).
+The local rules engine handles same-device and training games. A worker computes local replies. The optional native Hard opponent receives validated UCI history. Reset or mode changes cancel pending work. A client result from these modes has no effect on ranked balances.
 
-A finished game is settled exactly once. Postgres is the source of truth; Redis is replaceable. Do not store plain passwords or permanent invitation secrets. Do not award rated points or farmable online rewards for self-play, bot games, or casual games. Add abandonment, repeated-opponent abuse mitigation, privacy controls and moderation before public launch.
+## Online move lifecycle
 
-## Art pipeline
-Blender -> GLB export -> Three.js GLTFLoader (planned). Target a consistent 1 unit square, origin at base, opaque PBR materials, mobile-friendly meshes. Prototype procedural geometry is deliberately independent of final assets. Produce a visual style guide and verify commercial asset rights before publishing.
+1. A signed-in player creates an untimed private game. A second account accepts the invitation. The browser carries its short-lived capability in a URL fragment. Only a digest is stored in PostgreSQL.
+2. The authenticated client submits a move with a client move UUID and expected game version. The NestJS games service locks the row, checks membership, side, version and legality, and persists authoritative history and result transactionally. Repeating a move ID cannot award a second result.
+3. The active room polls with X-Game-Version. An unchanged response still requires membership and avoids resending move history. Polls retry with increasing delays up to 15 seconds. Recent polls give a per-process presence hint with a 15-second window. A missing poll cannot decide a game.
+4. The client plans motion only for a matching history prefix. An initial restore, incompatible position, excessive backlog, undo, reset or room change discards stale presentation. A short accepted sequence plays in order. The visual input lock prevents clicks on moving pieces while server state continues to advance.
+5. Normal duration scales by distance. Smooth uses 1.24 times the duration and Fast uses 0.55. Disabled or system reduced motion settles immediately. The king settles before the elevated rook crosses. Knights arc higher and promotions change mesh during landing. Audio cues draw on the same move data.
 
-## References
-- https://threejs.org/manual/pages/installation.html
-- https://www.npmjs.com/package/chess.js
-- https://socket.io/docs/v4/rooms/
-- https://stockfishchess.org/about/
+## Persistence and trust
 
-## Private friend match implementation slice
-The first online implementation uses authenticated HTTP snapshots every 1.5 seconds and versioned HTTP mutations. PostgreSQL row locks serialize moves and invitation claims. FEN is checked against replayed move history; duplicates are matched by game, player and client move UUID. Private invitations expire after 30 minutes and are single use; same-redeemer retry is idempotent. Link secrets use URL fragments and are hashed in the database. Match snapshots contain usernames, not email addresses. The first slice is explicitly untimed and unrated, with no XP or Elo. Socket.IO notifications, clocks, competition draw claims, stronger abuse limits, rematches, and invitation regeneration remain planned. This is a prototype; do not publicly deploy before account and operational safeguards are complete.
+NestJS controllers share an HTTP boundary, a bounded PostgreSQL pool and account/session lookup. Route handlers accept specific inputs. Identity, game results, rewards and ratings come from database state. Account, match and progression migrations precede 004_budgets.sql, which adds shared write counters and open-match indexes. The migration runner serializes upgrades. Use a disposable database for tests.
+
+Private games supply casual results and one-time badges. Eligible ranked settlement has trusted fixtures only. The browser has no public ranked match creation or score-setting route. See [API](api-contract.md), [security review](security-audit.md) and [deployment](deployment.md).

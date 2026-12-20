@@ -17,7 +17,7 @@ const fields = (input:unknown):Fields => {
 function emailOf(value:unknown) {
   if(typeof value !== 'string') return '';
   const email=value.trim().toLowerCase();
-  return email.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '';
+  return !email.includes('\0')&&email.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '';
 }
 function validPassword(value:unknown): value is string {
   return typeof value==='string' && value.length>=12 && value.length<=256 && Buffer.byteLength(value,'utf8')<=1024;
@@ -32,6 +32,7 @@ export class Accounts {
   private readonly attempts=new Map<string,{count:number;until:number}>();
   private nextSweep=0;
   constructor(private readonly db:Database) {}
+  async ready(){await this.db.pool.query('SELECT 1 FROM sessions LIMIT 1');}
   limit(ip:string) {
     const now=Date.now();
     if(now>=this.nextSweep){for(const [key,v] of this.attempts)if(v.until<=now)this.attempts.delete(key);this.nextSweep=now+60_000;}
@@ -87,9 +88,13 @@ export class Accounts {
   }
   async me(token:string|null) {
     if(!token||!tokenPattern.test(token))throw new UnauthorizedException('Sign in first');
-    const {rows}=await this.db.pool.query<UserRow>('SELECT u.* FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()',[digest(token)]);
+    const {rows}=await this.db.pool.query<UserRow>('SELECT u.id,u.email,u.username,u.created_at,u.verified_at FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()',[digest(token)]);
     if(!rows[0])throw new UnauthorizedException('Sign in first');
     return profile(rows[0]);
+  }
+  async logoutAll(token:string|null){
+    const user=await this.me(token);
+    await this.db.pool.query('DELETE FROM sessions WHERE user_id=$1',[user.id]);
   }
   async logout(token:string|null){
     if(token&&tokenPattern.test(token))await this.db.pool.query('DELETE FROM sessions WHERE token_hash=$1',[digest(token)]);

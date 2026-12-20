@@ -1,4 +1,4 @@
-name: Validate prototype and accounts
+name: Validate game and Royal Arena art
 on:
   push:
   pull_request:
@@ -23,17 +23,42 @@ jobs:
       DATABASE_URL: postgresql://arena:arena_ci_only@127.0.0.1:5432/arena
       APP_ORIGIN: http://127.0.0.1:5173
       STOCKFISH_PATH: /usr/games/stockfish
+      CI_ROYAL_REQUIRED: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install native Stockfish for integration tests
-        run: sudo apt-get update -qq && sudo apt-get install -y stockfish
+      - name: Install Blender and native Stockfish
+        run: sudo apt-get update -qq && sudo apt-get install -y stockfish blender python3-numpy
+      - name: Generate real Blender source and GLB assets
+        run: |
+          blender --version
+          blender --background --python-exit-code 1 --python-expr "import numpy; print(numpy.__version__)"
+          blender --background --python-exit-code 1 --python assets/blender/generate_royal_arena.py
       - run: npm ci
+      - run: npm run check
+      - run: npm run art:validate
       - run: npm test
       - run: npm run build
       - run: npm run db:migrate
       - run: npm run test:api
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      - name: Upload Blender project and integrated game preview
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: royal-arena-preview
+          path: |
+            assets/models/generated/royal-arena.blend
+            apps/web/public/models/royal/
+            apps/web/dist/
+            test-results/royal-preview.png
+            test-results/royal-after-move.png
+            test-results/royal-touch.png
+            test-results/dashboard-desktop.png
+            test-results/dashboard-mobile.png
+            test-results/dashboard-focus-match.png
+          if-no-files-found: warn
+          retention-days: 30
