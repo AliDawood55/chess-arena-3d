@@ -1,3 +1,4 @@
+import {boundary} from './http.js';
 import 'reflect-metadata';
 import { Body, Controller, ForbiddenException, Get, HttpCode, Module, Post, Req, Res } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -22,6 +23,7 @@ class AccountController {
   }
   private cookie():CookieOptions {return {httpOnly:true,secure:this.settings.production,sameSite:'lax',path:'/'};}
   @Get('health') health(){return {ok:true};}
+  @Get('ready') async ready(){await this.accounts.ready();return {ok:true};}
   @Post('auth/register')
   async register(@Body() body:unknown,@Req() req:Request,@Res({passthrough:true}) res:Response) {
     this.origin(req);this.accounts.limit(req.ip||req.socket.remoteAddress||'unknown');
@@ -44,11 +46,14 @@ class AccountController {
 class AppModule {}
 
 export async function startApp(port=3000,host='127.0.0.1'){
-  config();
-  const app=await NestFactory.create(AppModule,{logger:['error','warn']});
+  const settings=config();
+  const app=await NestFactory.create(AppModule,{bodyParser:false,logger:settings.production?false:['error','warn']});
   app.getHttpAdapter().getInstance().disable('x-powered-by');
+  if(process.env.TRUST_LOOPBACK_PROXY==='1')app.getHttpAdapter().getInstance().set('trust proxy','loopback');
   app.setGlobalPrefix('api/v1');
-  app.use((_req:Request,res:Response,next:NextFunction)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');next();});
+  app.use(boundary(app.get(Database)));
+  const server=app.getHttpServer();
+  server.headersTimeout=10000;server.requestTimeout=20000;server.keepAliveTimeout=5000;
   await app.listen(port,host);
   return app;
 }

@@ -67,7 +67,7 @@ export class StockfishEngine implements OnModuleDestroy{
   private run(moves:string[],skill:number,milliseconds:number):Promise<string>{
     return new Promise((resolve,reject)=>{
       let child:ChildProcessWithoutNullStreams;
-      try{child=spawn(this.path,[],{shell:false,windowsHide:true,stdio:['pipe','pipe','pipe']});}
+      try{child=spawn(this.path,[],{shell:false,windowsHide:true,env:{SystemRoot:process.env.SystemRoot,LANG:'C'},stdio:['pipe','pipe','pipe']});}
       catch{reject(new ServiceUnavailableException('Could not start Stockfish'));return;}
       this.children.add(child);
       let phase:'uci'|'ready'|'search'='uci',finished=false,result:string|null=null,bytes=0;

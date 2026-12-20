@@ -2,7 +2,7 @@ import {frameBoard} from '../../apps/web/src/framing.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import * as THREE from 'three';
-const origin='http://127.0.0.1:5173';
+const origin=process.env.ARENA_TEST_ORIGIN||'http://127.0.0.1:5173';
 async function register(context){
   const suffix=randomUUID().slice(0,8);
   const response=await context.request.post(origin+'/api/v1/auth/register',{headers:{Origin:origin},data:{username:'Browser_'+suffix,email:'browser_friend_'+suffix+'@example.test',password:'test-only-friend-password-123'}});

@@ -59,11 +59,14 @@ export class Games {
     const {rows}=await this.db.pool.query<GameRow>('SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.white_id=$1 OR g.black_id=$1 ORDER BY g.created_at DESC LIMIT 20',[user]);
     return rows.map(g=>summary(g,user));
   }
-  async create(user:string){
-    return this.tx(async client=>{
+  private async reserveSeat(client:PoolClient,user:string){
       await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[user]);
       const {rows}=await client.query<{n:number}>("SELECT count(*)::int AS n FROM games WHERE (white_id=$1 OR black_id=$1) AND (state='active' OR (state='waiting' AND created_at>now()-interval '30 minutes'))",[user]);
       if(rows[0].n>=5)throw new ConflictException('Finish or cancel a match before creating another');
+  }
+  async create(user:string){
+    return this.tx(async client=>{
+      await this.reserveSeat(client,user);
       const id=randomUUID(),fen=new Chess().fen(),token=randomBytes(32).toString('hex'),expiresAt=new Date(Date.now()+inviteMs);
       await client.query("INSERT INTO games(id,white_id,state,initial_fen,current_fen) VALUES($1,$2,'waiting',$3,$3)",[id,user,fen]);
       await client.query('INSERT INTO game_invites(token_hash,game_id,expires_at) VALUES($1,$2,$3)',[digest(token),id,expiresAt]);
@@ -81,13 +84,27 @@ export class Games {
       if(g.white_id===user)throw new ConflictException('You cannot join your own invitation');
       if(invite.redeemed_by===user&&g.black_id===user)return this.snapshot(client,g,user);
       if(invite.redeemed_by||invite.expires_at.getTime()<=Date.now()||g.state!=='waiting'||g.black_id)throw new ConflictException('Invitation expired or already used');
+      await this.reserveSeat(client,user);
       await client.query("UPDATE games SET black_id=$2,state='active',version=version+1 WHERE id=$1",[g.id,user]);
       await client.query('UPDATE game_invites SET redeemed_by=$2,redeemed_at=now() WHERE game_id=$1',[g.id,user]);
       return this.snapshot(client,await this.row(client,g.id,true),user);
     });
   }
-  async get(user:string,id:string){
-    return this.tx(async client=>this.snapshot(client,await this.row(client,validId(id)),user));
+  // Presence is a transient hint only. Never infer a game result from a missed poll.
+  private readonly seen=new Map<string,number>();
+  async get(user:string,id:string,known?:string){
+    const result=await this.tx(async client=>{
+      const game=await this.row(client,validId(id));
+      member(game,user);
+      if(known===String(game.version))return {...summary(game,user),unchanged:true};
+      return this.snapshot(client,game,user);
+    });
+    const now=Date.now(),key=result.id+result.myColor;
+    const other=this.seen.get(result.id+(result.myColor==='w'?'b':'w'));
+    this.seen.delete(key);
+    if(result.state==='active')this.seen.set(key,now);
+    if(this.seen.size>10000)this.seen.delete(this.seen.keys().next().value!);
+    return {...result,opponentPresent:other===undefined?null:now-other<15000};
   }
   async move(user:string,id:string,input:unknown){
     id=validId(id);const data=body(input),expected=version(data.expectedVersion),moveId=validId(data.clientMoveId);
@@ -148,7 +165,7 @@ export class GamesController {
   @Post('games') async create(@Req() req:Request){return this.games.create(await this.user(req,true));}
   @Post('invitations/redeem') @HttpCode(200)
   async redeem(@Req() req:Request,@Body() data:unknown){return this.games.redeem(await this.user(req,true),data);}
-  @Get('games/:id') async get(@Req() req:Request,@Param('id') id:string){return this.games.get(await this.user(req),id);}
+  @Get('games/:id') async get(@Req() req:Request,@Param('id') id:string){return this.games.get(await this.user(req),id,req.get('X-Game-Version'));}
   @Post('games/:id/moves') @HttpCode(200)
   async move(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){return this.games.move(await this.user(req,true),id,data);}
   @Post('games/:id/resign') @HttpCode(200)

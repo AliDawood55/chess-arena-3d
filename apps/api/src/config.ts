@@ -1,6 +1,7 @@
 export function config() {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error('DATABASE_URL is required');
+  if(process.env.NODE_ENV&&!['production','development','test'].includes(process.env.NODE_ENV))throw new Error('Invalid NODE_ENV');
   const production = process.env.NODE_ENV === 'production';
   const appOrigin = process.env.APP_ORIGIN || 'http://localhost:5173';
   const url = new URL(appOrigin);
