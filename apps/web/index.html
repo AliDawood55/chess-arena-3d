@@ -6,7 +6,7 @@
     <header class="mast"><div class="brand"><span class="brand-icon">&#9812;</span><div><span class="eyebrow">CHESS ARENA</span><h1>Make your move<span>.</span></h1></div></div><span class="tag">ARENA PROTOTYPE / 0.2</span></header>
     <section class="account-bar" aria-label="Player account">
       <div class="account-identity"><span class="eyebrow">PLAYER ACCOUNT</span><strong id="account-name">Guest player</strong><span id="account-state" class="muted" aria-live="polite">Local play is available without an account.</span></div>
-      <div class="account-actions"><button id="sign-in" class="subtle" type="button">Sign in</button><button id="sign-up" type="button">Create account</button><button id="profile" class="subtle" type="button" hidden>My profile</button><button id="sign-out" class="subtle" type="button" hidden>Sign out</button></div>
+      <div class="account-actions"><button id="leaderboard-open" class="subtle" type="button">Leaderboard</button><button id="sign-in" class="subtle" type="button">Sign in</button><button id="sign-up" type="button">Create account</button><button id="profile" class="subtle" type="button" hidden>My profile</button><button id="sign-out" class="subtle" type="button" hidden>Sign out</button></div>
     </section>
     <section class="layout">
       <div class="stage"><div class="stage-top"><span class="eyebrow">THE ARENA</span><button id="camera" class="subtle">Reset view</button></div><div id="scene" aria-label="Interactive 3D chessboard"></div><div class="stage-bottom">Select a piece, then a highlighted square. Drag to orbit; scroll to zoom.</div></div>
@@ -23,7 +23,7 @@
           <p id="friend-message" class="muted" aria-live="polite"></p>
         </section>
         <section class="history"><div class="history-title"><span>MOVE HISTORY</span><span id="count">0</span></div><ol id="moves"></ol></section>
-        <div class="roadmap"><span class="eyebrow">COMING NEXT</span><p>Time controls, instant socket updates, public matchmaking, ratings and rewards.</p></div>
+        <div class="roadmap"><span class="eyebrow">COMING NEXT</span><p>Time controls, instant socket updates, public ranked matchmaking and new board designs.</p></div>
       </aside>
     </section>
     <footer>PROTOTYPE &middot; PROCEDURAL 3D PIECES &middot; PRIVATE MATCH PROTOTYPE · NO PUBLIC HOSTING</footer>
@@ -42,7 +42,33 @@
       <button id="auth-close" class="subtle" type="button">Continue as guest</button>
     </form>
   </dialog>
-  <dialog id="profile-dialog" class="auth-dialog"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username"></h2><p id="profile-email" class="muted"></p><p id="profile-verified" class="muted"></p><p class="muted">Rankings, achievements and cosmetics are coming in later milestones.</p><form method="dialog"><button class="subtle">Close profile</button></form></dialog>
+  <dialog id="profile-dialog" class="auth-dialog"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username"></h2><p id="profile-email" class="muted"></p><p id="profile-verified" class="muted"></p><section id="progression-panel" aria-label="Player progress" aria-busy="false">
+  <p id="progression-message" class="muted" role="status">Loading progress…</p>
+  <div id="progression-data" hidden>
+    <div class="progress-heading"><div><span class="eyebrow">PLAYER LEVEL</span><strong id="progress-level">1</strong></div><div><span class="eyebrow">COINS</span><strong id="progress-coins">0</strong></div></div>
+    <progress id="progress-xp" max="100" value="0" aria-label="XP toward next level"></progress>
+    <p id="progress-xp-label" class="muted"></p>
+    <div class="progress-heading"><div><span class="eyebrow">ELO</span><strong id="progress-rating">1200</strong></div><div><span class="eyebrow">RANKED GAMES</span><strong id="progress-ranked">0</strong></div></div>
+    <p class="muted" id="progress-ranked-note"></p>
+    <span class="eyebrow">CASUAL MATCH STATS</span>
+    <div class="progress-stats">
+      <div><strong id="progress-played">0</strong><span>Played</span></div>
+      <div><strong id="progress-wins">0</strong><span>Wins</span></div>
+      <div><strong id="progress-losses">0</strong><span>Losses</span></div>
+      <div><strong id="progress-draws">0</strong><span>Draws</span></div>
+    </div>
+    <span class="eyebrow">ACHIEVEMENTS</span>
+    <ul id="progress-badges" class="badge-list"></ul>
+    <p class="muted">Badges are cosmetic. Ranked XP and coins cannot be earned in casual games.</p>
+  </div>
+  </section><form method="dialog"><button class="subtle">Close profile</button></form></dialog>
+  <dialog id="leaderboard-dialog" class="auth-dialog leaderboard-dialog">
+  <span class="eyebrow">CHESS ARENA / COMPETITION</span><h2>Leaderboard</h2>
+  <p id="leaderboard-status" class="muted" role="status"></p>
+  <div class="leaderboard-scroll"><table class="leaderboard-table"><thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Elo</th><th scope="col">Games</th></tr></thead><tbody id="leaderboard-rows"></tbody></table></div>
+  <div class="leaderboard-actions"><button id="leaderboard-prev" type="button" class="subtle" disabled>Previous</button><button id="leaderboard-next" type="button" class="subtle" disabled>Next</button></div>
+  <form method="dialog"><button class="subtle">Close leaderboard</button></form>
+  </dialog>
   <script type="module" src="/src/main.js"></script>
   <script type="module" src="/src/auth.js"></script>
 </body></html>

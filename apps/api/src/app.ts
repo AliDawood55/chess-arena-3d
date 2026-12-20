@@ -6,6 +6,7 @@ import { Accounts } from './accounts.js';
 import { config, SESSION_MS } from './config.js';
 import { Database } from './database.js';
 import { Games, GamesController } from './games.js';
+import { Progression, ProgressionController } from './progression.js';
 
 @Controller()
 class AccountController {
@@ -38,7 +39,7 @@ class AccountController {
     this.origin(req);await this.accounts.logout(this.token(req));res.clearCookie(this.settings.cookieName,this.cookie());
   }
 }
-@Module({controllers:[AccountController,GamesController],providers:[Database,Accounts,Games]})
+@Module({controllers:[AccountController,GamesController,ProgressionController],providers:[Database,Accounts,Games,Progression]})
 class AppModule {}
 
 export async function startApp(port=3000,host='127.0.0.1'){

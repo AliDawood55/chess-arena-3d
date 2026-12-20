@@ -39,5 +39,10 @@ test('two accounts join via private link, see the same move, reconnect and resig
     right.on('dialog',d=>d.accept());await right.locator('#resign-match').click();
     await expect(right.locator('#status')).toHaveText('White wins');
     await expect(left.locator('#status')).toHaveText('White wins');
+    await left.getByRole('button',{name:'My profile'}).click();
+    await expect(left.locator('#progression-data')).toBeVisible();
+    await expect(left.locator('#progress-wins')).toHaveText('1');
+    await expect(left.locator('#progress-coins')).toHaveText('0');
+    await expect(left.locator('#progress-ranked')).toHaveText('0');
   }finally{await a.close();await b.close();}
 });

@@ -1,3 +1,4 @@
+import { loadProgression, clearProgression } from './progression.js';
 const $=id=>document.getElementById(id);
 let mode='login',user=null,busy=false,epoch=0;
 async function request(path,method='GET',body){
@@ -10,6 +11,7 @@ async function request(path,method='GET',body){
 }
 function showAccount(profile,message){
   user=profile;
+  clearProgression();
   $('account-name').textContent=user?user.username:'Guest player';
   $('account-state').textContent=message||(user?'Signed in · '+(user.emailVerified?'Email verified':'Email verification coming soon'):'Local play is available without an account.');
   for(const id of ['sign-in','sign-up'])$(id).hidden=!!user;
@@ -47,7 +49,7 @@ $('account-form').addEventListener('submit',async event=>{
   finally{$('password').value='';setBusy(false);}
 });
 $('profile').addEventListener('click',()=>{
-  if(!user)return;$('profile-username').textContent=user.username;$('profile-email').textContent=user.email;$('profile-verified').textContent=user.emailVerified?'Email verified':'Email not yet verified';$('profile-dialog').showModal();
+  if(!user)return;$('profile-username').textContent=user.username;$('profile-email').textContent=user.email;$('profile-verified').textContent=user.emailVerified?'Email verified':'Email not yet verified';$('profile-dialog').showModal();loadProgression();
 });
 $('sign-out').addEventListener('click',async()=>{
   if(busy)return;const current=++epoch;setBusy(true);
