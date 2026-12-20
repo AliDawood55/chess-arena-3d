@@ -41,3 +41,6 @@ Blender -> GLB export -> Three.js GLTFLoader (planned). Target a consistent 1 un
 - https://www.npmjs.com/package/chess.js
 - https://socket.io/docs/v4/rooms/
 - https://stockfishchess.org/about/
+
+## Private friend match implementation slice
+The first online implementation uses authenticated HTTP snapshots every 1.5 seconds and versioned HTTP mutations. PostgreSQL row locks serialize moves and invitation claims. FEN is checked against replayed move history; duplicates are matched by game, player and client move UUID. Private invitations expire after 30 minutes and are single use; same-redeemer retry is idempotent. Link secrets use URL fragments and are hashed in the database. Match snapshots contain usernames, not email addresses. The first slice is explicitly untimed and unrated, with no XP or Elo. Socket.IO notifications, clocks, competition draw claims, stronger abuse limits, rematches, and invitation regeneration remain planned. This is a prototype; do not publicly deploy before account and operational safeguards are complete.

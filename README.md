@@ -33,8 +33,13 @@ npm run dev
 ~~~
 Open the exact APP_ORIGIN (default http://localhost:5173). Registration, login, logout and profile persist to local PostgreSQL. Guest local chess works even without the API. Do not expose the development database or credentials publicly. For API and browser tests use a disposable database and run npm run db:migrate, npm run test:api, npx playwright install chromium, npm run test:browser. See apps/api/README.md for security limitations.
 
+## Private friend matches (development)
+Run the API, database and web client as above. Register two test accounts in separate browser profiles. Player A selects Online / play with friend and creates a private room. Copy the link or use Share on WhatsApp. Player B opens the link on the same reachable application origin, signs in and explicitly accepts the invitation. The room uses server-authoritative legal moves and version checks, persistent move history, resume and resignation. Invitations expire after 30 minutes and are single-use; raw invitation tokens appear only in the link fragment and are hashed in storage. A localhost link is only useful on the same machine; friends on other devices need a reachable HTTPS deployment and correct APP_ORIGIN.
+
+This first friend mode is casual, untimed and uses 1.5-second authenticated HTTP snapshot polling, not Socket.IO. It awards no score, XP or Elo; no public hosting or matchmaking. Do not deploy publicly until identity verification, abuse mitigation, clocks, reconnect policy and operational security are ready.
+
 ## Validation status
-GitHub Actions verified the local chess tests, TypeScript and Vite builds, PostgreSQL migration, account API tests and Chromium browser flows. The lockfile was generated in CI; use npm ci for repeatable installs. Check the latest workflow status for the exact commit. The Blender script is syntax-checked only; it still needs to be run in Blender. Accounts are implemented in this branch; email verification and recovery remain outstanding. No online match, score or reward functionality is implemented yet.
+GitHub Actions verified the local chess tests, TypeScript and Vite builds, PostgreSQL migration, account API tests and Chromium browser flows. The lockfile was generated in CI; use npm ci for repeatable installs. Check the latest workflow status for the exact commit. The Blender script is syntax-checked only; it still needs to be run in Blender. Accounts are implemented in this branch; email verification and recovery remain outstanding. Private casual matches and invitation sharing are implemented in this feature branch; scores, rewards and matchmaking are not. Latest CI results determine validation.
 
 ## Structure
 - apps/web: client prototype.

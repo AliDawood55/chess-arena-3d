@@ -14,6 +14,7 @@ function showAccount(profile,message){
   $('account-state').textContent=message||(user?'Signed in · '+(user.emailVerified?'Email verified':'Email verification coming soon'):'Local play is available without an account.');
   for(const id of ['sign-in','sign-up'])$(id).hidden=!!user;
   for(const id of ['profile','sign-out'])$(id).hidden=!user;
+  window.dispatchEvent(new CustomEvent('arena:account',{detail:{signedIn:!!user}}));
 }
 function error(message=''){$('auth-error').textContent=message;$('auth-error').hidden=!message;}
 function setMode(next){
