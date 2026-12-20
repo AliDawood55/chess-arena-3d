@@ -9,20 +9,20 @@ async function register(context){
 }
 async function moveWhite(page){
   const box=await page.locator('#scene canvas').boundingBox();expect(box).not.toBeNull();
-  const camera=new THREE.PerspectiveCamera(box.width/box.height<1.2?48:39,box.width/box.height,.1,100);
+  const camera=new THREE.PerspectiveCamera(box.width/box.height<1.2?48:34,box.width/box.height,.1,100);
   camera.position.set(7.4,10.4,12);camera.lookAt(0,.25,0);camera.updateMatrixWorld();
   const project=(square,y)=>{const p=new THREE.Vector3(square.charCodeAt(0)-97-3.5,y,4.5-Number(square[1])).project(camera);return {x:box.x+(p.x+1)*box.width/2,y:box.y+(1-p.y)*box.height/2};};
   const from=project('e2',.52),to=project('e4',.1);
   await page.mouse.click(from.x,from.y);await page.mouse.click(to.x,to.y);
 }
 test('two accounts join via private link, see the same move, reconnect and resign',async({browser})=>{
-  test.setTimeout(60000);
+  test.setTimeout(180000);
   const a=await browser.newContext({viewport:{width:1280,height:900}}),b=await browser.newContext({viewport:{width:1280,height:900}});
   try{
     const aName=await register(a),bName=await register(b);
     const left=await a.newPage(),right=await b.newPage();
     await left.goto(origin);await expect(left.locator('#account-name')).toHaveText(aName);
-    await left.locator('#mode').selectOption('friend');
+    await left.locator('#play-friend').click();
     await left.locator('#create-match').click();await expect(left.locator('#status')).toHaveText('Waiting for friend');
     const link=await left.locator('#invite-link').inputValue();expect(link).toMatch(/#invite=[a-f0-9]{64}$/);
     await expect(left.locator('#whatsapp-share')).toHaveAttribute('href',/^https:\/\/wa\.me\/\?text=/);
@@ -31,6 +31,8 @@ test('two accounts join via private link, see the same move, reconnect and resig
     await expect(right.locator('#status')).toHaveText('White to move');
     await expect(left.locator('#status')).toHaveText('White to move');
     await expect(left.locator('#friend-players')).toContainText(bName);
+    await expect(left.locator('#scene')).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
+    await expect(right.locator('#scene')).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
     await moveWhite(left);
     await expect(left.locator('#status')).toHaveText('Black to move');
     await expect(right.locator('#status')).toHaveText('Black to move');
@@ -44,5 +46,11 @@ test('two accounts join via private link, see the same move, reconnect and resig
     await expect(left.locator('#progress-wins')).toHaveText('1');
     await expect(left.locator('#progress-coins')).toHaveText('0');
     await expect(left.locator('#progress-ranked')).toHaveText('0');
+    await left.getByRole('button',{name:'Close profile'}).click();
+    await left.locator('#back-lobby').click();
+    await expect(left.locator('#lobby-wins')).toHaveText('1');
+    await expect(left.locator('#lobby-recent .recent-match')).toHaveCount(1);
+    await left.locator('#lobby-recent .recent-match').first().click();
+    await expect(left.locator('#status')).toHaveText('White wins');
   }finally{await a.close();await b.close();}
 });

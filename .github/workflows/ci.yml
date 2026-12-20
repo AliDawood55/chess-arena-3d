@@ -54,5 +54,8 @@ jobs:
             apps/web/dist/
             test-results/royal-preview.png
             test-results/royal-after-move.png
+            test-results/dashboard-desktop.png
+            test-results/dashboard-mobile.png
+            test-results/dashboard-focus-match.png
           if-no-files-found: warn
           retention-days: 30
