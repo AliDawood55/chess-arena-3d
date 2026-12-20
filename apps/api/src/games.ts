@@ -114,7 +114,7 @@ export class Games {
       if(chess.isCheckmate()){result=chess.turn()==='w'?'0-1':'1-0';reason='checkmate';}
       else if(chess.isDraw()){result='1/2-1/2';reason='draw';}
       await client.query('INSERT INTO game_moves(game_id,ply,user_id,client_move_id,from_square,to_square,promotion,san,fen_after) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,history.length+1,user,moveId,from,to,played.promotion||null,played.san,chess.fen()]);
-      await client.query("UPDATE games SET current_fen=$2,version=version+1,state=$3,result=$4,reason=$5,ended_at=CASE WHEN $3='finished' THEN now() ELSE NULL END WHERE id=$1",[id,chess.fen(),result?'finished':'active',result,reason]);
+      await client.query("UPDATE games SET current_fen=$2,version=version+1,state=$3::varchar,result=$4,reason=$5,ended_at=CASE WHEN $3::varchar='finished' THEN now() ELSE NULL END WHERE id=$1",[id,chess.fen(),result?'finished':'active',result,reason]);
       return this.snapshot(client,await this.row(client,id,true),user);
     });
   }
