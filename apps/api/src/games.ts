@@ -6,13 +6,14 @@ import { Chess } from 'chess.js';
 import { Accounts } from './accounts.js';
 import { Database } from './database.js';
 import { config } from './config.js';
+import { Progression } from './progression.js';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const square=/^[a-h][1-8]$/;
 const tokenPattern=/^[a-f0-9]{64}$/;
 const digest=(token:string)=>createHash('sha256').update(token).digest('hex');
 const inviteMs=30*60*1000;
-type GameRow={id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null};
+type GameRow={id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null;rated:boolean;competition:'private'|'ranked'};
 type MoveRow={ply:number;user_id:string;client_move_id:string;from_square:string;to_square:string;promotion:string|null;san:string;fen_after:string};
 function validId(value:unknown):string {
   if(typeof value!=='string'||!uuid.test(value))throw new BadRequestException('Invalid identifier');
@@ -29,12 +30,12 @@ function version(input:unknown):number {
 function color(g:GameRow,user:string){return g.white_id===user?'w':g.black_id===user?'b':null;}
 function member(g:GameRow,user:string){if(!color(g,user))throw new NotFoundException('Game not found');}
 function summary(g:GameRow,user:string){
-  return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:false,timeControl:'untimed'};
+  return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:g.rated,timeControl:'untimed'};
 }
 
 @Injectable()
 export class Games {
-  constructor(private readonly db:Database){}
+  constructor(private readonly db:Database,private readonly progression:Progression){}
   private async tx<T>(fn:(client:PoolClient)=>Promise<T>):Promise<T>{
     const client=await this.db.pool.connect();
     try{await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result;}
@@ -115,6 +116,7 @@ export class Games {
       else if(chess.isDraw()){result='1/2-1/2';reason='draw';}
       await client.query('INSERT INTO game_moves(game_id,ply,user_id,client_move_id,from_square,to_square,promotion,san,fen_after) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,history.length+1,user,moveId,from,to,played.promotion||null,played.san,chess.fen()]);
       await client.query("UPDATE games SET current_fen=$2,version=version+1,state=$3::varchar,result=$4,reason=$5,ended_at=CASE WHEN $3::varchar='finished' THEN now() ELSE NULL END WHERE id=$1",[id,chess.fen(),result?'finished':'active',result,reason]);
+      if(result)await this.progression.settleFinishedGame(client,id);
       return this.snapshot(client,await this.row(client,id,true),user);
     });
   }
@@ -126,6 +128,7 @@ export class Games {
       if(g.version!==expected)throw new ConflictException('Game version changed; refresh and try again');
       const result=g.state==='waiting'?null:color(g,user)==='w'?'0-1':'1-0';
       await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason=$3,ended_at=now() WHERE id=$1",[id,result,g.state==='waiting'?'cancelled':'resign']);
+      if(result)await this.progression.settleFinishedGame(client,id);
       return this.snapshot(client,await this.row(client,id,true),user);
     });
   }
