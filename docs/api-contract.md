@@ -1,4 +1,6 @@
-# API and realtime contract (draft; not implemented)
+# API and realtime contract
+
+Account registration, login, logout and GET /me are implemented in the accounts feature branch; all game, invitation, ranking and realtime endpoints remain draft.
 
 Use /api/v1, JSON over HTTPS and authenticated Socket.IO connection. Server timestamps are UTC milliseconds; game ID and move ID are opaque strings. Use session cookies, never send passwords or auth tokens in invitation URLs.
 
