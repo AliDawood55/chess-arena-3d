@@ -33,29 +33,29 @@ def material(name, color, metal=0.0, rough=0.35, emission=None):
         p.inputs['Emission Strength'].default_value = emission
     return m
 
-gold = material('Royal | antique gold', (.66,.35,.09), .77, .26)
-ivory = material('Light | champagne porcelain', (.83,.68,.43), .30, .30)
-obsidian = material('Dark | polished gunmetal', (.035,.045,.065), .56, .29)
+gold = material('Royal | antique gold', (.93,.52,.16), .76, .23)
+ivory = material('Light | champagne porcelain', (.94,.85,.70), .19, .25)
+obsidian = material('Dark | polished gunmetal', (.029,.026,.036), .34, .27)
 black = material('Royal | black stone', (.025,.032,.045), .12, .28)
 pale = material('Royal | pale marble', (.61,.48,.29), .12, .34)
-velvet = material('Royal | oxblood velvet', (.19,.008,.022), .02, .72)
+velvet = material('Royal | oxblood velvet', (.33,.012,.025), .02, .72)
 gem = material('Royal | garnet', (.35,.009,.032), .35, .22)
 glow = material('Royal | amber flame', (1,.19,.015), .0, .4, 3.0)
 eye = material('Royal | onyx details', (.008,.01,.014), .2, .28)
 
 # Baked image colors: portable in GLB, not Blender-only procedural shader nodes.
 def marble(mat, name, base, vein, phase):
-    n=192
+    n=384
     image=bpy.data.images.new(name,width=n,height=n,alpha=False)
     rgba=[]
     for j in range(n):
         y=j/(n-1)
         for i in range(n):
             x=i/(n-1)
-            wave=math.sin(19*(x+y*.69)+2.5*math.sin(y*12+phase)+.8*math.sin(x*29+y*18))
+            wave=math.sin(15*(x+y*.69)+2.5*math.sin(y*12+phase)+.8*math.sin(x*29+y*18))
             seam=math.exp(-abs(wave)*27)*.70
             fine=math.exp(-abs(math.sin(31*x-14*y+1.2*math.sin(15*y)))*40)*.16
-            cloud=.88+.10*math.sin(x*8+y*13)+.05*math.sin(x*61+y*43)
+            cloud=.96+.035*math.sin(x*8+y*13)+.017*math.sin(x*61+y*43)
             k=min(.83,seam+fine)
             rgba.extend([max(0,min(1,(a*cloud)*(1-k)+b*k)) for a,b in zip(base,vein)]+[1])
     image.pixels.foreach_set(rgba)
@@ -65,8 +65,12 @@ def marble(mat, name, base, vein, phase):
     tex=nodes.new('ShaderNodeTexImage');tex.image=image
     mat.node_tree.links.new(tex.outputs['Color'],next(n for n in nodes if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'])
 
-marble(black,'Obsidian marble',(.09,.11,.14),(.48,.39,.25),.1)
-marble(pale,'Champagne marble',(.72,.62,.46),(.40,.31,.19),1.7)
+marble(black,'Obsidian marble',(.18,.155,.16),(.54,.41,.29),.1)
+marble(pale,'Champagne marble',(.88,.75,.58),(.61,.39,.22),1.7)
+
+alabaster=material('Hall | pearl limestone',(.82,.73,.62),.06,.37)
+marble(alabaster,'Ivory breccia',(.86,.795,.745),(.63,.46,.33),2.6)
+hearth=material('Hall | candle core',(1,.61,.15),0,.2,5)
 
 def collection(name):
     c=bpy.data.collections.new(name);scene.collection.children.link(c);return c
@@ -262,33 +266,38 @@ export('board',board)
 active=hall_col
 hall=[]
 def add(o):hall.append(o);return o
-add(cylinder('Dais lower',6.5,.18,(0,0,-.69),black,96))
+add(cylinder('Dais lower',6.5,.18,(0,0,-.69),alabaster,96))
 add(cylinder('Dais gold band',6.25,.065,(0,0,-.57),gold,96))
-add(cylinder('Dais upper',5.95,.16,(0,0,-.49),black,96))
+add(cylinder('Dais upper',5.95,.16,(0,0,-.49),alabaster,96))
 for r in [5.2,5.6,5.84]:
     add(ring('Dais gold inlay',r,.018,-.402,gold))
 # Hall modules stay beyond the playable board and out of the close camera.
-for x in [-7.5,7.5]:
-    for y in [4.8,10.2]:
-        add(cylinder('Marble column',.34,5.4,(x,y,2.22),black))
+for x in [-7,7]:
+    for y in [3.9,10.2]:
+        add(cylinder('Marble column',.34,5.4,(x,y,2.22),alabaster))
         for z in [-.35,-.20,4.82,4.98]:
             add(cylinder('Gilt capital',.48,.12,(x,y,z),gold))
-        add(box('Column plinth',(.95,.95,.49),(x,y,-.55),black,.045))
+        add(box('Column plinth',(.95,.95,.49),(x,y,-.55),alabaster,.045))
 for cx in [-5.2,0,5.2]:
     coords=[(cx+2.25*math.cos(i*math.pi/32),9.6,4.3+2.25*math.sin(i*math.pi/32)) for i in range(33)]
     add(tube('Gilt arch',coords,.09,gold))
     add(tube('Arch inner fillet',[(cx+.92*(x-cx),y,4.3+.92*(z-4.3)) for x,y,z in coords],.028,gold))
-basalt=material('Hall | midnight basalt',(.008,.009,.016),.04,.82)
-add(box('Hall pavement',(100,100,.24),(0,0,-.91),basalt,.02))
-add(box('Apse wall',(26,.35,11),(0,10.6,4.7),black,.04))
+paving=material('Hall | satin marble',(.70,.59,.53),.09,.43)
+marble(paving,'Clouded cream',(.74,.665,.61),(.55,.39,.27),.6)
+floor=add(box('Hall pavement',(100,100,.24),(0,0,-.91),paving,0))
+for loop in floor.data.uv_layers.active.data:
+    loop.uv *= 18
+for z in [-.68,-.44]:
+    add(box('Apse moulding',(44,.38,.075),(0,10.29,z),gold,.02))
+add(box('Apse wall',(44,.35,11),(0,10.6,4.7),alabaster,.04))
 for x in [-7.45,-2.6,2.6,7.45]:
-    add(cylinder('Arcade shaft',.31,5,(x,9.6,1.75),black))
+    add(cylinder('Arcade shaft',.31,5,(x,9.6,1.75),alabaster))
     for z in [-.56,-.34,4.13,4.3]:
         add(cylinder('Arcade collar',.46,.12,(x,9.6,z),gold))
 for x in [-5.2,0,5.2]:
     def cloth(i,t):
         u=i/16-1
-        return (x+.83*u,9.38+.074*math.cos(11*u+t)-.12*t,4.09-t*(3.45-.64*abs(u)))
+        return (x+1.04*u,9.38+.074*math.cos(11*u+t)-.12*t,4.09-t*(4.40-.64*abs(u)))
     verts=[cloth(i,t) for t in (0,1) for i in range(33)]
     add(smooth(mesh('Velvet standard',verts,[(i,i+33,i+34,i+1) for i in range(32)],velvet)))
     for i in [1,31]:
@@ -296,17 +305,20 @@ for x in [-5.2,0,5.2]:
     for t in [.91,.98]:
         add(tube('Chevron',[cloth(i,t) for i in range(33)],.022,gold))
     crown=[(-.47,.27),(-.22,0),(0,.43),(.22,0),(.47,.27),(.35,-.27),(-.35,-.27),(-.47,.27)]
-    add(tube('Crown embroidery',[(x+dx,9.16,2.62+dz) for dx,dz in crown],.047,gold))
-    add(sphere('Heart ruby',(x,9.15,2.55),(.105,.06,.13),gem))
+    add(tube('Crown embroidery',[(x+dx,9.16,1.24+dz) for dx,dz in crown],.047,gold))
+    add(sphere('Heart ruby',(x,9.15,1.17),(.105,.06,.13),gem))
 
     add(box('Banner rail',(1.70,.12,.13),(x,9.49,4.09),gold,.025))
-for x in [-6.1,6.1]:
-    y=5.65
-    add(cylinder('Brazier pedestal',.27,2.04,(x,y,.22),black))
+for x in [-5.85,5.85]:
+    y=3.35
+    add(cylinder('Brazier pedestal',.27,2.04,(x,y,.22),alabaster))
     add(sphere('Brazier bowl',(x,y,1.26),(.49,.49,.23),gold))
-    for i in range(5):
-        a=i*2*math.pi/5
-        add(sphere('Stylized amber flame',(x+.13*math.cos(a),y+.13*math.sin(a),1.62),(.095,.095,.32+.05*(i%2)),glow,16))
+    for height in [-.71,1.04]:
+        add(cylinder('Lamp collar',.32,.13,(x,y,height),gold))
+    add(ring('Lamp lip',.46,.045,1.35,gold,(x,y)))
+    add(smooth(sweep('Candle flame',[(1.38,x,y,.08,.08),(1.52,x,y,.18,.18),
+        (1.66,x+.03,y,.14,.14),(1.78,x-.02,y,.08,.08),(2.04,x+.04,y,.005,.005)],glow,24)))
+    add(sphere('Candle heart',(x,y-.105,1.54),(.115,.10,.16),hearth))
 export('hall',hall)
 
 # Editable complete opening position: 32 copies linked to the six masters per side.
@@ -323,13 +335,20 @@ def area(name,loc,power,size,color,target=(0,0,0)):
     data=bpy.data.lights.new(name,'AREA');data.energy=power;data.shape='DISK';data.size=size;data.color=color
     o=bpy.data.objects.new(name,data);lights.objects.link(o);o.location=loc
     o.rotation_euler=(Vector(target)-o.location).to_track_quat('-Z','Y').to_euler()
-area('Warm key',(-5,-6,10),2100,7,(1,.78,.53))
-area('Cool rim',(6,4,8),2500,5,(.62,.76,1))
-area('Soft fill',(3,-5,5),900,5,(1,.92,.78))
+area('Warm key',(-6,-3,11),1650,5,(1,.78,.53))
+area('Cool rim',(6,4,8),1400,5,(.85,.91,1))
+area('Soft fill',(3,-5,5),470,5,(1,.92,.78))
+sun=bpy.data.lights.new('Clerestory sun','SUN')
+sun.energy=1.65
+sun.angle=math.radians(8)
+sun.color=(1,.89,.74)
+shaft=bpy.data.objects.new('Clerestory sunlight',sun)
+lights.objects.link(shaft)
+shaft.rotation_euler=Vector((.75,.4,-1)).to_track_quat('-Z','Y').to_euler()
 cam=bpy.data.cameras.new('Royal hero');camera=bpy.data.objects.new('Royal hero',cam);lights.objects.link(camera)
-camera.location=(7.4,-12,10.4);camera.rotation_euler=(Vector((0,0,.25))-camera.location).to_track_quat('-Z','Y').to_euler()
-cam.lens=36;scene.camera=camera
-scene.world=bpy.data.worlds.new('Midnight studio');scene.world.color=(.015,.012,.022)
+camera.location=(0,-15.6,9.4);camera.rotation_euler=(Vector((0,0,.25))-camera.location).to_track_quat('-Z','Y').to_euler()
+cam.lens=42;scene.camera=camera
+scene.world=bpy.data.worlds.new('Daylight gallery');scene.world.color=(.65,.56,.46)
 scene.render.resolution_x=1440;scene.render.resolution_y=900;scene.render.resolution_percentage=100
 for screen in bpy.data.screens:
     for area_view in screen.areas:

@@ -1,3 +1,4 @@
+import { frameBoard } from './framing.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -25,20 +26,46 @@ function makePiece(type,material){
  if(type==='k'){g.add(mesh(new THREE.BoxGeometry(.11,.32,.12),material,0,.99,0),mesh(new THREE.BoxGeometry(.31,.10,.12),material,0,1.04,0));}
  return g;
 }
+// Project diffused window light onto the court without a second shadow pass.
+function windowLight(){
+ const panes=document.createElement('canvas');
+ panes.width=panes.height=512;
+ const ctx=panes.getContext('2d');
+ ctx.fillStyle='black';
+ ctx.fillRect(0,0,512,512);
+ ctx.filter='blur(4px)';
+ ctx.fillStyle='white';
+ ctx.translate(256,256);
+ ctx.rotate(-.38);
+ for(let x=-224;x<220;x+=112){
+  for(let y=-190;y<180;y+=74){
+   ctx.fillRect(x,y,33,65);
+   ctx.fillRect(x+40,y,33,65);
+  }
+ }
+ const beam=new THREE.SpotLight(0xffe2b3,1300,48,.62,.42);
+ beam.position.set(10,13,5);
+ beam.target.position.set(-1,0,-5);
+ beam.map=new THREE.CanvasTexture(panes);
+ return beam;
+}
+
 export function createBoard(host,onSquare){
- const scene=new THREE.Scene();scene.background=new THREE.Color('#151218');scene.fog=new THREE.Fog('#151218',24,58);
- const camera=new THREE.PerspectiveCamera(34,1,.1,100);camera.position.set(7.4,10.4,12.0);
- const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.91;host.append(renderer.domElement);
+ const scene=new THREE.Scene();scene.background=new THREE.Color('#fff1db');scene.fog=new THREE.Fog('#fff1db',23,55);
+ const camera=new THREE.PerspectiveCamera(34,1,.1,100);frameBoard(camera,host.clientWidth,host.clientHeight);
+ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.81;host.append(renderer.domElement);
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
- const reflection=pmrem.fromScene(studio,.04);scene.environment=reflection.texture;scene.environmentIntensity=.72;studio.dispose();pmrem.dispose();
+ const reflection=pmrem.fromScene(studio,.04);scene.environment=reflection.texture;scene.environmentIntensity=.48;studio.dispose();pmrem.dispose();
  host.dataset.assets='loading';const assetStatus=document.getElementById('asset-status');
  const showAssets=(value,message)=>{host.dataset.assets=value;if(assetStatus)assetStatus.textContent=message;};
- const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.25,0);controls.enableDamping=true;controls.minDistance=8;controls.maxDistance=23;controls.maxPolarAngle=Math.PI/2.15;controls.update();controls.saveState();
- scene.add(new THREE.HemisphereLight(0xfff2dd,0x434f42,2.4));
- const key=new THREE.DirectionalLight(0xffe2b7,3);key.position.set(-4,10,6);key.castShadow=true;key.shadow.mapSize.set(2048,2048);Object.assign(key.shadow.camera,{left:-6,right:6,top:6,bottom:-6,near:1,far:25});key.shadow.bias=-.0007;scene.add(key);
- const fill=new THREE.DirectionalLight(0xb6d3ff,.7);fill.position.set(7,5,-4);scene.add(fill);
+ const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.44,0);controls.enablePan=false;controls.enableDamping=true;controls.minDistance=8;controls.maxDistance=23;controls.maxPolarAngle=Math.PI/2.15;controls.update();controls.saveState();
+ scene.add(new THREE.HemisphereLight(0xfff7ed,0xffd8ab,.69));
+ const key=new THREE.DirectionalLight(0xffe7c8,3.2);key.position.set(-8,10,-4);key.castShadow=true;const resolution=matchMedia('(pointer:coarse)').matches?1024:2048;key.shadow.mapSize.set(resolution,resolution);key.shadow.radius=1.65;Object.assign(key.shadow.camera,{left:-10,right:10,top:12,bottom:-8,near:.1,far:34});key.shadow.bias=-.00025;key.shadow.normalBias=.012;scene.add(key);
+ const daylight=windowLight();
+ scene.add(daylight,daylight.target);
+ const fill=new THREE.DirectionalLight(0xe2eeff,.8);fill.position.set(7,5,-4);scene.add(fill);
  const mat=(color,metalness=.12,roughness=.42)=>new THREE.MeshStandardMaterial({color,metalness,roughness});
- const dark=mat('#24242b'),light=mat('#c6a980'),rim=mat('#211e23',.15),gold=mat('#b78b46',.65,.32),floor=mat('#201a20',.05,.75);
+ const dark=mat('#24242b'),light=mat('#c6a980'),rim=mat('#211e23',.15),gold=mat('#b78b46',.65,.32),floor=mat('#f5e2c9',.05,.75);
  const fallbackBoard=new THREE.Group();scene.add(fallbackBoard);
  fallbackBoard.add(mesh(new THREE.BoxGeometry(8.7,.33,8.7),rim,0,-.20,0),mesh(new THREE.BoxGeometry(8.43,.045,8.43),gold,0,-.015,0));
  fallbackBoard.add(mesh(new THREE.BoxGeometry(80,.12,80),floor,0,-.85,0));
@@ -46,13 +73,64 @@ export function createBoard(host,onSquare){
  const geom=new THREE.BoxGeometry(.993,.09,.993);
  for(let r=1;r<=8;r++)for(let f=0;f<8;f++){const square=FILES[f]+r;const [x,z]=pos(square);const obj=mesh(geom,((f+r)%2===0?light:dark),x,.055,z);obj.userData.square=square;squares.set(square,obj);baseMaterials.set(square,obj.material);targets.push(obj);fallbackBoard.add(obj);}
  const pieces=new THREE.Group();scene.add(pieces);
+ // One instanced contact shadow per base. Keep it on the stone during jumps.
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
+ const ctx=canvas.getContext('2d'),gradient=ctx.createRadialGradient(32,32,0,32,32,32);
+ gradient.addColorStop(0,'#301608cf');
+ gradient.addColorStop(.55,'#30160891');
+ gradient.addColorStop(1,'#30160800');
+ ctx.fillStyle=gradient;ctx.fillRect(0,0,64,64);
+ const contacts=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+   new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas),transparent:true,depthWrite:false}),32);
+ contacts.frustumCulled=false;
+ scene.add(contacts);
+ const stamp=new THREE.Matrix4();
+ function updateContacts(){
+  let i=0;
+  for(const root of pieces.children){
+   const {x,y,z}=root.position;
+   const size=root.scale.x*Math.max(0,1-(y-BOARD_Y));
+   contacts.setMatrixAt(i++,stamp.makeScale(size,1,size).setPosition(x,.101,z));
+  }
+  contacts.count=i;contacts.instanceMatrix.needsUpdate=true;
+ }
  const materials={w:mat('#f2d7aa',.25,.32),b:mat('#30313b',.45,.29)};
  const models={};for(const color of ['w','b'])for(const type of ['p','r','n','b','q','k'])models[color+type]=makePiece(type,materials[color]);
- const selectedMat=mat('#f1bc45',.13,.45),legalMat=mat('#568e76',.08,.55);
+ const selectedMat=mat('#f1bc45',.13,.45),legalMat=mat('#448d82',.08,.55);
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
- renderer.domElement.addEventListener('pointerdown',e=>{if(e.button===0&&!activeMotion)down=[e.clientX,e.clientY];});
+ renderer.domElement.addEventListener('pointerdown',e=>{down=e.button===0&&e.isPrimary&&!activeMotion?[e.clientX,e.clientY]:null;});
  renderer.domElement.addEventListener('pointercancel',()=>{down=null;});
- renderer.domElement.addEventListener('pointerup',e=>{if(!down||activeMotion){down=null;return;}const d=Math.hypot(e.clientX-down[0],e.clientY-down[1]);down=null;if(d>6)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects([...pieces.children,...targets],true)[0];if(!hit)return;let obj=hit.object;while(obj&&!obj.userData.square)obj=obj.parent;if(obj)onSquare(obj.userData.square);});
+ renderer.domElement.addEventListener('pointerup',e=>{
+  if(!down)return;
+  const distance=Math.hypot(e.clientX-down[0],e.clientY-down[1]);
+  down=null;
+  if(activeMotion||distance>6)return;
+  const rect=renderer.domElement.getBoundingClientRect();
+  pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);
+  ray.setFromCamera(pointer,camera);
+  // A pointer event may precede the first frame after a GLB swap.
+  pieces.updateMatrixWorld(true);
+  const hits=ray.intersectObjects(pieces.children,true);
+  const tile=ray.intersectObjects(targets,false)[0]?.object.userData.square;
+  // A tall crown can obscure the pawn behind it. Prefer the hit whose
+  // projected body is closest to the pointer, including on touch screens.
+  const candidates=new Set();
+  for(const hit of hits){
+   let obj=hit.object;
+   while(obj&&!obj.userData.square)obj=obj.parent;
+   if(obj)candidates.add(obj);
+  }
+  let choice=tile,best=Infinity;
+  for(const obj of candidates){
+   const center=obj.position.clone();
+   center.y+=.42;
+   center.project(camera);
+   const score=Math.hypot((center.x-pointer.x)*rect.width,(center.y-pointer.y)*rect.height);
+   if(score<best){choice=obj.userData.square;best=score;}
+  }
+  if(last?.legal.includes(tile)&&!pieceRoots.has(tile))choice=tile;
+  if(choice)onSquare(choice);
+ });
  let framePending=false;
  function requestFrame(){
   if(framePending)return;
@@ -61,6 +139,7 @@ export function createBoard(host,onSquare){
    framePending=false;
    if(!host.clientWidth||!host.clientHeight)return;
    advanceMotion(time);
+   updateContacts();
    controls.update();
    renderer.render(scene,camera);
    if(activeMotion)requestFrame();
@@ -68,7 +147,18 @@ export function createBoard(host,onSquare){
  }
  controls.addEventListener('change',requestFrame);
  renderer.domElement.addEventListener('webglcontextrestored',requestFrame);
- const resize=()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.fov=camera.aspect<1.2?48:34;camera.updateProjectionMatrix();renderer.setSize(w,h,false);requestFrame();};new ResizeObserver(resize).observe(host);resize();
+ const resize=()=>{
+  const w=host.clientWidth,h=host.clientHeight;
+  if(!w||!h)return;
+  controls.reset();
+  frameBoard(camera,w,h);
+  controls.update();
+  controls.saveState();
+  renderer.setSize(w,h,false);
+  requestFrame();
+ };
+ new ResizeObserver(resize).observe(host);
+ resize();
 
  // Keep the logical position separate from the meshes currently in motion.
  const pieceRoots=new Map(),reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -117,7 +207,8 @@ export function createBoard(host,onSquare){
   }
   if(active.captured){
    // Remove the captured piece close to contact; do not mutate shared materials.
-   const scale=1-Math.max(0,Math.min(1,(progress-.65)/.35));
+   const fade=THREE.MathUtils.smoothstep(progress,.48,.86);
+   const scale=1-fade;
    active.captured.scale.copy(active.captureScale).multiplyScalar(scale);
   }
   if(progress>=1){
@@ -154,7 +245,7 @@ export function createBoard(host,onSquare){
     const assets=await Promise.all([...keys,'board','hall'].map(async k=>[k,(await loader.loadAsync(base+k+'.glb')).scene]));
     const map=new Map(assets);
     for(const [name,root] of assets){
-      root.traverse(obj=>{if(obj.isMesh){obj.castShadow=name!=='hall';obj.receiveShadow=true;}});
+      root.traverse(obj=>{if(obj.isMesh){obj.castShadow=!/pavement|wall/i.test(obj.name);obj.receiveShadow=true;}});
       if(keys.includes(name)){
         const bounds=new THREE.Box3().setFromObject(root),size=bounds.getSize(new THREE.Vector3());
         if(bounds.isEmpty()||size.x>.95||size.z>.95||size.y<.4||size.y>1.6||Math.abs(bounds.min.y)>.035)throw Error('Invalid piece scale: '+name);

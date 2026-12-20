@@ -1,10 +1,10 @@
 # Royal Arena art pipeline
 
-Royal visual direction: champagne porcelain versus dark gunmetal, antique gold trims, contrasting stone tiles, oxblood banners, circular platform, restrained architectural scenery. Original procedural geometry authored via Blender's Python API; no third-party mesh/texture download. This is the first playable production-art pass, not the exact high-detail concept render or a claim of hand-sculpted AAA art.
+The daylight court combines warm porcelain and gunmetal armies, contrasting marble tiles, champagne gold, ivory columns, crimson standards and a sunlit gallery. The generator authors the geometry and packs the textures locally.
 
 ## Generate
 
-Blender (headless, locally verified with 5.2.5):
+Back up any existing generated outputs before running Blender in a separate headless process. Locally verified with 5.2.5.
 
     blender --background --python-exit-code 1 --python assets/blender/generate_royal_arena.py
 
@@ -14,6 +14,6 @@ GLBs and .blend are generated build outputs, not checked into Git. CI exports th
 
 ## Inspect and verify
 
-Open the saved scene in camera view. The starting army links to the hidden masters. The hall has folded crown standards, an arched colonnade, basalt paving and paired braziers. Three.js places warm lights above the exported bowls and redraws when the board, camera or viewport changes. Flames are static.
+Open the saved scene in camera view. The starting army links to the hidden masters. The hall has folded crown standards, an arched colonnade, satin marble paving and paired braziers. Three.js places warm lights above the exported bowls and redraws when the board, camera or viewport changes. Flames are static.
 
 Run the database migrations against a disposable PostgreSQL database. With the API and web ports free, set CI_ROYAL_REQUIRED=1 and run npm run test:browser -- --workers=1. The royal test checks all 14 downloads, requires the validated GLB scene, plays e2–e4 and writes both views to test-results. The fallback test intercepts the manifest separately.

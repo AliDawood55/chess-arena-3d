@@ -1,9 +1,10 @@
+import {frameBoard} from '../../apps/web/src/framing.js';
 import {test,expect} from '@playwright/test';
 import * as THREE from 'three';
 async function moveWhite(page){
   const box=await page.locator('#scene canvas').boundingBox();expect(box).not.toBeNull();
-  const camera=new THREE.PerspectiveCamera(box.width/box.height<1.2?48:34,box.width/box.height,.1,100);
-  camera.position.set(7.4,10.4,12);camera.lookAt(0,.25,0);camera.updateMatrixWorld();
+  const camera=new THREE.PerspectiveCamera();
+  frameBoard(camera,box.width,box.height);
   const project=(square,y)=>{const p=new THREE.Vector3(square.charCodeAt(0)-97-3.5,y,4.5-Number(square[1])).project(camera);return {x:box.x+(p.x+1)*box.width/2,y:box.y+(1-p.y)*box.height/2};};
   const from=project('e2',.52),to=project('e4',.1);
   await page.mouse.click(from.x,from.y);await page.mouse.click(to.x,to.y);

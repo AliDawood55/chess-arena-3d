@@ -16,7 +16,7 @@ test('a move eases along the board, with an arc and exact endpoints',()=>{
  assert.equal(mid.z,1.5);assert.ok(mid.y>BOARD_Y);
  assert.ok(sampleMotion(track,.1).z>2.4);
  assert.ok(moveDuration('e2','e4')>=650);
- assert.ok(moveDuration('a1','h8')<=980);
+ assert.equal(moveDuration('a1','h8'),1300);
  assert.ok(sampleMotion({from:'g1',to:'f3',type:'n'},.5).y>mid.y);
 });
 test('two fast moves remain ordered and the last planned position is authoritative',()=>{
@@ -81,4 +81,15 @@ test('castling paths keep king and rook separated on all four castles',()=>{
    assert.ok(separated,color+' '+san+' overlap at progress '+t);
   }
  }
+});
+
+test('quintic motion settles gently and catches up after dropped frames',()=>{
+ const track={from:'a2',to:'a4',type:'p'};
+ assert.equal(moveDuration('a2','a3'),850);
+ assert.equal(moveDuration('a2','a4'),920);
+ assert.ok(Math.abs(sampleMotion(track,.01).z-2.5)<.00003);
+ assert.ok(Math.abs(sampleMotion(track,.99).z-.5)<.00003);
+ const frames=[0,.07,.51,.92,1.8].map(t=>sampleMotion(track,t));
+ for(let i=1;i<frames.length;i++)assert.ok(frames[i].z<frames[i-1].z);
+ assert.deepEqual(frames.at(-1),{x:-3.5,y:BOARD_Y,z:.5});
 });

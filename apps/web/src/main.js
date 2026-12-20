@@ -33,7 +33,7 @@ const friend=createFriendMatch({
 function render(){
  const state=status(game),color=game.turn()==='w'?'White':'Black';
  let heading=state.over?(state.winner?(state.winner==='w'?'White':'Black')+' wins':'Draw'):color+' to move';
- let detail=state.over?state.reason==='checkmate'?'Checkmate.':'Draw under prototype chess.js rules.':state.check?'Check!':isBot()&&game.turn()==='b'?'Bot is thinking…':'Choose a piece to see legal moves.';
+ let detail=state.over?state.reason==='checkmate'?'Checkmate.':'Draw.':state.check?'Check!':isBot()&&game.turn()==='b'?'Bot is thinking…':'Choose a piece to see legal moves.';
  if(isFriend()){
    const online=friend.snapshot();
    if(!online){heading='Friend match';detail='Create a room or accept an invitation.';}
@@ -43,7 +43,7 @@ function render(){
      detail=online.reason==='resign'?'A player resigned.':online.reason==='checkmate'?'Checkmate.':online.reason==='draw'?'Draw.':'Invitation cancelled.';
    }else detail=(friend.canMove(game.turn())?'Your turn.':'Waiting for your opponent.')+(state.check?' Check!':'');
  }
- $('status').textContent=heading;$('detail').textContent=detail;$('turn-chip').textContent=heading;
+ $('status').textContent=heading;$('detail').textContent=detail;
  const online=isFriend()?friend.snapshot():null;
  $('white-player').textContent=isBot()?'You':online?.white||'White';
  $('black-player').textContent=isBot()?'Computer':online?.black||(isFriend()?'Waiting for friend':'Black');
@@ -53,6 +53,13 @@ function render(){
  const moves=game.history();$('moves').replaceChildren();for(let i=0;i<moves.length;i+=2){const li=document.createElement('li');li.textContent=moves[i]+'   '+(moves[i+1]||'');$('moves').append(li);}$('moves').scrollTop=$('moves').scrollHeight;$('count').textContent=String(moves.length);
  $('undo').disabled=isFriend()||!moves.length||!!pending;$('new-game').disabled=isFriend();$('difficulty').disabled=!isBot();$('difficulty-controls').hidden=!isBot();$('local-actions').hidden=isFriend();
  friend.renderControls();
+ const setup=isFriend()&&(!online||online.state==='waiting');
+ syncPanel(setup);
+ const turn=isBot()&&botJob?'Computer thinking…':heading;
+ const check=active&&state.check?' · Check':'';
+ const message=isFriend()&&online?.state==='active'&&$('friend-message').textContent.startsWith('Connection')?'Reconnecting…':'';
+ const label=message||turn+check;
+ if($('turn-chip').textContent!==label)$('turn-chip').textContent=label;
  board?.update(game.board(),selected,selected?legalMoves(game,selected).map(m=>m.to):[],game.history({verbose:true}));
 }
 function cancelBot(){if(botJob){botJob.abort();botJob=null;}}
@@ -87,9 +94,9 @@ function selectSquare(square){
 }
 $('promotion').addEventListener('close',()=>{const move=pending;pending=null;const choice=$('promotion').returnValue;if(move&&['q','r','b','n'].includes(choice))commit(move.from,move.to,choice);render();});
 function reset(){cancelBot();board?.resetMotion();botEngine='';clearSelection();game=createGame();render();}
-$('new-game').addEventListener('click',()=>{if(!isFriend())reset();});
+$('new-game').addEventListener('click',()=>{if(!isFriend()&&canDiscard('Start a new game?'))reset();});
 $('difficulty').addEventListener('change',()=>{botEngine='';if(isBot()&&game.turn()==='b'&&!game.isGameOver())scheduleBot();else render();});
-$('camera').addEventListener('click',()=>board?.resetCamera());
+$('camera').addEventListener('click',()=>{board?.resetCamera();panel.close();});
 $('undo').addEventListener('click',()=>{if(pending||isFriend())return;cancelBot();board?.resetMotion();botEngine='';game.undo();if(isBot()&&game.turn()==='b')game.undo();selected=null;render();});
 const lobby=createLobby({
   onPlay:mode=>enterGame(mode),
@@ -97,15 +104,38 @@ const lobby=createLobby({
   onInvite:()=>enterGame('friend'),
   onAuth:requestAuth
 });
-function setFocus(focused){
-  $('match-screen').classList.toggle('board-focused',focused);
-  $('board-focus').setAttribute('aria-pressed',String(focused));
-  $('board-focus').textContent=focused?'Show controls':'Focus board';
+function canDiscard(question){
+  return isFriend()||!game.history().length||game.isGameOver()||
+    confirm(question+' This will discard the current match.');
 }
+const panel=$('match-panel'),menu=$('match-menu');
+function syncPanel(setup){
+  if(setup===panel.classList.contains('setup'))return;
+  if(panel.open)panel.close();
+  panel.classList.toggle('setup',setup);
+  $('close-panel').hidden=menu.hidden=setup;
+  $('scene').inert=setup;
+  if(setup)panel.show();
+  else if(playing)$('turn-chip').focus();
+}
+menu.addEventListener('click',()=>{
+  panel.showModal();
+  menu.setAttribute('aria-expanded','true');
+});
+$('close-panel').addEventListener('click',()=>panel.close());
+panel.addEventListener('click',event=>{
+  if(event.target!==panel||panel.classList.contains('setup'))return;
+  const box=panel.getBoundingClientRect();
+  if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)panel.close();
+});
+panel.addEventListener('close',()=>{
+  menu.setAttribute('aria-expanded','false');
+  if(playing&&!panel.open&&!menu.hidden)menu.focus();
+});
 function showLobby({keepLink=false}={}){
   cancelBot();board?.resetMotion();botEngine='';clearSelection();
   if(!keepLink)friend.leave();
-  playing=false;pendingFriend=false;setFocus(false);
+  playing=false;pendingFriend=false;panel.close();syncPanel(false);
   $('match-screen').hidden=true;$('dashboard').hidden=false;document.body.classList.remove('playing');
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   lobby.setInvite(friend.hasLink());lobby.refresh();window.scrollTo(0,0);$('lobby-title').focus({preventScroll:true});
@@ -123,15 +153,15 @@ function enterGame(mode){
   $('match-title').textContent=mode==='bot'?'Computer match':mode==='friend'?'Private friend match':'Local match';
   $('match-mode-label').textContent=mode==='bot'?'TRAINING / ROYAL ARENA':mode==='friend'?'ONLINE / ROYAL ARENA':'LOCAL / ROYAL ARENA';
   if(mode==='bot')$('difficulty').value=$('lobby-difficulty').value;
-  ensureBoard();board?.resetCamera();setFocus(false);
+  ensureBoard();board?.resetCamera();panel.close();syncPanel(false);
   if(isFriend())friend.enter();else reset();
-  window.scrollTo(0,0);$('match-title').focus({preventScroll:true});
+  window.scrollTo(0,0);$('turn-chip').focus({preventScroll:true});
 }
 $('back-lobby').addEventListener('click',()=>{
-  if(!isFriend()&&game.history().length&&!game.isGameOver()&&!confirm('Return to dashboard? This local match will be lost.'))return;
+  if(!canDiscard('Return to dashboard?'))return;
   showLobby();
 });
-$('board-focus').addEventListener('click',()=>setFocus($('board-focus').getAttribute('aria-pressed')!=='true'));
+
 $('fullscreen').disabled=!document.fullscreenEnabled;
 $('fullscreen').addEventListener('click',async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
@@ -150,6 +180,10 @@ window.addEventListener('arena:account',e=>{
 });
 window.addEventListener('hashchange',()=>{
   if(!friend.hasLink()){lobby.setInvite(false);return;}
+  if(playing&&!canDiscard('Open private match?')){
+    history.replaceState(null,'',location.pathname+location.search);
+    return;
+  }
   if(signedIn)enterGame('friend');
   else{showLobby({keepLink:true});lobby.setInvite(true);}
 });

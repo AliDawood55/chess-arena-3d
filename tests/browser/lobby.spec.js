@@ -21,13 +21,29 @@ test('responsive dashboard enters an AI match with a large focusable board and r
   await expect(page.locator('#difficulty')).toHaveValue('easy');
   await expect(page.locator('#scene')).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
   const before=await page.locator('#scene').boundingBox();expect(before.height).toBeGreaterThan(650);
-  await page.locator('#board-focus').click();
+  const menu=page.locator('#match-menu');
+  await expect(page.locator('.topbar')).toBeHidden();
   await expect(page.locator('#match-panel')).toBeHidden();
-  await expect(page.locator('#board-focus')).toHaveAttribute('aria-pressed','true');
-  const after=await page.locator('#scene').boundingBox();expect(after.width).toBeGreaterThan(before.width);
-  await page.screenshot({path:'test-results/dashboard-focus-match.png',fullPage:true});
-  await page.locator('#board-focus').click();
+  expect(before.width).toBe(1440);
+  expect(before.height).toBe(960);
+  await page.screenshot({path:'test-results/dashmatch-menu-match.png',fullPage:true});
+  await menu.focus();
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveAttribute('aria-expanded','true');
   await expect(page.locator('#match-panel')).toBeVisible();
+  await expect(page.locator('#difficulty')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await menu.click();
+  if(await page.locator('#fullscreen').isEnabled()){
+    await page.locator('#fullscreen').click();
+    await expect(page.locator('#fullscreen')).toHaveAttribute('aria-pressed','true');
+    expect(await page.evaluate(()=>!!document.fullscreenElement)).toBe(true);
+    await page.locator('#fullscreen').click();
+    await expect(page.locator('#fullscreen')).toHaveAttribute('aria-pressed','false');
+  }
+  await page.locator('#close-panel').click();
+  await expect(page.locator('#match-panel')).toBeHidden();
   await page.locator('#back-lobby').click();
   await expect(page.locator('#dashboard')).toBeVisible();
   await expect(page.locator('#match-screen')).toBeHidden();

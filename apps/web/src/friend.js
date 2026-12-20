@@ -110,7 +110,8 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
     renderControls(){
       $('friend-controls').hidden=!isFriend();if(!isFriend())return;
       $('friend-players').textContent=state?state.white+' (White) vs '+(state.black||'Waiting')+' (Black) · You: '+(state.myColor==='w'?'White':'Black'):'';
-      $('create-match').disabled=busy||!!(state&&state.state!=='finished');
+      $('create-match').hidden=!!invite||!!(state&&state.state!=='finished');
+      $('create-match').disabled=busy;
       $('join-match').hidden=!invite;$('join-match').disabled=busy;
       $('load-matches').disabled=busy;$('recent-matches').disabled=busy;
       $('share-match').hidden=!(share&&state?.state==='waiting');

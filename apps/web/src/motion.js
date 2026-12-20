@@ -10,8 +10,8 @@ const moveKey=m=>m.from+m.to+(m.promotion||'');
 const samePrefix=(oldMoves,newMoves)=>oldMoves.length<=newMoves.length&&oldMoves.every((m,i)=>moveKey(m)===moveKey(newMoves[i]));
 export function moveDuration(from,to){
   const [x,z]=squarePosition(from),[tx,tz]=squarePosition(to);
-  // Short moves take about 0.65s; long moves approach one second.
-  return Math.min(980,Math.round(580+Math.hypot(tx-x,tz-z)*72));
+  // Short moves take about 0.85s; long moves approach 1.3 seconds.
+  return Math.min(1300,Math.round(780+Math.hypot(tx-x,tz-z)*70));
 }
 export const CASTLE_DURATION=1650;
 // GLB validation permits pieces up to 1.6 units high and bases within 0.035
@@ -30,9 +30,10 @@ export function sampleMotion(track,progress){
     return {x:x+(tx-x)*travel,y:BOARD_Y+CASTLE_CLEARANCE*height,z:z+(tz-z)*travel};
   }
   const phase=track.castle?clamp01(t/.40):t;
-  const u=smooth(phase);
-  const lift=track.type==='n'?.85:track.castle?.28:.16;
-  return {x:x+(tx-x)*u,y:BOARD_Y+Math.sin(Math.PI*phase)**2*lift,z:z+(tz-z)*u};
+  // Keep the validated castle path. Other moves settle with zero endpoint acceleration.
+  const u=track.castle?smooth(phase):phase**3*(10+phase*(-15+6*phase));
+  const lift=track.type==='n'?.95:track.castle?.28:.12;
+  return {x:x+(tx-x)*u,y:BOARD_Y+Math.sin(Math.PI*phase)**(track.castle?2:3)*lift,z:z+(tz-z)*u};
 }
 function planStep(map,move){
   const moving=map.get(move.from);

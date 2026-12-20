@@ -1,3 +1,4 @@
+import {frameBoard} from '../../apps/web/src/framing.js';
 import { test, expect } from '@playwright/test';
 import * as THREE from 'three';
 
@@ -12,8 +13,8 @@ test('3D chess canvas renders and a legal local move changes the turn', async ({
   const canvas = page.locator('#scene canvas');
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
-  const camera = new THREE.PerspectiveCamera(box.width/box.height<1.2?48:34,box.width/box.height,.1,100);
-  camera.position.set(7.4,10.4,12); camera.lookAt(0,.25,0); camera.updateMatrixWorld();
+  const camera=new THREE.PerspectiveCamera();
+  frameBoard(camera,box.width,box.height);
   function project(square, y) {
     const p = new THREE.Vector3(square.charCodeAt(0)-97-3.5,y,4.5-Number(square[1])).project(camera);
     return {x:box.x+(p.x+1)*box.width/2,y:box.y+(1-p.y)*box.height/2};
@@ -24,8 +25,11 @@ test('3D chess canvas renders and a legal local move changes the turn', async ({
   await page.mouse.click(target.x,target.y);
   await expect(page.locator('#status')).toHaveText('Black to move');
   await expect(page.locator('#moves')).toContainText('e4');
-  await expect.poll(()=>page.evaluate(()=>window.landed)).toEqual([{from:'e2',to:'e4',duration:724}]);
+  await expect.poll(()=>page.evaluate(()=>window.landed)).toEqual([{from:'e2',to:'e4',duration:920}]);
   await expect(page.locator('#scene')).toHaveAttribute('data-motion','idle');
+  page.once('dialog',d=>d.dismiss());
+  await page.locator('#new-game').click();
+  await expect(page.locator('#count')).toHaveText('1');
   await page.getByRole('button',{name:'Undo'}).click();
   await expect(page.locator('#status')).toHaveText('White to move');
   await expect(page.locator('#scene')).toHaveAttribute('data-motion','idle');

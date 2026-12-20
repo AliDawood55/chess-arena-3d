@@ -1,3 +1,4 @@
+import {frameBoard} from '../../apps/web/src/framing.js';
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import * as THREE from 'three';
@@ -9,8 +10,8 @@ async function register(context){
 }
 async function moveWhite(page){
   const box=await page.locator('#scene canvas').boundingBox();expect(box).not.toBeNull();
-  const camera=new THREE.PerspectiveCamera(box.width/box.height<1.2?48:34,box.width/box.height,.1,100);
-  camera.position.set(7.4,10.4,12);camera.lookAt(0,.25,0);camera.updateMatrixWorld();
+  const camera=new THREE.PerspectiveCamera();
+  frameBoard(camera,box.width,box.height);
   const project=(square,y)=>{const p=new THREE.Vector3(square.charCodeAt(0)-97-3.5,y,4.5-Number(square[1])).project(camera);return {x:box.x+(p.x+1)*box.width/2,y:box.y+(1-p.y)*box.height/2};};
   const from=project('e2',.52),to=project('e4',.1);
   await page.mouse.click(from.x,from.y);await page.mouse.click(to.x,to.y);
@@ -39,21 +40,26 @@ test('two accounts join via private link, see the same move, reconnect and resig
     await expect(right.locator('#status')).toHaveText('Black to move');
     await expect(right.locator('#moves')).toContainText('e4');
     for(const page of [left,right]){
-      await expect.poll(()=>page.evaluate(()=>window.landed),{timeout:30000}).toEqual([{from:'e2',to:'e4',duration:724}]);
+      await expect.poll(()=>page.evaluate(()=>window.landed),{timeout:30000}).toEqual([{from:'e2',to:'e4',duration:920}]);
       await expect(page.locator('#scene')).toHaveAttribute('data-motion','idle');
     }
     await right.reload();await expect(right.locator('#status')).toHaveText('Black to move');await expect(right.locator('#moves')).toContainText('e4');
     await expect(right.locator('#scene')).toHaveAttribute('data-motion','idle');
+    for(const page of [left,right]){
+      await expect(page.locator('#local-actions')).toBeHidden();
+      await expect(page.locator('#match-panel')).toBeHidden();
+    }
+    await right.locator('#match-menu').click();
     right.on('dialog',d=>d.accept());await right.locator('#resign-match').click();
     await expect(right.locator('#status')).toHaveText('White wins');
     await expect(left.locator('#status')).toHaveText('White wins');
+    await left.locator('#back-lobby').click();
     await left.getByRole('button',{name:'My profile'}).click();
     await expect(left.locator('#progression-data')).toBeVisible();
     await expect(left.locator('#progress-wins')).toHaveText('1');
     await expect(left.locator('#progress-coins')).toHaveText('0');
     await expect(left.locator('#progress-ranked')).toHaveText('0');
     await left.getByRole('button',{name:'Close profile'}).click();
-    await left.locator('#back-lobby').click();
     await expect(left.locator('#lobby-wins')).toHaveText('1');
     await expect(left.locator('#lobby-recent .recent-match')).toHaveCount(1);
     await left.locator('#lobby-recent .recent-match').first().click();
