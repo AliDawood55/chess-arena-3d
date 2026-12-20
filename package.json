@@ -18,7 +18,8 @@
     "test:browser": "playwright test",
     "dev:api": "npm run dev --workspace=@arena/api",
     "db:migrate": "npm run migrate --workspace=@arena/api",
-    "test:api": "npm run test --workspace=@arena/api"
+    "test:api": "npm run test --workspace=@arena/api",
+    "art:generate": "blender --background --python-exit-code 1 --python assets/blender/generate_royal_arena.py"
   },
   "devDependencies": {
     "@playwright/test": "^1.51.1"
