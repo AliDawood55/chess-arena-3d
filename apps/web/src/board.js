@@ -27,8 +27,8 @@ function makePiece(type,material){
 }
 export function createBoard(host,onSquare){
  const scene=new THREE.Scene();scene.background=new THREE.Color('#151218');scene.fog=new THREE.Fog('#151218',24,58);
- const camera=new THREE.PerspectiveCamera(39,1,.1,100);camera.position.set(7.4,10.4,12.0);
- const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.75));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.91;host.append(renderer.domElement);
+ const camera=new THREE.PerspectiveCamera(34,1,.1,100);camera.position.set(7.4,10.4,12.0);
+ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.91;host.append(renderer.domElement);
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
  const reflection=pmrem.fromScene(studio,.04);scene.environment=reflection.texture;scene.environmentIntensity=.72;studio.dispose();pmrem.dispose();
  host.dataset.assets='loading';const assetStatus=document.getElementById('asset-status');
@@ -59,18 +59,20 @@ export function createBoard(host,onSquare){
   framePending=true;
   requestAnimationFrame(()=>{
    framePending=false;
+   if(!host.clientWidth||!host.clientHeight)return;
    controls.update();
    renderer.render(scene,camera);
   });
  }
  controls.addEventListener('change',requestFrame);
  renderer.domElement.addEventListener('webglcontextrestored',requestFrame);
- const resize=()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.fov=camera.aspect<1.2?48:39;camera.updateProjectionMatrix();renderer.setSize(w,h,false);requestFrame();};new ResizeObserver(resize).observe(host);resize();
+ const resize=()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.fov=camera.aspect<1.2?48:34;camera.updateProjectionMatrix();renderer.setSize(w,h,false);requestFrame();};new ResizeObserver(resize).observe(host);resize();
 
- let last=null;
- function update(board,selected,legal){
-  requestFrame();
-  last={board,selected,legal};
+ let last=null,lastKey='';
+ function update(board,selected,legal,force=false){
+  const key=board.flat().map(p=>p?p.square+p.color+p.type:'-').join('|')+';'+(selected||'')+';'+legal.join(',');
+  if(!force&&key===lastKey)return;
+  lastKey=key;last={board,selected,legal};requestFrame();
   pieces.clear();for(const p of board.flat()){if(!p)continue;const g=models[p.color+p.type].clone();const [x,z]=pos(p.square);g.position.set(x,.102,z);if(p.color==='b')g.rotation.y=Math.PI;g.userData.square=p.square;pieces.add(g);}
   for(const [square,obj] of squares)obj.material=square===selected?selectedMat:legal.includes(square)?legalMat:baseMaterials.get(square);
  }
@@ -118,7 +120,7 @@ export function createBoard(host,onSquare){
     scene.remove(fallbackBoard);scene.add(artBoard,hall);
     squares.clear();baseMaterials.clear();targets.length=0;
     for(const [name,obj] of artSquares){squares.set(name,obj);baseMaterials.set(name,obj.material);targets.push(obj);}
-    if(last)update(last.board,last.selected,last.legal);
+    if(last)update(last.board,last.selected,last.legal,true);
     showAssets('royal','ROYAL ARENA / BLENDER GLB');
   }catch{
     showAssets('fallback','CLASSIC / PROCEDURAL FALLBACK');
