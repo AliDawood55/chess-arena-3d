@@ -1,9 +1,10 @@
 import './style.css';
-import { createGame, legalMoves, playMove, chooseBotMove, status } from '@arena/chess-core';
+import { createGame, legalMoves, playMove, status } from '@arena/chess-core';
 import { createBoard } from './board.js';
 import { createFriendMatch } from './friend.js';
+import { findBotMove } from './bot.js';
 const $=id=>document.getElementById(id);
-let game=createGame(),selected=null,pending=null,timer=null,board;
+let game=createGame(),selected=null,pending=null,botJob=null,botEngine='',board;
 try {board=createBoard($('scene'),selectSquare);} catch(error){$('scene').textContent='WebGL is unavailable on this device. Enable hardware acceleration or use another browser.';$('scene').classList.add('error');console.error(error);}
 const isBot=()=>$('mode').value==='bot';
 const isFriend=()=>$('mode').value==='friend';
@@ -35,12 +36,31 @@ function render(){
    }else detail=(friend.canMove(game.turn())?'Your turn.':'Waiting for your opponent.')+(state.check?' Check!':'');
  }
  $('status').textContent=heading;$('detail').textContent=detail;
+ $('bot-engine').hidden=!isBot();$('bot-engine').textContent=botJob?'Computer is thinking…':botEngine?('Engine: '+botEngine):'Easy and Medium: local bot. Hard: Stockfish when configured and signed in; local search otherwise.';
  const moves=game.history();$('moves').replaceChildren();for(let i=0;i<moves.length;i+=2){const li=document.createElement('li');li.textContent=moves[i]+'   '+(moves[i+1]||'');$('moves').append(li);}$('moves').scrollTop=$('moves').scrollHeight;$('count').textContent=String(moves.length);
  $('undo').disabled=isFriend()||!moves.length||!!pending;$('new-game').disabled=isFriend();$('difficulty').disabled=!isBot();
  friend.renderControls();
  board?.update(game.board(),selected,selected?legalMoves(game,selected).map(m=>m.to):[]);
 }
-function scheduleBot(){clearTimeout(timer);timer=null;if(!isBot()||game.turn()!=='b'||game.isGameOver())return;timer=setTimeout(()=>{timer=null;if(!isBot()||game.turn()!=='b'||game.isGameOver())return;const m=chooseBotMove(game,$('difficulty').value);if(m)playMove(game,m.from,m.to,m.promotion);render();},180);}
+function cancelBot(){if(botJob){botJob.abort();botJob=null;}}
+async function scheduleBot(){
+  cancelBot();if(!isBot()||game.turn()!=='b'||game.isGameOver())return;
+  const controller=new AbortController(),position=game.fen();botJob=controller;botEngine='';render();
+  const moves=game.history({verbose:true}).map(m=>m.from+m.to+(m.promotion||''));
+  const current=()=>botJob===controller&&!controller.signal.aborted&&isBot()&&game.turn()==='b'&&game.fen()===position&&!game.isGameOver();
+  try{
+    const result=await findBotMove(moves,$('difficulty').value,controller.signal);
+    if(!current())return;
+    const m=result.move;
+    if(m&&playMove(game,m.from,m.to,m.promotion))botEngine=result.engine;
+    else throw new Error('No legal bot move');
+  }catch{
+    if(!current())return;
+    // Last-resort legal move when Worker or remote engine is unavailable.
+    const legal=game.moves({verbose:true}),m=legal[Math.floor(Math.random()*legal.length)];
+    if(m&&playMove(game,m.from,m.to,m.promotion))botEngine='Local random fallback';
+  }finally{if(botJob===controller){botJob=null;render();}}
+}
 function commit(from,to,promotion){
  if(isFriend()){selected=null;friend.move(from,to,promotion);render();return;}
  if(playMove(game,from,to,promotion)){selected=null;render();scheduleBot();}
@@ -53,10 +73,11 @@ function selectSquare(square){
  commit(selected,square,options[0].promotion);
 }
 $('promotion').addEventListener('close',()=>{const move=pending;pending=null;const choice=$('promotion').returnValue;if(move&&['q','r','b','n'].includes(choice))commit(move.from,move.to,choice);render();});
-function reset(){clearTimeout(timer);timer=null;clearSelection();game=createGame();render();}
+function reset(){cancelBot();botEngine='';clearSelection();game=createGame();render();}
 $('new-game').addEventListener('click',()=>{if(!isFriend())reset();});
-$('mode').addEventListener('change',()=>{clearTimeout(timer);timer=null;if(isFriend())friend.enter();else{friend.leave();reset();}});
+$('mode').addEventListener('change',()=>{cancelBot();botEngine='';if(isFriend())friend.enter();else{friend.leave();reset();}});
+$('difficulty').addEventListener('change',()=>{botEngine='';if(isBot()&&game.turn()==='b'&&!game.isGameOver())scheduleBot();else render();});
 $('camera').addEventListener('click',()=>board?.resetCamera());
-$('undo').addEventListener('click',()=>{if(pending||isFriend())return;clearTimeout(timer);timer=null;game.undo();if(isBot()&&game.turn()==='b')game.undo();selected=null;render();});
+$('undo').addEventListener('click',()=>{if(pending||isFriend())return;cancelBot();botEngine='';game.undo();if(isBot()&&game.turn()==='b')game.undo();selected=null;render();});
 if(friend.hasLink()){$('mode').value='friend';friend.enter();}else render();
-window.addEventListener('hashchange',()=>{if(friend.hasLink()){$('mode').value='friend';clearTimeout(timer);friend.enter();}});
+window.addEventListener('hashchange',()=>{if(friend.hasLink()){$('mode').value='friend';cancelBot();botEngine='';friend.enter();}});
