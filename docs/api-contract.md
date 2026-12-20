@@ -33,3 +33,8 @@ Reject stale versions, wrong turn, invalid moves, timeouts, invalid sessions and
 
 ## Invitation flow
 Server generates a cryptographically random opaque invitation, scoped to one game, hashed in storage, expires and may be redeemed once. Client shares a link to a deployed domain using Web Share API when available or WhatsApp's click-to-chat/share interface (user chooses recipient and sends); fallback copy-link. A recipient opens landing route, signs in if needed, and redeems invitation using POST. The raw token must be protected from logs, analytics and third-party referrers; do not consume invitation from a GET preview/crawler. No automatic WhatsApp messages or Business API required for basic user-initiated sharing.
+
+## Progression endpoints (implemented)
+- `GET /me/progression`: authenticated player only. Returns `casual` (played/wins/losses/draws), `ranked` (rating, gamesPlayed, provisional, enabled), `rewards` (xp, coins, level, xpIntoLevel, xpPerLevel), `achievements` (code, title, description, cosmetic, earnedAt, unlocked).
+- `GET /leaderboard?limit=20&offset=0`: public, limit 1–50 and offset 0–10000; returns username, rank, rating, gamesPlayed; never email or account ID. Ranked creation is disabled; an empty leaderboard is normal.
+- No client mutation endpoint for ratings, XP, coins or achievements. All earned items derive from persisted game results in the finalization transaction. Future matchmaker must enforce identity verification, clocks and abuse rules before enabling ranked play.

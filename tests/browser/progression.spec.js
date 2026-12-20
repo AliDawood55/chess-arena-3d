@@ -1,0 +1,22 @@
+import {test,expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+const origin='http://127.0.0.1:5173';
+test('guest leaderboard and authenticated profile show real progression state',async({page})=>{
+  await page.goto('/');
+  await page.getByRole('button',{name:'Leaderboard',exact:true}).click();
+  await expect(page.locator('#leaderboard-status')).toContainText('Ranked matchmaking is not open yet.');
+  await page.getByRole('button',{name:'Close leaderboard'}).click();
+  const suffix=randomUUID().slice(0,8),username='Score_'+suffix;
+  const response=await page.context().request.post(origin+'/api/v1/auth/register',{headers:{Origin:origin},data:{username,email:'score_'+suffix+'@example.test',password:'test-only-score-password-123'}});
+  expect(response.status()).toBe(201);
+  await page.reload();await expect(page.locator('#account-name')).toHaveText(username);
+  await page.getByRole('button',{name:'My profile'}).click();
+  await expect(page.locator('#progression-data')).toBeVisible();
+  await expect(page.locator('#progress-level')).toHaveText('1');
+  await expect(page.locator('#progress-coins')).toHaveText('0');
+  await expect(page.locator('#progress-rating')).toHaveText('1200');
+  await expect(page.locator('#progress-played')).toHaveText('0');
+  await expect(page.locator('#progress-badges li')).toHaveCount(3);
+  await expect(page.locator('#progress-badges li[data-unlocked="true"]')).toHaveCount(0);
+  await expect(page.locator('#progress-ranked-note')).toContainText('not open yet');
+});
