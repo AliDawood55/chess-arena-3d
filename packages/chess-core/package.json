@@ -1,0 +1,5 @@
+{
+  "name": "@arena/chess-core", "version": "0.1.0", "private": true, "type": "module",
+  "exports": "./index.js", "dependencies": {"chess.js": "1.4.0"},
+  "scripts": {"test": "node --test"}
+}

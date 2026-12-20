@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#171815"/><title>Chess Arena 3D | Prototype</title></head>
+<body>
+  <main class="shell">
+    <header class="mast"><div class="brand"><span class="brand-icon">&#9812;</span><div><span class="eyebrow">CHESS ARENA</span><h1>Make your move<span>.</span></h1></div></div><span class="tag">LOCAL PROTOTYPE / 0.1</span></header>
+    <section class="layout">
+      <div class="stage"><div class="stage-top"><span class="eyebrow">THE ARENA</span><button id="camera" class="subtle">Reset view</button></div><div id="scene" aria-label="Interactive 3D chessboard"></div><div class="stage-bottom">Select a piece, then a highlighted square. Drag to orbit; scroll to zoom.</div></div>
+      <aside class="panel">
+        <div><span class="eyebrow">MATCH CONTROL</span><h2 id="status" aria-live="polite">White to move</h2><p id="detail" class="muted">Play a local match or challenge the prototype bot.</p></div>
+        <div class="controls"><label for="mode">Game mode</label><select id="mode"><option value="local">Local / two players</option><option value="bot">Player vs bot</option></select><label for="difficulty">Bot difficulty</label><select id="difficulty" disabled><option value="easy">Easy / random</option><option value="medium" selected>Medium / minimax</option></select><div class="actions"><button id="new-game">New game</button><button id="undo" class="subtle">Undo</button></div></div>
+        <section class="history"><div class="history-title"><span>MOVE HISTORY</span><span id="count">0</span></div><ol id="moves"></ol></section>
+        <div class="roadmap"><span class="eyebrow">COMING NEXT</span><p>Accounts, online rooms, WhatsApp invitations, ratings and rewards.</p></div>
+      </aside>
+    </section>
+    <footer>PROTOTYPE &middot; PROCEDURAL 3D PIECES &middot; NOT YET AN ONLINE SERVICE</footer>
+  </main>
+  <dialog id="promotion"><form method="dialog"><h2>Promote pawn</h2><p>Choose a piece.</p><div class="promo-buttons"><button value="q">Queen</button><button value="r">Rook</button><button value="b">Bishop</button><button value="n">Knight</button></div><button class="subtle" value="cancel">Cancel</button></form></dialog>
+  <script type="module" src="/src/main.js"></script>
+</body></html>

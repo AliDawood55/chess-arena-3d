@@ -1,0 +1,6 @@
+{
+  "name": "chess-arena-3d", "version": "0.1.0", "private": true, "type": "module",
+  "workspaces": ["apps/web", "packages/chess-core"],
+  "engines": {"node": ">=22.12.0"},
+  "scripts": {"dev": "npm run dev --workspace=@arena/web", "build": "npm run build --workspace=@arena/web", "test": "npm run test --workspace=@arena/chess-core"}
+}
