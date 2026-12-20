@@ -1,25 +1,27 @@
 # API and realtime contract
 
-Accounts and the initial untimed private match API are implemented. Socket events, competitive clocks, ratings, rewards and matchmaking remain draft. The MVP uses authenticated snapshot polling.
+Accounts and the initial untimed private match API are implemented. Casual statistics and ranked settlement exist. Socket events, competitive clocks and public matchmaking remain draft. The MVP uses authenticated snapshot polling.
 
-Use /api/v1, JSON over HTTPS and authenticated Socket.IO connection. Server timestamps are UTC milliseconds; game ID and move ID are opaque strings. Use session cookies, never send passwords or auth tokens in invitation URLs.
+Use /api/v1, JSON over HTTPS with same-origin cookie authentication. Game ID and move ID are opaque strings. Use session cookies, never send passwords or auth tokens in invitation URLs.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
 | POST | /auth/register | Create account |
 | POST | /auth/login | Establish session |
 | POST | /auth/logout | Revoke session |
-| GET | /me | Profile and progress |
+| POST | /auth/logout-all | Revoke all sessions of the caller |
+| GET | /health, /ready | Process and database checks |
+| GET | /me | Private profile |
+| GET | /me/progression | Statistics and balances |
+| GET | /leaderboard | Eligible ranked players |
 | POST | /games | Create an untimed private game; return invitation token and expiry |
 | GET | /games | List the authenticated player's latest 20 private games |
 | POST | /games/:id/moves | Versioned, idempotent legal move |
 | POST | /games/:id/resign | Versioned resignation or waiting-room cancellation |
-| GET | /games/:id | Authorized game snapshot |
+| GET | /games/:id | Member snapshot, optionally send X-Game-Version for an unchanged summary |
 | POST | /games/:id/invitations | Planned: regenerate a waiting-room invitation |
 | POST | /invitations/redeem | Authenticated, transactional token redemption |
-| GET | /me/games | Game history |
-| GET | /leaderboard | Paginated ranked leaderboard |
-| GET | /me/rewards | User rewards |
+
 
 ## Planned realtime events (not implemented in the polling MVP)
 - Client game:join {gameId,lastSeenVersion?} -> server checks participant/allowed spectator and returns snapshot.

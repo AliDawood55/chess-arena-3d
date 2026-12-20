@@ -1,19 +1,32 @@
-# Royal Arena art pipeline
+# Royal Arena and Staunton library
 
-The daylight court combines warm porcelain and gunmetal armies, contrasting marble tiles, champagne gold, ivory columns, crimson standards and a sunlit gallery. The generator authors the geometry and packs the textures locally.
+## Regenerate
 
-## Generate
+Back up previous outputs and hand edits first. The generator resets the scene. Use a new Blender process from the repository root. Local verification used Blender 5.2.5 with NumPy.
 
-Back up any existing generated outputs before running Blender in a separate headless process. Locally verified with 5.2.5.
+    npm ci
+    npm run art:generate
+    npm run art:validate
 
-    blender --background --python-exit-code 1 --python assets/blender/generate_royal_arena.py
+The generator saves assets/models/generated/royal-arena.blend with a 32-piece opening array, reusable masters, editable architecture and a separate Staunton | Studio comparison scene. The browser consumes apps/web/public/models/royal/manifest.json and fourteen self-contained GLBs. The board and hall are separate from the twelve color/type meshes. The dashboard preview is apps/web/public/court.webp. Refresh the preview separately after changing the art.
 
-Creates assets/models/generated/royal-arena.blend (editable scene with 32 arranged pieces and reusable masters), and apps/web/public/models/royal/ with 12 unique piece GLBs, board.glb, hall.glb and manifest.json. One square = one world unit, Blender Z up -> glTF Y up. Each piece base rests on y=0, at the square center; 64 board squares named square_a1 through square_h8. Dark pieces rotate by pi in the client. Asset generation is safe only in a separate background process.
+## Modeling conventions
 
-GLBs and .blend are generated build outputs, not checked into Git. CI exports them before Vite build and publishes an artifact with the Blender scene, GLBs, and browser screenshots. To run locally without Blender, the original procedural renderer remains available as fallback. Do not serve the source .blend to browsers.
+One square spans one unit. Bases rest on the local ground plane, centered at the origin. Blender exports Z-up to glTF Y-up. The client rotates Black by half a turn. Keep square_a1 through square_h8 independently addressable. Match the same profile, mesh dimensions and orientation for both finishes. The gold cross and queen finial distinguish royal pieces.
 
-## Inspect and verify
+| Piece | Approximate height | Recognition feature |
+| --- | ---: | --- |
+| Pawn | 0.778 | Spherical head and curved waist |
+| Rook | 0.970 | Battlements |
+| Knight | 1.116 | Horse muzzle, ears, mane and bent neck |
+| Bishop | 1.191 | Diagonal cut through the mitre |
+| Queen | 1.347 | Pointed crown |
+| King | 1.511 | Raised cross |
 
-Open the saved scene in camera view. The starting army links to the hidden masters. The hall has folded crown standards, an arched colonnade, satin marble paving and paired braziers. Three.js places warm lights above the exported bowls and redraws when the board, camera or viewport changes. Flames are static.
+The export batches gallery geometry by material while retaining editable source geometry. The browser supplies daylight, contact shading and warm light near the braziers. Verify the two armies from both seats and from an oblique angle. Inspect the bishop cut and knight profile in Studio.
 
-Run the database migrations against a disposable PostgreSQL database. With the API and web ports free, set CI_ROYAL_REQUIRED=1 and run npm run test:browser -- --workers=1. The royal test checks all 14 downloads, requires the validated GLB scene, plays e2–e4 and writes both views to test-results. The fallback test intercepts the manifest separately.
+## Acceptance
+
+tests/validate-art.mjs verifies manifest sizes, GLB headers, embedded resources, grounded piece bounds, matching heights, relative heights and four king/rook paths at 2,001 positions each. The Playwright royal-art test checks actual model loads and moves a pawn. Set CI_ROYAL_REQUIRED=1 to require those models. The fallback case intercepts the manifest independently.
+
+Generated models and the editable scene are ignored by Git. CI regenerates and uploads royal-arena-preview. Keep the source scene out of the web root. Release the manifest and GLBs together.
