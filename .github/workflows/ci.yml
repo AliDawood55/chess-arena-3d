@@ -37,6 +37,8 @@ jobs:
           blender --background --python-exit-code 1 --python-expr "import numpy; print(numpy.__version__)"
           blender --background --python-exit-code 1 --python assets/blender/generate_royal_arena.py
       - run: npm ci
+      - run: npm run check
+      - run: npm run art:validate
       - run: npm test
       - run: npm run build
       - run: npm run db:migrate

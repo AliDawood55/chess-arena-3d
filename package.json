@@ -19,6 +19,8 @@
     "dev:api": "npm run dev --workspace=@arena/api",
     "db:migrate": "npm run migrate --workspace=@arena/api",
     "test:api": "npm run test --workspace=@arena/api",
+    "art:validate": "node tests/validate-art.mjs",
+    "check": "tsc -p apps/api/tsconfig.json --noEmit && node tests/check-source.mjs",
     "art:generate": "blender --background --python-exit-code 1 --python assets/blender/generate_royal_arena.py"
   },
   "devDependencies": {
