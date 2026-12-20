@@ -1,33 +1,99 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><meta name="theme-color" content="#171815"/><title>Chess Arena 3D | Prototype</title></head>
+<head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><meta name="theme-color" content="#100e12"/><title>Chess Arena 3D — Royal Edition</title></head>
 <body>
-  <main class="shell">
-    <header class="mast"><div class="brand"><span class="brand-icon">&#9812;</span><div><span class="eyebrow">CHESS ARENA</span><h1>Make your move<span>.</span></h1></div></div><span class="tag">ROYAL COLLECTION / 0.3</span></header>
+<main class="shell" id="app-shell">
+  <header class="topbar">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">&#9812;</span><div class="brand-copy"><span class="eyebrow">CHESS ARENA</span><strong>Royal Edition<span>.</span></strong></div></div>
+    <span class="edition-label">THE ROYAL COLLECTION <span> / 0.4</span></span>
     <section class="account-bar" aria-label="Player account">
-      <div class="account-identity"><span class="eyebrow">PLAYER ACCOUNT</span><strong id="account-name">Guest player</strong><span id="account-state" class="muted" aria-live="polite">Local play is available without an account.</span></div>
+      <div class="account-identity"><span id="account-avatar" class="account-avatar" aria-hidden="true">G</span><div><strong id="account-name">Guest player</strong><span id="account-state" class="muted" aria-live="polite">Checking your session…</span></div></div>
       <div class="account-actions"><button id="leaderboard-open" class="subtle" type="button">Leaderboard</button><button id="sign-in" class="subtle" type="button">Sign in</button><button id="sign-up" type="button">Create account</button><button id="profile" class="subtle" type="button" hidden>My profile</button><button id="sign-out" class="subtle" type="button" hidden>Sign out</button></div>
     </section>
-    <section class="layout">
-      <div class="stage"><div class="stage-top"><div class="stage-title"><span class="eyebrow">THE ROYAL ARENA</span><span id="asset-status" role="status">LOADING 3D COLLECTION</span></div><button id="camera" class="subtle">Reset view</button></div><div id="scene" aria-label="Interactive 3D chessboard"></div><div class="stage-bottom">Select a piece, then a highlighted square. Drag to orbit; scroll to zoom.</div></div>
-      <aside class="panel">
-        <div><span class="eyebrow">MATCH CONTROL</span><h2 id="status" aria-live="polite">White to move</h2><p id="detail" class="muted">Play a local match or challenge the computer.</p></div>
-        <div class="controls"><label for="mode">Game mode</label><select id="mode"><option value="local">Local / two players</option><option value="bot">Player vs bot</option><option value="friend">Online / play with friend</option></select><label for="difficulty">Bot difficulty</label><select id="difficulty" disabled><option value="easy">Easy / random</option><option value="medium" selected>Medium / local search</option><option value="hard">Hard / Stockfish or local search</option></select><p id="bot-engine" class="muted" aria-live="polite" hidden></p><div class="actions"><button id="new-game">New game</button><button id="undo" class="subtle">Undo</button></div></div>
+  </header>
+  <section id="dashboard" class="dashboard" aria-labelledby="lobby-title">
+    <div class="lobby-hero">
+      <div class="hero-copy">
+        <div class="hero-kicker"><span></span> THE ROYAL ARENA</div>
+        <h1 id="lobby-title" tabindex="-1">Your next move<br/>starts here<span>.</span></h1>
+        <p id="lobby-greeting">Welcome to Chess Arena. Challenge the computer, invite a friend, or enjoy a match on the same device.</p>
+        <button id="hero-play" class="hero-button" type="button">Choose a game <span aria-hidden="true">↓</span></button>
+        <button id="hero-sign-in" class="subtle" type="button">Sign in to your account</button>
+      </div>
+      <div class="hero-art" aria-hidden="true"><div class="hero-halo"></div><div class="hero-board"></div><span class="hero-piece hero-queen">&#9819;</span><span class="hero-piece hero-king">&#9818;</span><span class="hero-art-label">STRATEGY / SKILL / LEGACY</span></div>
+    </div>
+    <section id="invite-notice" class="invite-notice" hidden aria-label="Private invitation">
+      <div><strong>Your friend has invited you.</strong><p class="muted">Sign in to accept the private match or open a saved game. The invitation is not redeemed automatically.</p></div><button id="invite-enter" type="button">Open invitation</button>
+    </section>
+    <div class="section-heading"><div><span class="eyebrow">01 / GAME MODES</span><h2 id="mode-heading" tabindex="-1">Choose your challenge</h2></div><span class="section-note">Royal Arena &middot; 3D chess</span></div>
+    <section class="mode-grid" aria-label="Game modes">
+      <article class="mode-card mode-ai">
+        <div class="mode-card-top"><span class="mode-icon" aria-hidden="true">&#9822;</span><span class="mode-label">TRAINING</span></div>
+        <h3>Play vs AI</h3><p>Build your strategy against a computer opponent. Choose your level and enter the arena.</p>
+        <label for="lobby-difficulty">Difficulty</label><select id="lobby-difficulty"><option value="easy">Easy — learn the basics</option><option value="medium" selected>Medium — tactical search</option><option value="hard">Hard — Stockfish when available</option></select>
+        <button id="play-ai" type="button">Play vs AI <span aria-hidden="true">→</span></button>
+      </article>
+      <article class="mode-card mode-friend">
+        <div class="mode-card-top"><span class="mode-icon" aria-hidden="true">&#9818; &#9812;</span><span class="mode-label">ONLINE · CASUAL</span></div>
+        <h3>Play with a friend</h3><p>Create a private match, send a WhatsApp invitation, or resume a saved online game.</p>
+        <p id="friend-access" class="mode-meta" aria-live="polite">Checking your account…</p>
+        <button id="play-friend" type="button" disabled>Play with a friend <span aria-hidden="true">→</span></button>
+      </article>
+      <article class="mode-card mode-local">
+        <div class="mode-card-top"><span class="mode-icon" aria-hidden="true">&#9814; &#9820;</span><span class="mode-label">OFFLINE</span></div>
+        <h3>Local two players</h3><p>Pass the controls to another player on the same device. No account or internet required.</p>
+        <p class="mode-meta">One board &middot; two players</p>
+        <button id="play-local" class="subtle" type="button">Play locally <span aria-hidden="true">→</span></button>
+      </article>
+    </section>
+    <div class="lobby-bottom">
+      <section class="lobby-panel" aria-labelledby="stats-heading">
+        <div class="section-heading compact"><div><span class="eyebrow">02 / PROGRESSION</span><h2 id="stats-heading">Your progress</h2></div><button id="lobby-profile" class="subtle" type="button">Sign in</button></div>
+        <div class="stat-grid">
+          <div><span>LEVEL</span><strong id="lobby-level">—</strong></div><div><span>CASUAL WINS</span><strong id="lobby-wins">—</strong></div><div><span>ELO</span><strong id="lobby-elo">—</strong></div><div><span>COINS</span><strong id="lobby-coins">—</strong></div>
+        </div>
+        <p id="lobby-stats-message" class="muted" role="status">Sign in to see your progress.</p>
+      </section>
+      <section class="lobby-panel" aria-labelledby="recent-heading">
+        <div class="section-heading compact"><div><span class="eyebrow">03 / MATCH HISTORY</span><h2 id="recent-heading">Recent online games</h2></div></div>
+        <p id="lobby-recent-message" class="muted" role="status">Your saved friend matches will appear here.</p>
+        <div id="lobby-recent" class="recent-list"></div>
+      </section>
+    </div>
+    <footer>CHESS ARENA 3D &middot; ROYAL EDITION &middot; CASUAL PLAY</footer>
+  </section>
+  <section id="match-screen" class="match-screen" aria-label="Chess match" hidden>
+    <div class="match-toolbar">
+      <button id="back-lobby" class="subtle" type="button"><span aria-hidden="true">←</span> Dashboard</button>
+      <div class="match-heading"><span class="eyebrow" id="match-mode-label">ROYAL ARENA</span><h2 id="match-title" tabindex="-1">Local match</h2></div>
+      <span id="turn-chip" class="turn-chip" aria-hidden="true">White to move</span>
+      <div class="view-actions"><button id="board-focus" class="subtle" type="button" aria-pressed="false">Focus board</button><button id="fullscreen" class="subtle" type="button" aria-pressed="false">Full screen</button></div>
+    </div>
+    <div class="layout match-layout">
+      <div class="stage">
+        <div class="stage-top"><div class="stage-title"><span class="eyebrow">THE ROYAL ARENA</span><span id="asset-status" role="status">LOADING 3D COLLECTION</span></div><button id="camera" class="subtle" type="button">Reset view</button></div>
+        <div id="scene" aria-label="Interactive 3D chessboard"></div>
+        <div class="stage-bottom"><span>Select a piece, then a highlighted square.</span><span>Drag to orbit &middot; Scroll or pinch to zoom</span></div>
+      </div>
+      <aside class="panel match-panel" id="match-panel" aria-label="Match controls">
+        <div class="match-state"><span class="eyebrow">CURRENT MATCH</span><h2 id="status" aria-live="polite">White to move</h2><p id="detail" class="muted">Choose a piece to see legal moves.</p></div>
+        <div class="player-strip"><span class="player-mark light-mark" aria-hidden="true">&#9812;</span><div><span>WHITE</span><strong id="white-player">White</strong></div><span id="white-turn" class="active-turn" hidden>TURN</span></div>
+        <div class="player-strip"><span class="player-mark dark-mark" aria-hidden="true">&#9818;</span><div><span>BLACK</span><strong id="black-player">Black</strong></div><span id="black-turn" class="active-turn" hidden>TURN</span></div>
+        <div class="controls"><div id="difficulty-controls" hidden><label for="difficulty">Bot difficulty</label><select id="difficulty" disabled><option value="easy">Easy / random</option><option value="medium" selected>Medium / local search</option><option value="hard">Hard / Stockfish or local search</option></select><p id="bot-engine" class="muted" aria-live="polite" hidden></p></div><div class="actions" id="local-actions"><button id="new-game" type="button">New game</button><button id="undo" class="subtle" type="button">Undo</button></div></div>
         <section id="friend-controls" class="friend-controls" hidden>
           <span class="eyebrow">PRIVATE FRIEND MATCH</span><p class="muted">Signed-in players only. Casual, untimed, no ranking points.</p>
           <p id="friend-players" class="muted" aria-live="polite"></p>
           <button id="create-match" type="button">Create private match</button><button id="join-match" type="button" hidden>Accept invitation</button>
-          <div id="share-match" class="friend-share" hidden><label for="invite-link">Invitation link · expires in 30 min</label><input id="invite-link" readonly/><button id="copy-link" class="subtle" type="button">Copy invitation</button><a id="whatsapp-share" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a></div>
+          <div id="share-match" class="friend-share" hidden><label for="invite-link">Invitation link · expires in 30 min</label><input id="invite-link" readonly/><button id="copy-link" class="subtle" type="button">Copy invitation</button><a id="whatsapp-share" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a><p class="muted">Both players need access to the same game server. Localhost links only work on this computer.</p></div>
           <button id="load-matches" class="subtle" type="button">Load my matches</button><select id="recent-matches" aria-label="Recent friend matches"><option value="">Select a previous match</option></select>
-          <button id="resign-match" class="subtle" type="button" hidden>Resign</button>
-          <p id="friend-message" class="muted" aria-live="polite"></p>
+          <button id="resign-match" class="subtle" type="button" hidden>Resign</button><p id="friend-message" class="muted" aria-live="polite"></p>
         </section>
         <section class="history"><div class="history-title"><span>MOVE HISTORY</span><span id="count">0</span></div><ol id="moves"></ol></section>
-        <div class="roadmap"><span class="eyebrow">COMING NEXT</span><p>Time controls, instant socket updates, public ranked matchmaking and more collections.</p></div>
+        <p class="match-footnote">Casual match &middot; No ranked points</p>
       </aside>
-    </section>
-    <footer>CHESS ARENA 3D &middot; ROYAL COLLECTION &middot; PRIVATE MATCH PROTOTYPE</footer>
-  </main>
+    </div>
+  </section>
+</main>
   <dialog id="promotion"><form method="dialog"><h2>Promote pawn</h2><p>Choose a piece.</p><div class="promo-buttons"><button value="q">Queen</button><button value="r">Rook</button><button value="b">Bishop</button><button value="n">Knight</button></div><button class="subtle" value="cancel">Cancel</button></form></dialog>
   <dialog id="account-dialog" class="auth-dialog">
     <form id="account-form">
@@ -39,7 +105,7 @@
       <p id="auth-error" class="auth-error" role="alert" hidden></p>
       <button id="auth-submit" type="submit">Sign in</button>
       <button id="auth-switch" class="subtle" type="button">Create an account</button>
-      <button id="auth-close" class="subtle" type="button">Continue as guest</button>
+      <button id="auth-close" class="subtle" type="button">Back to lobby</button>
     </form>
   </dialog>
   <dialog id="profile-dialog" class="auth-dialog"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username"></h2><p id="profile-email" class="muted"></p><p id="profile-verified" class="muted"></p><section id="progression-panel" aria-label="Player progress" aria-busy="false">

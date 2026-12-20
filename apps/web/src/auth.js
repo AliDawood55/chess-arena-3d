@@ -2,7 +2,7 @@ import { loadProgression, clearProgression } from './progression.js';
 const $=id=>document.getElementById(id);
 let mode='login',user=null,busy=false,epoch=0;
 async function request(path,method='GET',body){
-  const response=await fetch('/api/v1'+path,{method,credentials:'same-origin',headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  const response=await fetch('/api/v1'+path,{method,credentials:'same-origin',signal:AbortSignal.timeout(15000),headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   if(response.status===204)return null;
   if(!response.headers.get('content-type')?.includes('application/json'))throw new Error('Account service unavailable. Local play is still available.');
   const data=await response.json();
@@ -16,7 +16,7 @@ function showAccount(profile,message){
   $('account-state').textContent=message||(user?'Signed in · '+(user.emailVerified?'Email verified':'Email verification coming soon'):'Local play is available without an account.');
   for(const id of ['sign-in','sign-up'])$(id).hidden=!!user;
   for(const id of ['profile','sign-out'])$(id).hidden=!user;
-  window.dispatchEvent(new CustomEvent('arena:account',{detail:{signedIn:!!user}}));
+  window.dispatchEvent(new CustomEvent('arena:account',{detail:{signedIn:!!user,username:user?.username||null}}));
 }
 function error(message=''){$('auth-error').textContent=message;$('auth-error').hidden=!message;}
 function setMode(next){
@@ -30,9 +30,10 @@ function setMode(next){
   $('password').value='';error();
 }
 function open(next){
-  if(busy)return;setMode(next);$('account-dialog').showModal();(mode==='register'?$('username'):$('email')).focus();
+  if(busy||$('account-dialog').open)return;setMode(next);$('account-dialog').showModal();(mode==='register'?$('username'):$('email')).focus();
 }
 function setBusy(value){busy=value;for(const id of ['auth-submit','auth-switch','auth-close','sign-out','sign-in','sign-up'])$(id).disabled=value;}
+window.addEventListener('arena:request-auth',e=>open(e.detail?.mode==='register'?'register':'login'));
 $('sign-in').addEventListener('click',()=>open('login'));
 $('sign-up').addEventListener('click',()=>open('register'));
 $('auth-switch').addEventListener('click',()=>setMode(mode==='register'?'login':'register'));
