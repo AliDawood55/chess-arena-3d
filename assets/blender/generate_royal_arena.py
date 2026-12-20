@@ -34,8 +34,8 @@ def material(name, color, metal=0.0, rough=0.35, emission=None):
     return m
 
 gold = material('Royal | antique gold', (.93,.52,.16), .76, .23)
-ivory = material('Light | champagne porcelain', (.94,.85,.70), .19, .25)
-obsidian = material('Dark | polished gunmetal', (.029,.026,.036), .34, .27)
+ivory = material('Light | champagne porcelain', (.94,.81,.612), .055, .275)
+obsidian = material('Dark | charcoal walnut', (.026,.021,.022), .12, .305)
 black = material('Royal | black stone', (.025,.032,.045), .12, .28)
 pale = material('Royal | pale marble', (.61,.48,.29), .12, .34)
 velvet = material('Royal | oxblood velvet', (.33,.012,.025), .02, .72)
@@ -45,7 +45,7 @@ eye = material('Royal | onyx details', (.008,.01,.014), .2, .28)
 
 # Baked image colors: portable in GLB, not Blender-only procedural shader nodes.
 def marble(mat, name, base, vein, phase):
-    n=384
+    n=256
     image=bpy.data.images.new(name,width=n,height=n,alpha=False)
     rgba=[]
     for j in range(n):
@@ -111,7 +111,7 @@ def box(name, dims, loc, mat, edge=.015, rotation=(0,0,0)):
     return bevel(o,edge) if edge else o
 
 def sphere(name, loc, scale, mat, segments=24):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments,ring_count=12,radius=1,location=loc)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments,ring_count=max(6,segments//2),radius=1,location=loc)
     o=bpy.context.object;o.scale=scale
     return smooth(assign(o,name,mat))
 
@@ -145,11 +145,11 @@ def sweep(name,sections,mat,n=40):
     return o
 
 def lathe(name,profile,mat):
-    return sweep(name,[(z,0,0,r,r) for r,z in profile],mat,48)
+    return sweep(name,[(z,0,0,r,r) for r,z in profile],mat,36)
 
 def tube(name,coords,r,mat):
     c=bpy.data.curves.new(name,'CURVE');c.dimensions='3D';c.resolution_u=8
-    c.bevel_depth=r;c.bevel_resolution=2
+    c.bevel_depth=r;c.bevel_resolution=1
     s=c.splines.new('POLY');s.points.add(len(coords)-1)
     for p,v in zip(s.points,coords):p.co=(*v,1)
     o=bpy.data.objects.new(name,c);active.objects.link(o);c.materials.append(mat)
@@ -175,68 +175,83 @@ def export(name,objects):
     if not target.is_file() or target.stat().st_size<1000:raise RuntimeError('Missing export '+name)
     print('ROYAL_EXPORT',name,target.stat().st_size,flush=True)
 
-def piece(kind,side):
-    body=ivory if side=='w' else obsidian
-    r={'p':.29,'r':.32,'n':.32,'b':.32,'q':.35,'k':.36}[kind]
-    h={'p':.43,'r':.65,'n':.47,'b':.64,'q':.76,'k':.82}[kind]
-    profile=[(.86*r,0),(r,.025),(r,.055),(.94*r,.085),(.85*r,.11),(.89*r,.15),(.85*r,.19),
-             (.64*r,.23),(.46*r,.28),(.41*r,h*.84 if h*.84>.28 else .32),(.55*r,h-.04),(.73*r,h-.015),(.73*r,h+.012)]
-    parts=[lathe('Turned body',profile,body)]
-    for rr,zz,t in [(r*.93,.045,.021),(r*.84,.117,.012),(r*.81,.183,.013),(r*.69,h-.012,.014)]:
-        parts.append(ring('Gold collar',rr,t,zz,gold))
-    # A repeated engraved diamond motif in shallow relief.
-    for i in range(8):
-        a=2*math.pi*i/8
-        coords=[((r*.865)*math.cos(a+d),(r*.865)*math.sin(a+d),z) for d,z in [(0,.148),(.12,.165),(0,.181),(-.12,.165),(0,.148)]]
-        parts.append(tube('Base ornament',coords,.006,gold))
+def staunton_head(kind, body, h):
     if kind=='p':
-        parts.append(sphere('Pawn orb',(0,0,.59),(.185,.185,.18),body))
-    elif kind=='r':
-        parts.append(cylinder('Battlement',.29,.105,(0,0,.715),body))
-        parts.append(ring('Battlement rim',.27,.014,.752,gold))
+        return [sphere('Pawn ball',(0,0,h+.16),(.19,.19,.19),body)]
+    if kind=='r':
+        parts=[lathe('Parapet',[(.19,h-.08),(.267,h-.01),(.28,h+.03),(.28,h+.12),(.26,h+.14),(.19,h+.14),(.18,h+.105)],body)]
         for i in range(6):
             a=i*math.pi/3
-            parts.append(box('Crenel',(.15,.14,.105),(.225*math.cos(a),.225*math.sin(a),.79),gold,.012,(0,0,a)))
-    elif kind=='n':
-        # Sculpted horse bust: curved neck and muzzle, with eyes and segmented mane.
-        parts.append(sweep('Horse neck',[(.42,0,.025,.18,.19),(.51,0,.07,.205,.20),(.65,0,.11,.17,.18),(.78,0,.085,.145,.15),(.91,0,.015,.16,.155),(.99,0,-.025,.13,.13)],body))
-        parts.append(sphere('Horse forehead',(0,-.08,.88),(.15,.19,.17),body))
-        muzzle=sphere('Horse muzzle',(0,-.235,.79),(.12,.16,.105),body);muzzle.rotation_euler.x=-.35;parts.append(muzzle)
+            parts.append(box('Merlon',(.105,.151,.12),(.225*math.cos(a),.225*math.sin(a),h+.18),body,.012,(0,0,a)))
+        return parts
+    if kind=='n':
+        # Sweep the crest, jaw and nose along the horse profile. Local +Y faces the opponent.
+        neck=sweep('Arched neck',[(.23,0,0,.217,.235),(.32,0,0,.23,.24),
+            (.44,0,-.02,.195,.222),(.57,0,-.074,.157,.184),(.70,0,-.091,.135,.154),
+            (.82,0,-.057,.136,.154),(.91,0,-.014,.124,.131),(.975,0,.022,.084,.09)],body,24)
+        head=sweep('Forehead and muzzle',[(.625,0,.267,.065,.066),(.66,0,.26,.103,.099),
+            (.72,0,.241,.108,.126),(.78,0,.177,.106,.143),(.87,0,.095,.127,.138),
+            (.93,0,.055,.132,.121),(.99,0,.021,.094,.091),(1.01,0,0,.04,.05)],body,24)
+        parts=[neck,head,sphere('Cheek',(0,.045,.809),(.151,.148,.156),body,20)]
         for sign in [-1,1]:
-            ear=sphere('Ear',(sign*.085,-.015,1.045),(.043,.058,.115),body,16);ear.rotation_euler.y=sign*.15;parts.append(ear)
-            parts.append(sphere('Eye',(sign*.139,-.12,.93),(.018,.027,.025),eye,16))
-            parts.append(sphere('Nostril',(sign*.085,-.34,.81),(.017,.019,.014),eye,12))
-        for i in range(7):
-            z=.54+i*.069;y=.25-.009*i
-            mane=sphere('Gold mane',(0,y,z),(.095,.065,.062),gold,16);mane.rotation_euler.x=.35;parts.append(mane)
-    elif kind=='b':
-        parts.append(lathe('Mitre',[(.10,.65),(.19,.70),(.205,.78),(.17,.87),(.09,.98),(.026,1.045)],body))
-        parts.append(sphere('Mitre finial',(0,0,1.065),(.05,.05,.05),gold,16))
-        for sign in [-1,1]:
-            parts.append(tube('Mitre gold seam',[(0,sign*.204,.77),(.018,sign*.181,.84),(.045,sign*.11,.94),(.03,sign*.047,1.02)],.009,gold))
-    elif kind=='q':
-        parts.append(lathe('Crown cup',[(.18,.76),(.26,.82),(.275,.88),(.23,.91),(.16,.91),(.12,.84)],body))
-        parts.append(ring('Crown band',.244,.018,.85,gold))
-        for i in range(8):
-            a=i*math.pi/4
-            x,y=.23*math.cos(a),.23*math.sin(a)
-            tip=sphere('Crown point',(x,y,.963),(.045,.045,.102),gold,16);tip.rotation_euler=(.22*math.sin(a),-.22*math.cos(a),0);parts.append(tip)
-            parts.append(sphere('Crown pearl',(x,y,1.05),(.033,.033,.033),gold,12))
-        parts.append(sphere('Queen garnet',(0,0,.97),(.083,.083,.10),gem,20))
+            parts.append(sweep('Pointed ear',[(.92,.075*sign,-.012,.046,.062),
+                (1.01,.085*sign,-.033,.04,.046),(1.116,.099*sign,-.066,.007,.007)],body,12))
+            parts.append(sphere('Eye',(.119*sign,.142,.883),(.019,.023,.018),eye,12))
+            parts.append(sphere('Nostril',(.082*sign,.324,.715),(.014,.015,.012),eye,10))
+        for i,(y,z) in enumerate([(-.226,.43),(-.25,.509),(-.256,.585),(-.251,.66),(-.232,.738),(-.192,.812),(-.144,.881),(-.101,.933)]):
+            tuft=sphere('Carved mane',(0,y,z),(.079,.065,.095),body,12)
+            tuft.rotation_euler.x=-.36
+            parts.append(tuft)
+        return parts
+    if kind=='b':
+        mitre=lathe('Slotted mitre',[(.09,h),(.155,h+.04),(.196,h+.117),(.201,h+.163),
+            (.186,h+.215),(.148,h+.277),(.065,h+.375),(.026,h+.406)],body)
+        cut=box('Mitre cutter',(.056,.55,.31),(.068,0,h+.276),None,0,(0,.58,0))
+        mod=mitre.modifiers.new('Mitre cut','BOOLEAN')
+        mod.operation='DIFFERENCE'
+        mod.object=cut
+        bpy.context.view_layer.objects.active=mitre
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+        bpy.data.objects.remove(cut,do_unlink=True)
+        return [bevel(mitre,.004,2),sphere('Bishop tip',(0,0,h+.425),(.048,)*3,body,16)]
+    if kind=='q':
+        # Eight tapered points around a recessed dome, with a single finial.
+        crown=sweep('Coronet',[(h,0,0,.129,.129),(h+.09,0,0,.206,.206),
+            (h+.18,0,0,.255,.255),(h+.185,0,0,.218,.218),(h+.09,0,0,.142,.142)],body,64)
+        for v in crown.data.vertices:
+            if v.co.z>h+.16:
+                a=math.atan2(v.co.y,v.co.x)
+                v.co.z+=.119*(.5+.5*math.cos(8*a))**2
+        crown.data.update()
+        return [crown,sphere('Diadem',(0,0,h+.156),(.149,.149,.137),body),
+                sphere('Queen tip',(0,0,h+.326),(.064,)*3,body,16)]
+    return [lathe('King crown',[(.13,h),(.207,h+.058),(.215,h+.11),(.194,h+.155),
+                (.143,h+.193),(.065,h+.21)],body),
+            box('Cross stem',(.086,.082,.31),(0,0,h+.35),body,.012),
+            box('Cross arms',(.26,.081,.078),(0,0,h+.394),body,.012)]
+
+
+def piece(kind,side):
+    body=ivory if side=='w' else obsidian
+    r,h={'p':(.276,.428),'r':(.324,.73),'n':(.321,.285),'b':(.326,.718),
+         'q':(.352,.957),'k':(.366,1.006)}[kind]
+    foot=[(.91*r,0),(.984*r,.016),(r,.048),(.99*r,.078),(.93*r,.099),
+          (.85*r,.11),(.85*r,.138),(.91*r,.156),(.88*r,.185),(.78*r,.21),(.65*r,.233)]
+    if kind=='n':
+        foot.extend([(.72*r,.246),(.76*r,.272),(.7*r,h)])
+    elif kind=='r':
+        foot.extend([(.59*r,.266),(.55*r,.43),(.55*r,.59),(.64*r,.67)])
     else:
-        parts.append(lathe('Royal crown',[(.17,.82),(.24,.86),(.235,.96),(.17,1.035),(.09,1.06)],body))
-        parts.append(ring('Royal crown band',.22,.019,.89,gold))
-        parts.append(box('King cross upright',(.083,.085,.255),(0,0,1.18),gold,.012))
-        parts.append(box('King cross arms',(.25,.085,.075),(0,0,1.21),gold,.012))
-    if kind in 'kq':
-        for i in range(8):
-            a=i*math.pi/4
-            parts.append(sphere('Crown ruby',(.238*math.cos(a),.238*math.sin(a),h+.09),(.03,.03,.035),gem,12))
+        span=h-.233
+        foot.extend([(r*rr,.233+span*t) for rr,t in [
+            (.54,.09),(.448,.24),(.369,.49),(.357,.67),(.398,.81),(.48,.87),
+            (.63,.91),(.696,.944),(.68,.981),(.56,1)]])
+    parts=[lathe('Turned foot and stem',foot,body)]
+    parts.extend(staunton_head(kind,body,h))
     master=join_parts(side+kind,parts)
     if kind=='n':
-        # White faces increasing ranks. Bake this into the shared geometry.
         from mathutils import Matrix
-        master.data.transform(Matrix.Rotation(math.pi,4,'Z'))
+        master.data.transform(Matrix.Rotation(-1.04,4,'Z'))
     return master
 
 masters={}
@@ -258,7 +273,7 @@ for f,file in enumerate('abcdefgh'):
 for sign in [-1,1]:
     for x in [-4.21,4.21]:
         keep(box('Corner gold inlay',(.21,.21,.055),(x,sign*4.21,.035),gold,.02,(0,0,math.pi/4)))
-    for i in range(-3,4):
+    for i in [-3,0,3]:
         keep(box('Apron diamond',(.09,.028,.09),(i*1.06,sign*4.36,-.19),gold,.009,(0,math.pi/4,0)))
         keep(box('Side diamond',(.028,.09,.09),(sign*4.36,i*1.06,-.19),gold,.009,(math.pi/4,0,0)))
 export('board',board)
@@ -269,11 +284,11 @@ def add(o):hall.append(o);return o
 add(cylinder('Dais lower',6.5,.18,(0,0,-.69),alabaster,96))
 add(cylinder('Dais gold band',6.25,.065,(0,0,-.57),gold,96))
 add(cylinder('Dais upper',5.95,.16,(0,0,-.49),alabaster,96))
-for r in [5.2,5.6,5.84]:
+for r in [5.45,5.84]:
     add(ring('Dais gold inlay',r,.018,-.402,gold))
 # Hall modules stay beyond the playable board and out of the close camera.
 for x in [-7,7]:
-    for y in [3.9,10.2]:
+    for y in [3.9]:
         add(cylinder('Marble column',.34,5.4,(x,y,2.22),alabaster))
         for z in [-.35,-.20,4.82,4.98]:
             add(cylinder('Gilt capital',.48,.12,(x,y,z),gold))
@@ -319,7 +334,24 @@ for x in [-5.85,5.85]:
     add(smooth(sweep('Candle flame',[(1.38,x,y,.08,.08),(1.52,x,y,.18,.18),
         (1.66,x+.03,y,.14,.14),(1.78,x-.02,y,.08,.08),(2.04,x+.04,y,.005,.005)],glow,24)))
     add(sphere('Candle heart',(x,y-.105,1.54),(.115,.10,.16),hearth))
-export('hall',hall)
+# Batch repeated architecture per material for the web, keep the source editable.
+modules={}
+for part in hall:
+    if not part.name.startswith('Brazier bowl'):
+        modules.setdefault(part.data.materials[0],[]).append(part)
+batches=[o for o in hall if o.name.startswith('Brazier bowl')]
+for mat,group in modules.items():
+    copies=[]
+    for o in group:
+        clone=o.copy()
+        clone.data=o.data.copy()
+        hall_col.objects.link(clone)
+        copies.append(clone)
+    batches.append(join_parts('Gallery '+mat.name,copies))
+export('hall',batches)
+for batch in batches:
+    if batch not in hall:
+        bpy.data.objects.remove(batch,do_unlink=True)
 
 # Editable complete opening position: 32 copies linked to the six masters per side.
 for f,kind in enumerate('rnbqkbnr'):
@@ -358,6 +390,33 @@ for screen in bpy.data.screens:
             view.overlay.show_overlays=False
             view.shading.color_type='MATERIAL'
             view.shading.show_cavity=True
+def study_scene():
+    study=bpy.data.scenes.new('Staunton | Studio')
+    study.world=scene.world
+    study.use_fake_user=True
+    for row,side in enumerate('wb'):
+        for i,kind in enumerate('rnbqkp'):
+            model=masters[side+kind].copy()
+            study.collection.objects.link(model)
+            model.location=((i-2.5)*1.03,0,1.84*row)
+            model.rotation_euler.z=math.radians(116 if kind=='n' else 0)
+    for light in lights.objects:
+        if light.type=='LIGHT':
+            study.collection.objects.link(light)
+    camera_data=bpy.data.cameras.new('Silhouettes')
+    camera_data.type='ORTHO'
+    camera_data.ortho_scale=6.55
+    lens=bpy.data.objects.new('Silhouettes',camera_data)
+    study.collection.objects.link(lens)
+    lens.location=(0,-12,4.4)
+    lens.rotation_euler=(Vector((0,0,1.68))-lens.location).to_track_quat('-Z','Y').to_euler()
+    study.camera=lens
+    study.render.resolution_x=1600
+    study.render.resolution_y=970
+    study.render.resolution_percentage=100
+    return study
+
+study_scene()
 bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE/'royal-arena.blend'))
 files=sorted(OUT.glob('*.glb'))
 expected={side+kind for side in 'wb' for kind in 'prnbqk'}|{'board','hall'}
