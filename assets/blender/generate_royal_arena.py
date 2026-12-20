@@ -18,13 +18,13 @@ SOURCE.mkdir(parents=True, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.unit_settings.system = 'METRIC'
-scene.unit_settings.scale_length = 0.08
+scene.unit_settings.scale_length = 1.0
 
 def material(name, color, metal=0.0, rough=0.35, emission=None):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     m.diffuse_color = (*color, 1)
-    p = m.node_tree.nodes.get('Principled BSDF')
+    p = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
     p.inputs['Base Color'].default_value = (*color, 1)
     p.inputs['Metallic'].default_value = metal
     p.inputs['Roughness'].default_value = rough
@@ -63,7 +63,7 @@ def marble(mat, name, base, vein, phase):
     image.pack()
     nodes=mat.node_tree.nodes
     tex=nodes.new('ShaderNodeTexImage');tex.image=image
-    mat.node_tree.links.new(tex.outputs['Color'],nodes.get('Principled BSDF').inputs['Base Color'])
+    mat.node_tree.links.new(tex.outputs['Color'],next(n for n in nodes if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'])
 
 marble(black,'Obsidian marble',(.09,.11,.14),(.48,.39,.25),.1)
 marble(pale,'Champagne marble',(.72,.62,.46),(.40,.31,.19),1.7)
@@ -224,7 +224,16 @@ def piece(kind,side):
         parts.append(ring('Royal crown band',.22,.019,.89,gold))
         parts.append(box('King cross upright',(.083,.085,.255),(0,0,1.18),gold,.012))
         parts.append(box('King cross arms',(.25,.085,.075),(0,0,1.21),gold,.012))
-    return join_parts(side+kind,parts)
+    if kind in 'kq':
+        for i in range(8):
+            a=i*math.pi/4
+            parts.append(sphere('Crown ruby',(.238*math.cos(a),.238*math.sin(a),h+.09),(.03,.03,.035),gem,12))
+    master=join_parts(side+kind,parts)
+    if kind=='n':
+        # White faces increasing ranks. Bake this into the shared geometry.
+        from mathutils import Matrix
+        master.data.transform(Matrix.Rotation(math.pi,4,'Z'))
+    return master
 
 masters={}
 for side in 'wb':
@@ -264,19 +273,36 @@ for x in [-7.5,7.5]:
         add(cylinder('Marble column',.34,5.4,(x,y,2.22),black))
         for z in [-.35,-.20,4.82,4.98]:
             add(cylinder('Gilt capital',.48,.12,(x,y,z),gold))
-        add(box('Column plinth',(.95,.95,.25),(x,y,-.42),black,.045))
+        add(box('Column plinth',(.95,.95,.49),(x,y,-.55),black,.045))
 for cx in [-5.2,0,5.2]:
     coords=[(cx+2.25*math.cos(i*math.pi/32),9.6,4.3+2.25*math.sin(i*math.pi/32)) for i in range(33)]
     add(tube('Gilt arch',coords,.09,gold))
-for x in [-5.2,5.2]:
-    add(box('Velvet banner',(1.45,.06,3.4),(x,9.5,2.35),velvet,.015))
-    for dx in [-.70,.70]:
-        add(box('Banner braid',(.035,.075,3.4),(x+dx,9.46,2.35),gold,.006))
-    add(box('Banner crest',(.48,.08,.48),(x,9.45,2.65),gold,.025,(0,math.pi/4,0)))
+    add(tube('Arch inner fillet',[(cx+.92*(x-cx),y,4.3+.92*(z-4.3)) for x,y,z in coords],.028,gold))
+basalt=material('Hall | midnight basalt',(.008,.009,.016),.04,.82)
+add(box('Hall pavement',(100,100,.24),(0,0,-.91),basalt,.02))
+add(box('Apse wall',(26,.35,11),(0,10.6,4.7),black,.04))
+for x in [-7.45,-2.6,2.6,7.45]:
+    add(cylinder('Arcade shaft',.31,5,(x,9.6,1.75),black))
+    for z in [-.56,-.34,4.13,4.3]:
+        add(cylinder('Arcade collar',.46,.12,(x,9.6,z),gold))
+for x in [-5.2,0,5.2]:
+    def cloth(i,t):
+        u=i/16-1
+        return (x+.83*u,9.38+.074*math.cos(11*u+t)-.12*t,4.09-t*(3.45-.64*abs(u)))
+    verts=[cloth(i,t) for t in (0,1) for i in range(33)]
+    add(smooth(mesh('Velvet standard',verts,[(i,i+33,i+34,i+1) for i in range(32)],velvet)))
+    for i in [1,31]:
+        add(tube('Braid',[cloth(i,0),cloth(i,1)],.022,gold))
+    for t in [.91,.98]:
+        add(tube('Chevron',[cloth(i,t) for i in range(33)],.022,gold))
+    crown=[(-.47,.27),(-.22,0),(0,.43),(.22,0),(.47,.27),(.35,-.27),(-.35,-.27),(-.47,.27)]
+    add(tube('Crown embroidery',[(x+dx,9.16,2.62+dz) for dx,dz in crown],.047,gold))
+    add(sphere('Heart ruby',(x,9.15,2.55),(.105,.06,.13),gem))
+
     add(box('Banner rail',(1.70,.12,.13),(x,9.49,4.09),gold,.025))
 for x in [-6.1,6.1]:
     y=5.65
-    add(cylinder('Brazier pedestal',.27,1.65,(x,y,.4),black))
+    add(cylinder('Brazier pedestal',.27,2.04,(x,y,.22),black))
     add(sphere('Brazier bowl',(x,y,1.26),(.49,.49,.23),gold))
     for i in range(5):
         a=i*2*math.pi/5
@@ -302,9 +328,17 @@ area('Cool rim',(6,4,8),2500,5,(.62,.76,1))
 area('Soft fill',(3,-5,5),900,5,(1,.92,.78))
 cam=bpy.data.cameras.new('Royal hero');camera=bpy.data.objects.new('Royal hero',cam);lights.objects.link(camera)
 camera.location=(7.4,-12,10.4);camera.rotation_euler=(Vector((0,0,.25))-camera.location).to_track_quat('-Z','Y').to_euler()
-cam.lens=42;scene.camera=camera
-scene.world=bpy.data.worlds.new('Midnight studio');scene.world.color=(.12,.12,.12)
+cam.lens=36;scene.camera=camera
+scene.world=bpy.data.worlds.new('Midnight studio');scene.world.color=(.015,.012,.022)
 scene.render.resolution_x=1440;scene.render.resolution_y=900;scene.render.resolution_percentage=100
+for screen in bpy.data.screens:
+    for area_view in screen.areas:
+        if area_view.type=='VIEW_3D':
+            view=area_view.spaces.active
+            view.region_3d.view_perspective='CAMERA'
+            view.overlay.show_overlays=False
+            view.shading.color_type='MATERIAL'
+            view.shading.show_cavity=True
 bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE/'royal-arena.blend'))
 files=sorted(OUT.glob('*.glb'))
 expected={side+kind for side in 'wb' for kind in 'prnbqk'}|{'board','hall'}

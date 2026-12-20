@@ -28,7 +28,7 @@ function makePiece(type,material){
 export function createBoard(host,onSquare){
  const scene=new THREE.Scene();scene.background=new THREE.Color('#151218');scene.fog=new THREE.Fog('#151218',24,58);
  const camera=new THREE.PerspectiveCamera(39,1,.1,100);camera.position.set(7.4,10.4,12.0);
- const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.75));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;host.append(renderer.domElement);
+ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.75));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.91;host.append(renderer.domElement);
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
  const reflection=pmrem.fromScene(studio,.04);scene.environment=reflection.texture;scene.environmentIntensity=.72;studio.dispose();pmrem.dispose();
  host.dataset.assets='loading';const assetStatus=document.getElementById('asset-status');
@@ -41,7 +41,7 @@ export function createBoard(host,onSquare){
  const dark=mat('#24242b'),light=mat('#c6a980'),rim=mat('#211e23',.15),gold=mat('#b78b46',.65,.32),floor=mat('#201a20',.05,.75);
  const fallbackBoard=new THREE.Group();scene.add(fallbackBoard);
  fallbackBoard.add(mesh(new THREE.BoxGeometry(8.7,.33,8.7),rim,0,-.20,0),mesh(new THREE.BoxGeometry(8.43,.045,8.43),gold,0,-.015,0));
- scene.add(mesh(new THREE.BoxGeometry(80,.12,80),floor,0,-.85,0));
+ fallbackBoard.add(mesh(new THREE.BoxGeometry(80,.12,80),floor,0,-.85,0));
  const squares=new Map(),baseMaterials=new Map(),targets=[];
  const geom=new THREE.BoxGeometry(.993,.09,.993);
  for(let r=1;r<=8;r++)for(let f=0;f<8;f++){const square=FILES[f]+r;const [x,z]=pos(square);const obj=mesh(geom,((f+r)%2===0?light:dark),x,.055,z);obj.userData.square=square;squares.set(square,obj);baseMaterials.set(square,obj.material);targets.push(obj);fallbackBoard.add(obj);}
@@ -53,10 +53,23 @@ export function createBoard(host,onSquare){
  renderer.domElement.addEventListener('pointerdown',e=>{if(e.button===0)down=[e.clientX,e.clientY];});
  renderer.domElement.addEventListener('pointercancel',()=>{down=null;});
  renderer.domElement.addEventListener('pointerup',e=>{if(!down)return;const d=Math.hypot(e.clientX-down[0],e.clientY-down[1]);down=null;if(d>6)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects([...pieces.children,...targets],true)[0];if(!hit)return;let obj=hit.object;while(obj&&!obj.userData.square)obj=obj.parent;if(obj)onSquare(obj.userData.square);});
- const resize=()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.fov=camera.aspect<1.2?48:39;camera.updateProjectionMatrix();renderer.setSize(w,h,false);};new ResizeObserver(resize).observe(host);resize();
- renderer.setAnimationLoop(()=>{controls.update();renderer.render(scene,camera);});
+ let framePending=false;
+ function requestFrame(){
+  if(framePending)return;
+  framePending=true;
+  requestAnimationFrame(()=>{
+   framePending=false;
+   controls.update();
+   renderer.render(scene,camera);
+  });
+ }
+ controls.addEventListener('change',requestFrame);
+ renderer.domElement.addEventListener('webglcontextrestored',requestFrame);
+ const resize=()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.fov=camera.aspect<1.2?48:39;camera.updateProjectionMatrix();renderer.setSize(w,h,false);requestFrame();};new ResizeObserver(resize).observe(host);resize();
+
  let last=null;
  function update(board,selected,legal){
+  requestFrame();
   last={board,selected,legal};
   pieces.clear();for(const p of board.flat()){if(!p)continue;const g=models[p.color+p.type].clone();const [x,z]=pos(p.square);g.position.set(x,.102,z);if(p.color==='b')g.rotation.y=Math.PI;g.userData.square=p.square;pieces.add(g);}
   for(const [square,obj] of squares)obj.material=square===selected?selectedMat:legal.includes(square)?legalMat:baseMaterials.get(square);
@@ -93,7 +106,16 @@ export function createBoard(host,onSquare){
       if(Math.abs(center.x-x)>.025||Math.abs(center.z-z)>.025||Math.abs(center.y-.055)>.025)throw Error('Square coordinate mismatch: '+name);
     }
     for(const k of keys)models[k]=map.get(k);
-    scene.remove(fallbackBoard);scene.add(artBoard,map.get('hall'));
+    const hall=map.get('hall');
+    hall.traverse(obj=>{
+      if(obj.isMesh && obj.name.startsWith('Brazier_bowl')){
+        const flame=new THREE.PointLight(0xff8036,18,6);
+        flame.position.copy(obj.getWorldPosition(new THREE.Vector3()));
+        flame.position.y+=.65;
+        scene.add(flame);
+      }
+    });
+    scene.remove(fallbackBoard);scene.add(artBoard,hall);
     squares.clear();baseMaterials.clear();targets.length=0;
     for(const [name,obj] of artSquares){squares.set(name,obj);baseMaterials.set(name,obj.material);targets.push(obj);}
     if(last)update(last.board,last.selected,last.legal);

@@ -4,7 +4,7 @@ Royal visual direction: champagne porcelain versus dark gunmetal, antique gold t
 
 ## Generate
 
-Blender 4.x (headless):
+Blender (headless, locally verified with 5.2.5):
 
     blender --background --python-exit-code 1 --python assets/blender/generate_royal_arena.py
 
@@ -12,4 +12,8 @@ Creates assets/models/generated/royal-arena.blend (editable scene with 32 arrang
 
 GLBs and .blend are generated build outputs, not checked into Git. CI exports them before Vite build and publishes an artifact with the Blender scene, GLBs, and browser screenshots. To run locally without Blender, the original procedural renderer remains available as fallback. Do not serve the source .blend to browsers.
 
-Current limitations: original simplified decorative geometry, not the full concept's sculpted heraldry, animated flames, environment vista, or cinematic menu. No paid assets. No skin shop integration. Real device/mobile profiling remains required.
+## Inspect and verify
+
+Open the saved scene in camera view. The starting army links to the hidden masters. The hall has folded crown standards, an arched colonnade, basalt paving and paired braziers. Three.js places warm lights above the exported bowls and redraws when the board, camera or viewport changes. Flames are static.
+
+Run the database migrations against a disposable PostgreSQL database. With the API and web ports free, set CI_ROYAL_REQUIRED=1 and run npm run test:browser -- --workers=1. The royal test checks all 14 downloads, requires the validated GLB scene, plays e2–e4 and writes both views to test-results. The fallback test intercepts the manifest separately.
