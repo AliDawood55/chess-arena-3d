@@ -33,11 +33,17 @@ test('two accounts join via private link, see the same move, reconnect and resig
     await expect(left.locator('#friend-players')).toContainText(bName);
     await expect(left.locator('#scene')).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
     await expect(right.locator('#scene')).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
+    for(const page of [left,right])await page.evaluate(()=>{window.landed=[];document.querySelector('#scene').addEventListener('arena:move-landed',e=>window.landed.push(e.detail));});
     await moveWhite(left);
     await expect(left.locator('#status')).toHaveText('Black to move');
     await expect(right.locator('#status')).toHaveText('Black to move');
     await expect(right.locator('#moves')).toContainText('e4');
+    for(const page of [left,right]){
+      await expect.poll(()=>page.evaluate(()=>window.landed),{timeout:30000}).toEqual([{from:'e2',to:'e4',duration:724}]);
+      await expect(page.locator('#scene')).toHaveAttribute('data-motion','idle');
+    }
     await right.reload();await expect(right.locator('#status')).toHaveText('Black to move');await expect(right.locator('#moves')).toContainText('e4');
+    await expect(right.locator('#scene')).toHaveAttribute('data-motion','idle');
     right.on('dialog',d=>d.accept());await right.locator('#resign-match').click();
     await expect(right.locator('#status')).toHaveText('White wins');
     await expect(left.locator('#status')).toHaveText('White wins');

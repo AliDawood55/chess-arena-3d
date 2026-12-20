@@ -26,6 +26,7 @@ test('real Blender GLBs are loaded into the playable board, then a move changes 
   await expect(page.locator('#status')).toHaveText('Black to move');
   await expect(page.locator('#moves')).toContainText('e4');
   await expect(scene).toHaveAttribute('data-assets','royal');
+  await expect(scene).toHaveAttribute('data-motion','idle');
   await page.waitForTimeout(250);
   await page.screenshot({path:'test-results/royal-after-move.png',fullPage:true});
 });

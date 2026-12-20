@@ -13,10 +13,16 @@ test('local bot worker responds, and restart prevents a stale move',async({page}
   await page.locator('#lobby-difficulty').selectOption('medium');
   await page.locator('#play-ai').click();
   await expect(page.locator('#scene')).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
+  await page.evaluate(()=>{window.landed=[];document.querySelector('#scene').addEventListener('arena:move-landed',e=>window.landed.push(e.detail));});
   await moveWhite(page);
-  await expect(page.locator('#count')).toHaveText('2',{timeout:12000});
+  await expect(page.locator('#count')).toHaveText('2',{timeout:30000});
   await expect(page.locator('#status')).toHaveText('White to move');
   await expect(page.locator('#bot-engine')).toContainText('Local search');
+  await expect.poll(()=>page.evaluate(()=>window.landed.length),{timeout:30000}).toBe(2);
+  const landed=await page.evaluate(()=>window.landed);
+  expect(landed[0]).toMatchObject({from:'e2',to:'e4'});
+  expect(landed[1].from[1]).toMatch(/^[78]$/);
+  await expect(page.locator('#scene')).toHaveAttribute('data-motion','idle');
   await page.locator('#new-game').click();
   await page.locator('#difficulty').selectOption('hard');
   // Delay the remote request so reset definitely happens while a result is pending.
@@ -28,4 +34,5 @@ test('local bot worker responds, and restart prevents a stale move',async({page}
   await page.waitForTimeout(1600);
   await expect(page.locator('#count')).toHaveText('0');
   await expect(page.locator('#status')).toHaveText('White to move');
+  await expect(page.locator('#scene')).toHaveAttribute('data-motion','idle');
 });

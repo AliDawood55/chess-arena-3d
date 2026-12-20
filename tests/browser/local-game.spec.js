@@ -18,13 +18,18 @@ test('3D chess canvas renders and a legal local move changes the turn', async ({
     const p = new THREE.Vector3(square.charCodeAt(0)-97-3.5,y,4.5-Number(square[1])).project(camera);
     return {x:box.x+(p.x+1)*box.width/2,y:box.y+(1-p.y)*box.height/2};
   }
+  await page.evaluate(()=>{window.landed=[];document.querySelector('#scene').addEventListener('arena:move-landed',e=>window.landed.push(e.detail));});
   const pawn=project('e2',.52), target=project('e4',.1);
   await page.mouse.click(pawn.x,pawn.y);
   await page.mouse.click(target.x,target.y);
   await expect(page.locator('#status')).toHaveText('Black to move');
   await expect(page.locator('#moves')).toContainText('e4');
+  await expect.poll(()=>page.evaluate(()=>window.landed)).toEqual([{from:'e2',to:'e4',duration:724}]);
+  await expect(page.locator('#scene')).toHaveAttribute('data-motion','idle');
   await page.getByRole('button',{name:'Undo'}).click();
   await expect(page.locator('#status')).toHaveText('White to move');
+  await expect(page.locator('#scene')).toHaveAttribute('data-motion','idle');
+  expect(await page.evaluate(()=>window.landed.length)).toBe(1);
   await page.locator('#back-lobby').click();
   await expect(page.locator('#dashboard')).toBeVisible();
   await page.locator('#play-ai').click();

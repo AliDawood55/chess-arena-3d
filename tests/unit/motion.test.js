@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOARD_Y, boardKey, moveDuration, planTransitions, sampleMotion } from '../../apps/web/src/motion.js';
-import { Chess } from 'chess.js';
+import { Chess } from '@arena/chess-core';
 
 function plan(fen,moves){
  const chess=fen?new Chess(fen):new Chess(),before=chess.board();
