@@ -20,15 +20,25 @@ npm run dev
 Open the local URL printed by Vite (normally http://localhost:5173). npm run build creates apps/web/dist.
 WebGL2 is required. This first prototype has pointer/touch controls, an English interface and no persistent local storage. The simple bot uses the UI thread; a worker is planned. Draw handling uses chess.js automatic draw detection; competition-specific draw claims will be refined for rated play. Do not deploy this as a production rated game.
 
-## Validation status
-GitHub Actions verified installation, five chess tests and the Vite build. The committed npm lockfile was generated in CI. A Chromium smoke test is configured; use the latest CI result to confirm browser execution. The Blender script is syntax-checked only; it still needs to be run in Blender. No online/account/score/reward functionality is implemented yet.
+## Accounts development
+The account API and UI are included in this version. Use Node 22.12+ and Docker:
+~~~sh
+cp .env.example .env
+docker compose up -d --wait
+npm ci
+npm run db:migrate
+npm run dev:api
+# In a second terminal:
+npm run dev
+~~~
+Open the exact APP_ORIGIN (default http://localhost:5173). Registration, login, logout and profile persist to local PostgreSQL. Guest local chess works even without the API. Do not expose the development database or credentials publicly. For API and browser tests use a disposable database and run npm run db:migrate, npm run test:api, npx playwright install chromium, npm run test:browser. See apps/api/README.md for security limitations.
 
-## Browser test
-Run npx playwright install chromium, then npm run test:browser. Tests launch Vite on 127.0.0.1:5173 and use software WebGL in Chromium.
+## Validation status
+GitHub Actions verified the local chess tests, TypeScript and Vite builds, PostgreSQL migration, account API tests and Chromium browser flows. The lockfile was generated in CI; use npm ci for repeatable installs. Check the latest workflow status for the exact commit. The Blender script is syntax-checked only; it still needs to be run in Blender. Accounts are implemented in this branch; email verification and recovery remain outstanding. No online match, score or reward functionality is implemented yet.
 
 ## Structure
 - apps/web: client prototype.
-- apps/api: future NestJS API/realtime server; design only.
+- apps/api: NestJS account API and PostgreSQL migrations; future realtime modules.
 - packages/chess-core: reusable chess rules and prototype bot.
 - packages/protocol: future versioned API/event contracts.
 - assets/blender: Blender authoring pipeline.

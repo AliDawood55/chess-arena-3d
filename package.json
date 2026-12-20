@@ -5,16 +5,20 @@
   "type": "module",
   "workspaces": [
     "apps/web",
-    "packages/chess-core"
+    "packages/chess-core",
+    "apps/api"
   ],
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "npm run dev --workspace=@arena/web",
-    "build": "npm run build --workspace=@arena/web",
+    "build": "npm run build --workspace=@arena/web && npm run build --workspace=@arena/api",
     "test": "npm run test --workspace=@arena/chess-core",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "dev:api": "npm run dev --workspace=@arena/api",
+    "db:migrate": "npm run migrate --workspace=@arena/api",
+    "test:api": "npm run test --workspace=@arena/api"
   },
   "devDependencies": {
     "@playwright/test": "^1.51.1"
