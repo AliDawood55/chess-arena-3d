@@ -13,12 +13,26 @@ export function moveDuration(from,to){
   // Short moves take about 0.65s; long moves approach one second.
   return Math.min(980,Math.round(580+Math.hypot(tx-x,tz-z)*72));
 }
+export const CASTLE_DURATION=1650;
+// GLB validation permits pieces up to 1.6 units high and bases within 0.035
+// of their origin. Leave extra clearance when the rook crosses the king.
+export const CASTLE_CLEARANCE=1.8;
+const clamp01=t=>Math.max(0,Math.min(1,t));
+const smooth=t=>{t=clamp01(t);return t*t*(3-2*t);};
 export function sampleMotion(track,progress){
-  const t=Math.max(0,Math.min(1,progress));
-  const u=t*t*(3-2*t); // smooth acceleration and deceleration
+  const t=clamp01(progress);
   const [x,z]=squarePosition(track.from),[tx,tz]=squarePosition(track.to);
+  if(track.castleRook){
+    // King lands first. Rook rises vertically, crosses above the king,
+    // then descends onto its own square. Each phase starts and ends at rest.
+    const travel=smooth((t-.55)/.30);
+    const height=t<.55?smooth((t-.40)/.15):1-smooth((t-.85)/.15);
+    return {x:x+(tx-x)*travel,y:BOARD_Y+CASTLE_CLEARANCE*height,z:z+(tz-z)*travel};
+  }
+  const phase=track.castle?clamp01(t/.40):t;
+  const u=smooth(phase);
   const lift=track.type==='n'?.85:track.castle?.28:.16;
-  return {x:x+(tx-x)*u,y:BOARD_Y+Math.sin(Math.PI*t)**2*lift,z:z+(tz-z)*u};
+  return {x:x+(tx-x)*u,y:BOARD_Y+Math.sin(Math.PI*phase)**2*lift,z:z+(tz-z)*u};
 }
 function planStep(map,move){
   const moving=map.get(move.from);
@@ -38,12 +52,12 @@ function planStep(map,move){
     const rook=next.get(rookFrom);
     if(!rook||rook.type!=='r'||rook.color!==moving.color||next.has(rookTo))return null;
     next.delete(rookFrom);next.set(rookTo,{...rook,square:rookTo});
-    tracks.push({from:rookFrom,to:rookTo,type:'r',castle:false});
+    tracks.push({from:rookFrom,to:rookTo,type:'r',castle:false,castleRook:true});
   }
   if(next.has(move.to))return null;
   next.set(move.to,{...moving,square:move.to,type:move.promotion||moving.type});
   return {move:{from:move.from,to:move.to,promotion:move.promotion},tracks,captured:captured?capturedSquare:null,
-    duration:Math.max(...tracks.map(t=>moveDuration(t.from,t.to))),next,after:[...next.values()]};
+    duration:castle?CASTLE_DURATION:Math.max(...tracks.map(t=>moveDuration(t.from,t.to))),next,after:[...next.values()]};
 }
 // Return [] for a repeated render, null for a discontinuity, or a validated
 // sequence of animation steps. Never infer a move solely from matching pieces.

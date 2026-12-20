@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOARD_Y, boardKey, moveDuration, planTransitions, sampleMotion } from '../../apps/web/src/motion.js';
+import { BOARD_Y, CASTLE_DURATION, CASTLE_CLEARANCE, boardKey, moveDuration, planTransitions, sampleMotion, squarePosition } from '../../apps/web/src/motion.js';
 import { Chess } from '@arena/chess-core';
 
 function plan(fen,moves){
@@ -51,4 +51,34 @@ test('undo, invalid state and long catch-up request a safe snap instead of fake 
  assert.equal(planTransitions(chess.board(),initial,history,[]),null);
  assert.equal(planTransitions(initial,initial,[],history),null);
  assert.equal(plan(null,['e4','e5','Nf3','Nc6','Bb5']).steps,null);
+});
+
+test('castling paths keep king and rook separated on all four castles',()=>{
+ const cases=[
+  ['w','O-O','g1','f1'],['w','O-O-O','c1','d1'],
+  ['b','O-O','g8','f8'],['b','O-O-O','c8','d8']
+ ];
+ for(const [color,san,kingTo,rookTo] of cases){
+  const fen='r3k2r/8/8/8/8/8/8/R3K2R '+color+' KQkq - 0 1';
+  const {steps}=plan(fen,[san]),step=steps[0];
+  assert.equal(step.duration,CASTLE_DURATION);
+  const [king,rook]=step.tracks;
+  assert.equal(rook.castleRook,true);
+  const at=(track,t)=>sampleMotion(track,t);
+  const point=s=>{const [x,z]=squarePosition(s);return {x,y:BOARD_Y,z};};
+  const close=(actual,expected)=>{for(const axis of ['x','y','z'])assert.ok(Math.abs(actual[axis]-expected[axis])<1e-9);};
+  close(at(king,0),point(king.from));close(at(rook,0),point(rook.from));
+  close(at(king,.40),point(kingTo));close(at(rook,.40),point(rook.from));
+  close(at(king,1),point(kingTo));close(at(rook,1),point(rookTo));
+  assert.ok(CASTLE_CLEARANCE>=1.67);
+  // Conservative bounds for all validated GLBs: .95 units wide and up to
+  // 1.6 units tall with origin tolerance of .035 on either piece.
+  // Sampling both tracks throughout the shared timeline catches crossings.
+  for(let i=0;i<=2000;i++){
+   const t=i/2000,k=at(king,t),r=at(rook,t);
+   const separated=Math.abs(k.x-r.x)>=.95-1e-9||
+      Math.abs(k.z-r.z)>=.95-1e-9||Math.abs(k.y-r.y)>=1.67;
+   assert.ok(separated,color+' '+san+' overlap at progress '+t);
+  }
+ }
 });
