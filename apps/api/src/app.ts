@@ -2,7 +2,7 @@ import {boundary} from './http.js';
 import 'reflect-metadata';
 import { Body, Controller, ForbiddenException, Get, HttpCode, Module, Post, Req, Res } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import type { Request, Response, NextFunction, CookieOptions } from 'express';
+import type { Request, Response, CookieOptions } from 'express';
 import { Accounts } from './accounts.js';
 import { config, SESSION_MS } from './config.js';
 import { Database } from './database.js';
@@ -37,6 +37,12 @@ class AccountController {
     res.cookie(this.settings.cookieName,result.token,{...this.cookie(),maxAge:SESSION_MS});return result.user;
   }
   @Get('me') me(@Req() req:Request){return this.accounts.me(this.token(req));}
+  @Post('auth/logout-all') @HttpCode(204)
+  async logoutAll(@Req() req:Request,@Res({passthrough:true}) res:Response) {
+    this.origin(req);
+    await this.accounts.logoutAll(this.token(req));
+    res.clearCookie(this.settings.cookieName,this.cookie());
+  }
   @Post('auth/logout') @HttpCode(204)
   async logout(@Req() req:Request,@Res({passthrough:true}) res:Response) {
     this.origin(req);await this.accounts.logout(this.token(req));res.clearCookie(this.settings.cookieName,this.cookie());

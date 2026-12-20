@@ -92,6 +92,10 @@ export class Accounts {
     if(!rows[0])throw new UnauthorizedException('Sign in first');
     return profile(rows[0]);
   }
+  async logoutAll(token:string|null){
+    const user=await this.me(token);
+    await this.db.pool.query('DELETE FROM sessions WHERE user_id=$1',[user.id]);
+  }
   async logout(token:string|null){
     if(token&&tokenPattern.test(token))await this.db.pool.query('DELETE FROM sessions WHERE token_hash=$1',[digest(token)]);
   }

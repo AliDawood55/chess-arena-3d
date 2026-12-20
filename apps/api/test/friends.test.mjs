@@ -61,3 +61,15 @@ test('one concurrent seat claim succeeds and polling remains member-only',async(
   assert.equal(snapshot.unchanged,true);assert.equal(snapshot.moves,undefined);
   assert.equal((await (await read(a)).json()).opponentPresent,true);
 });
+
+test('joining and creating use the same seat budget',async()=>{
+  const [a,b]=await Promise.all([player(),player()]);
+  const create=session=>request('/games',{method:'POST',session,body:{}});
+  for(let i=0;i<5;i++)assert.equal((await create(a.cookie)).status,201);
+  const room=await (await create(b.cookie)).json();
+  assert.equal((await create(a.cookie)).status,409);
+  const response=await request('/invitations/redeem',{method:'POST',session:a.cookie,body:{token:room.invitation.token}});
+  assert.equal(response.status,409);
+  const game=await (await request('/games/'+room.game.id,{session:b.cookie})).json();
+  assert.equal(game.state,'waiting');
+});

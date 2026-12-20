@@ -16,9 +16,9 @@ after(async()=>{if(pool){await pool.query('DELETE FROM users WHERE email=$1',[ac
 test('register persists an Argon2id hash and an opaque hashed session; private profile is authenticated',async()=>{
   const response=await request('/auth/register',{method:'POST',body:account});
   assert.equal(response.status,201);user=await response.json();assert.equal(user.username,account.username);assert.equal(user.emailVerified,false);assert.ok(!('password_hash' in user));
-  const raw=response.headers.get('set-cookie');assert.match(raw,/HttpOnly/i);assert.match(raw,/SameSite=Lax/i);cookie=raw.split(';')[0];
-  const {rows}=await pool.query('SELECT password_hash FROM users WHERE id=$1',[user.id]);assert.match(rows[0].password_hash,/^\$argon2id\$/);assert.notEqual(rows[0].password_hash,account.password);
-  const token=cookie.slice(cookie.indexOf('=')+1);const stored=await pool.query('SELECT token_hash FROM sessions WHERE user_id=$1',[user.id]);assert.equal(stored.rows[0].token_hash,createHash('sha256').update(token).digest('hex'));
+  const raw=response.headers.get('set-cookie');assert.ok(/HttpOnly/i.test(raw)&&/SameSite=Lax/i.test(raw));cookie=raw.split(';')[0];
+  const {rows}=await pool.query('SELECT password_hash FROM users WHERE id=$1',[user.id]);assert.ok(rows[0].password_hash.startsWith('$argon2id$'));
+  const token=cookie.slice(cookie.indexOf('=')+1);const stored=await pool.query('SELECT token_hash FROM sessions WHERE user_id=$1',[user.id]);assert.ok(stored.rows[0].token_hash===createHash('sha256').update(token).digest('hex'));
   assert.equal((await request('/me')).status,401);
   const me=await request('/me',{session:cookie});assert.equal(me.status,200);assert.deepEqual(await me.json(),user);
 });
@@ -30,7 +30,7 @@ test('bad registration, duplicate account, cross-origin request and bad password
 });
 test('login rotates current session; expiration and logout revoke authentication',async()=>{
   const login=await request('/auth/login',{method:'POST',body:{email:account.email.toUpperCase(),password:account.password},session:cookie});
-  assert.equal(login.status,200);const next=login.headers.get('set-cookie').split(';')[0];assert.notEqual(next,cookie);
+  assert.equal(login.status,200);const next=login.headers.get('set-cookie').split(';')[0];assert.ok(next!==cookie);
   assert.equal((await request('/me',{session:cookie})).status,401);
   assert.equal((await request('/me',{session:next})).status,200);
   await pool.query('UPDATE sessions SET expires_at=now()-interval \'1 second\' WHERE user_id=$1',[user.id]);
@@ -38,4 +38,16 @@ test('login rotates current session; expiration and logout revoke authentication
   const fresh=await request('/auth/login',{method:'POST',body:account});assert.equal(fresh.status,200);
   const latest=fresh.headers.get('set-cookie').split(';')[0];assert.equal((await request('/auth/logout',{method:'POST',session:latest})).status,204);
   assert.equal((await request('/me',{session:latest})).status,401);
+});
+
+test('account owner can revoke existing sessions across devices',async()=>{
+  const sessions=[];
+  for(let i=0;i<2;i++){
+    const result=await request('/auth/login',{method:'POST',body:account});
+    assert.equal(result.status,200);
+    sessions.push(result.headers.get('set-cookie').split(';')[0]);
+  }
+  assert.equal((await request('/auth/logout-all',{method:'POST'})).status,401);
+  assert.equal((await request('/auth/logout-all',{method:'POST',session:sessions[0]})).status,204);
+  for(const session of sessions)assert.equal((await request('/me',{session})).status,401);
 });
