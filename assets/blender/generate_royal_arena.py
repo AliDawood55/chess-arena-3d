@@ -1,0 +1,314 @@
+"""Royal Arena: editable Blender scene and original game-ready glTF assets.
+Run from a NEW background process:
+blender -b --python-exit-code 1 --python assets/blender/generate_royal_arena.py
+"""
+from pathlib import Path
+import math
+import json
+import bpy
+from mathutils import Vector
+
+if not bpy.app.background:
+    raise RuntimeError("Use a separate background Blender session.")
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "apps" / "web" / "public" / "models" / "royal"
+SOURCE = ROOT / "assets" / "models" / "generated"
+OUT.mkdir(parents=True, exist_ok=True)
+SOURCE.mkdir(parents=True, exist_ok=True)
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.unit_settings.system = 'METRIC'
+scene.unit_settings.scale_length = 0.08
+
+def material(name, color, metal=0.0, rough=0.35, emission=None):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    m.diffuse_color = (*color, 1)
+    p = m.node_tree.nodes.get('Principled BSDF')
+    p.inputs['Base Color'].default_value = (*color, 1)
+    p.inputs['Metallic'].default_value = metal
+    p.inputs['Roughness'].default_value = rough
+    if emission:
+        p.inputs['Emission Color'].default_value = (*color, 1)
+        p.inputs['Emission Strength'].default_value = emission
+    return m
+
+gold = material('Royal | antique gold', (.66,.35,.09), .77, .26)
+ivory = material('Light | champagne porcelain', (.83,.68,.43), .30, .30)
+obsidian = material('Dark | polished gunmetal', (.035,.045,.065), .56, .29)
+black = material('Royal | black stone', (.025,.032,.045), .12, .28)
+pale = material('Royal | pale marble', (.61,.48,.29), .12, .34)
+velvet = material('Royal | oxblood velvet', (.19,.008,.022), .02, .72)
+gem = material('Royal | garnet', (.35,.009,.032), .35, .22)
+glow = material('Royal | amber flame', (1,.19,.015), .0, .4, 3.0)
+eye = material('Royal | onyx details', (.008,.01,.014), .2, .28)
+
+# Baked image colors: portable in GLB, not Blender-only procedural shader nodes.
+def marble(mat, name, base, vein, phase):
+    n=192
+    image=bpy.data.images.new(name,width=n,height=n,alpha=False)
+    rgba=[]
+    for j in range(n):
+        y=j/(n-1)
+        for i in range(n):
+            x=i/(n-1)
+            wave=math.sin(19*(x+y*.69)+2.5*math.sin(y*12+phase)+.8*math.sin(x*29+y*18))
+            seam=math.exp(-abs(wave)*27)*.70
+            fine=math.exp(-abs(math.sin(31*x-14*y+1.2*math.sin(15*y)))*40)*.16
+            cloud=.88+.10*math.sin(x*8+y*13)+.05*math.sin(x*61+y*43)
+            k=min(.83,seam+fine)
+            rgba.extend([max(0,min(1,(a*cloud)*(1-k)+b*k)) for a,b in zip(base,vein)]+[1])
+    image.pixels.foreach_set(rgba)
+    image.update()
+    image.pack()
+    nodes=mat.node_tree.nodes
+    tex=nodes.new('ShaderNodeTexImage');tex.image=image
+    mat.node_tree.links.new(tex.outputs['Color'],nodes.get('Principled BSDF').inputs['Base Color'])
+
+marble(black,'Obsidian marble',(.09,.11,.14),(.48,.39,.25),.1)
+marble(pale,'Champagne marble',(.72,.62,.46),(.40,.31,.19),1.7)
+
+def collection(name):
+    c=bpy.data.collections.new(name);scene.collection.children.link(c);return c
+
+library=collection('01 | Royal piece masters')
+board_col=collection('02 | Board and 64 squares')
+hall_col=collection('03 | Throne hall')
+army=collection('04 | Starting position')
+lights=collection('05 | Studio lights and camera')
+active=library
+
+def assign(obj, name, mat):
+    obj.name=name
+    for c in list(obj.users_collection):
+        c.objects.unlink(obj)
+    active.objects.link(obj)
+    if mat: obj.data.materials.append(mat)
+    return obj
+
+def smooth(obj):
+    for p in obj.data.polygons:p.use_smooth=True
+    return obj
+
+def bevel(obj, width, segments=3):
+    bpy.context.view_layer.objects.active=obj
+    obj.select_set(True)
+    mod=obj.modifiers.new('Crafted bevel','BEVEL');mod.width=width;mod.segments=segments
+    mod.limit_method='ANGLE'
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    obj.select_set(False)
+    return obj
+
+def box(name, dims, loc, mat, edge=.015, rotation=(0,0,0)):
+    bpy.ops.mesh.primitive_cube_add(size=1,location=loc,rotation=rotation)
+    o=bpy.context.object;o.dimensions=dims
+    bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
+    assign(o,name,mat)
+    return bevel(o,edge) if edge else o
+
+def sphere(name, loc, scale, mat, segments=24):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments,ring_count=12,radius=1,location=loc)
+    o=bpy.context.object;o.scale=scale
+    return smooth(assign(o,name,mat))
+
+def cylinder(name,r,depth,loc,mat,verts=48):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=verts,radius=r,depth=depth,location=loc)
+    o=assign(bpy.context.object,name,mat)
+    for p in o.data.polygons:p.use_smooth=len(p.vertices)==4
+    return bevel(o,min(.018,depth*.18))
+
+def ring(name,r,t,z,mat,xy=(0,0)):
+    bpy.ops.mesh.primitive_torus_add(major_segments=48,minor_segments=8,location=(*xy,z),major_radius=r,minor_radius=t)
+    return smooth(assign(bpy.context.object,name,mat))
+
+def mesh(name,verts,faces,mat):
+    data=bpy.data.meshes.new(name);data.from_pydata(verts,[],faces);data.update()
+    o=bpy.data.objects.new(name,data);active.objects.link(o);data.materials.append(mat)
+    return o
+
+def sweep(name,sections,mat,n=40):
+    # Each section: (height, centerX, centerY, radiusX, radiusY).
+    verts=[(cx+rx*math.cos(2*math.pi*i/n),cy+ry*math.sin(2*math.pi*i/n),z)
+           for z,cx,cy,rx,ry in sections for i in range(n)]
+    faces=[tuple(reversed(range(n)))]
+    for k in range(len(sections)-1):
+        for i in range(n):
+            j=(i+1)%n
+            faces.append((k*n+i,k*n+j,(k+1)*n+j,(k+1)*n+i))
+    faces.append(tuple(range((len(sections)-1)*n,len(sections)*n)))
+    o=mesh(name,verts,faces,mat)
+    for p in o.data.polygons:p.use_smooth=len(p.vertices)==4
+    return o
+
+def lathe(name,profile,mat):
+    return sweep(name,[(z,0,0,r,r) for r,z in profile],mat,48)
+
+def tube(name,coords,r,mat):
+    c=bpy.data.curves.new(name,'CURVE');c.dimensions='3D';c.resolution_u=8
+    c.bevel_depth=r;c.bevel_resolution=2
+    s=c.splines.new('POLY');s.points.add(len(coords)-1)
+    for p,v in zip(s.points,coords):p.co=(*v,1)
+    o=bpy.data.objects.new(name,c);active.objects.link(o);c.materials.append(mat)
+    bpy.ops.object.select_all(action='DESELECT');o.select_set(True);bpy.context.view_layer.objects.active=o
+    bpy.ops.object.convert(target='MESH')
+    return bpy.context.object
+
+def join_parts(name,parts):
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in parts:o.select_set(True)
+    bpy.context.view_layer.objects.active=parts[0]
+    bpy.ops.object.join()
+    o=bpy.context.object;o.name=name
+    scene.cursor.location=(0,0,0);bpy.ops.object.origin_set(type='ORIGIN_CURSOR')
+    return o
+
+def export(name,objects):
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objects:o.select_set(True)
+    bpy.context.view_layer.objects.active=objects[0]
+    target=OUT / (name+'.glb')
+    bpy.ops.export_scene.gltf(filepath=str(target),export_format='GLB',use_selection=True,export_yup=True)
+    if not target.is_file() or target.stat().st_size<1000:raise RuntimeError('Missing export '+name)
+    print('ROYAL_EXPORT',name,target.stat().st_size,flush=True)
+
+def piece(kind,side):
+    body=ivory if side=='w' else obsidian
+    r={'p':.29,'r':.32,'n':.32,'b':.32,'q':.35,'k':.36}[kind]
+    h={'p':.43,'r':.65,'n':.47,'b':.64,'q':.76,'k':.82}[kind]
+    profile=[(.86*r,0),(r,.025),(r,.055),(.94*r,.085),(.85*r,.11),(.89*r,.15),(.85*r,.19),
+             (.64*r,.23),(.46*r,.28),(.41*r,h*.84 if h*.84>.28 else .32),(.55*r,h-.04),(.73*r,h-.015),(.73*r,h+.012)]
+    parts=[lathe('Turned body',profile,body)]
+    for rr,zz,t in [(r*.93,.045,.021),(r*.84,.117,.012),(r*.81,.183,.013),(r*.69,h-.012,.014)]:
+        parts.append(ring('Gold collar',rr,t,zz,gold))
+    # A repeated engraved diamond motif in shallow relief.
+    for i in range(8):
+        a=2*math.pi*i/8
+        coords=[((r*.865)*math.cos(a+d),(r*.865)*math.sin(a+d),z) for d,z in [(0,.148),(.12,.165),(0,.181),(-.12,.165),(0,.148)]]
+        parts.append(tube('Base ornament',coords,.006,gold))
+    if kind=='p':
+        parts.append(sphere('Pawn orb',(0,0,.59),(.185,.185,.18),body))
+    elif kind=='r':
+        parts.append(cylinder('Battlement',.29,.105,(0,0,.715),body))
+        parts.append(ring('Battlement rim',.27,.014,.752,gold))
+        for i in range(6):
+            a=i*math.pi/3
+            parts.append(box('Crenel',(.15,.14,.105),(.225*math.cos(a),.225*math.sin(a),.79),gold,.012,(0,0,a)))
+    elif kind=='n':
+        # Sculpted horse bust: curved neck and muzzle, with eyes and segmented mane.
+        parts.append(sweep('Horse neck',[(.42,0,.025,.18,.19),(.51,0,.07,.205,.20),(.65,0,.11,.17,.18),(.78,0,.085,.145,.15),(.91,0,.015,.16,.155),(.99,0,-.025,.13,.13)],body))
+        parts.append(sphere('Horse forehead',(0,-.08,.88),(.15,.19,.17),body))
+        muzzle=sphere('Horse muzzle',(0,-.235,.79),(.12,.16,.105),body);muzzle.rotation_euler.x=-.35;parts.append(muzzle)
+        for sign in [-1,1]:
+            ear=sphere('Ear',(sign*.085,-.015,1.045),(.043,.058,.115),body,16);ear.rotation_euler.y=sign*.15;parts.append(ear)
+            parts.append(sphere('Eye',(sign*.139,-.12,.93),(.018,.027,.025),eye,16))
+            parts.append(sphere('Nostril',(sign*.085,-.34,.81),(.017,.019,.014),eye,12))
+        for i in range(7):
+            z=.54+i*.069;y=.25-.009*i
+            mane=sphere('Gold mane',(0,y,z),(.095,.065,.062),gold,16);mane.rotation_euler.x=.35;parts.append(mane)
+    elif kind=='b':
+        parts.append(lathe('Mitre',[(.10,.65),(.19,.70),(.205,.78),(.17,.87),(.09,.98),(.026,1.045)],body))
+        parts.append(sphere('Mitre finial',(0,0,1.065),(.05,.05,.05),gold,16))
+        for sign in [-1,1]:
+            parts.append(tube('Mitre gold seam',[(0,sign*.204,.77),(.018,sign*.181,.84),(.045,sign*.11,.94),(.03,sign*.047,1.02)],.009,gold))
+    elif kind=='q':
+        parts.append(lathe('Crown cup',[(.18,.76),(.26,.82),(.275,.88),(.23,.91),(.16,.91),(.12,.84)],body))
+        parts.append(ring('Crown band',.244,.018,.85,gold))
+        for i in range(8):
+            a=i*math.pi/4
+            x,y=.23*math.cos(a),.23*math.sin(a)
+            tip=sphere('Crown point',(x,y,.963),(.045,.045,.102),gold,16);tip.rotation_euler=(.22*math.sin(a),-.22*math.cos(a),0);parts.append(tip)
+            parts.append(sphere('Crown pearl',(x,y,1.05),(.033,.033,.033),gold,12))
+        parts.append(sphere('Queen garnet',(0,0,.97),(.083,.083,.10),gem,20))
+    else:
+        parts.append(lathe('Royal crown',[(.17,.82),(.24,.86),(.235,.96),(.17,1.035),(.09,1.06)],body))
+        parts.append(ring('Royal crown band',.22,.019,.89,gold))
+        parts.append(box('King cross upright',(.083,.085,.255),(0,0,1.18),gold,.012))
+        parts.append(box('King cross arms',(.25,.085,.075),(0,0,1.21),gold,.012))
+    return join_parts(side+kind,parts)
+
+masters={}
+for side in 'wb':
+    for kind in 'prnbqk':
+        obj=piece(kind,side);masters[side+kind]=obj;export(side+kind,[obj])
+
+active=board_col
+board=[]
+def keep(o):board.append(o);return o
+keep(box('Board | obsidian plinth',(8.72,8.72,.32),(0,0,-.19),black,.10))
+keep(box('Board | lower gilt lip',(8.82,8.82,.065),(0,0,-.33),gold,.03))
+keep(box('Board | top gilt lip',(8.60,8.60,.064),(0,0,-.015),gold,.025))
+keep(box('Board | inset stone',(8.15,8.15,.055),(0,0,.012),black,.02))
+for f,file in enumerate('abcdefgh'):
+    for rank in range(1,9):
+        keep(box('square_'+file+str(rank),(.992,.992,.09),(f-3.5,rank-4.5,.055),pale if (f+rank)%2==0 else black,.006))
+# Inlaid corners, side medallions and rails.
+for sign in [-1,1]:
+    for x in [-4.21,4.21]:
+        keep(box('Corner gold inlay',(.21,.21,.055),(x,sign*4.21,.035),gold,.02,(0,0,math.pi/4)))
+    for i in range(-3,4):
+        keep(box('Apron diamond',(.09,.028,.09),(i*1.06,sign*4.36,-.19),gold,.009,(0,math.pi/4,0)))
+        keep(box('Side diamond',(.028,.09,.09),(sign*4.36,i*1.06,-.19),gold,.009,(math.pi/4,0,0)))
+export('board',board)
+
+active=hall_col
+hall=[]
+def add(o):hall.append(o);return o
+add(cylinder('Dais lower',6.5,.18,(0,0,-.69),black,96))
+add(cylinder('Dais gold band',6.25,.065,(0,0,-.57),gold,96))
+add(cylinder('Dais upper',5.95,.16,(0,0,-.49),black,96))
+for r in [5.2,5.6,5.84]:
+    add(ring('Dais gold inlay',r,.018,-.402,gold))
+# Hall modules stay beyond the playable board and out of the close camera.
+for x in [-7.5,7.5]:
+    for y in [4.8,10.2]:
+        add(cylinder('Marble column',.34,5.4,(x,y,2.22),black))
+        for z in [-.35,-.20,4.82,4.98]:
+            add(cylinder('Gilt capital',.48,.12,(x,y,z),gold))
+        add(box('Column plinth',(.95,.95,.25),(x,y,-.42),black,.045))
+for cx in [-5.2,0,5.2]:
+    coords=[(cx+2.25*math.cos(i*math.pi/32),9.6,4.3+2.25*math.sin(i*math.pi/32)) for i in range(33)]
+    add(tube('Gilt arch',coords,.09,gold))
+for x in [-5.2,5.2]:
+    add(box('Velvet banner',(1.45,.06,3.4),(x,9.5,2.35),velvet,.015))
+    for dx in [-.70,.70]:
+        add(box('Banner braid',(.035,.075,3.4),(x+dx,9.46,2.35),gold,.006))
+    add(box('Banner crest',(.48,.08,.48),(x,9.45,2.65),gold,.025,(0,math.pi/4,0)))
+    add(box('Banner rail',(1.70,.12,.13),(x,9.49,4.09),gold,.025))
+for x in [-6.1,6.1]:
+    y=5.65
+    add(cylinder('Brazier pedestal',.27,1.65,(x,y,.4),black))
+    add(sphere('Brazier bowl',(x,y,1.26),(.49,.49,.23),gold))
+    for i in range(5):
+        a=i*2*math.pi/5
+        add(sphere('Stylized amber flame',(x+.13*math.cos(a),y+.13*math.sin(a),1.62),(.095,.095,.32+.05*(i%2)),glow,16))
+export('hall',hall)
+
+# Editable complete opening position: 32 copies linked to the six masters per side.
+for f,kind in enumerate('rnbqkbnr'):
+    for side,rank,pawn_rank in [('w',1,2),('b',8,7)]:
+        for typ,r in [(kind,rank),('p',pawn_rank)]:
+            obj=masters[side+typ].copy();obj.data=masters[side+typ].data;army.objects.link(obj)
+            obj.name=side+typ+'_'+ 'abcdefgh'[f]+str(r);obj.location=(f-3.5,r-4.5,.102)
+            if side=='b':obj.rotation_euler.z=math.pi
+# Hide the reusable library in the assembled scene (exports are already made).
+library.hide_render=True;library.hide_viewport=True
+active=lights
+def area(name,loc,power,size,color,target=(0,0,0)):
+    data=bpy.data.lights.new(name,'AREA');data.energy=power;data.shape='DISK';data.size=size;data.color=color
+    o=bpy.data.objects.new(name,data);lights.objects.link(o);o.location=loc
+    o.rotation_euler=(Vector(target)-o.location).to_track_quat('-Z','Y').to_euler()
+area('Warm key',(-5,-6,10),2100,7,(1,.78,.53))
+area('Cool rim',(6,4,8),2500,5,(.62,.76,1))
+area('Soft fill',(3,-5,5),900,5,(1,.92,.78))
+cam=bpy.data.cameras.new('Royal hero');camera=bpy.data.objects.new('Royal hero',cam);lights.objects.link(camera)
+camera.location=(7.4,-12,10.4);camera.rotation_euler=(Vector((0,0,.25))-camera.location).to_track_quat('-Z','Y').to_euler()
+cam.lens=42;scene.camera=camera
+scene.world=bpy.data.worlds.new('Midnight studio');scene.world.color=(.12,.12,.12)
+scene.render.resolution_x=1440;scene.render.resolution_y=900;scene.render.resolution_percentage=100
+bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE/'royal-arena.blend'))
+files=sorted(OUT.glob('*.glb'))
+expected={side+kind for side in 'wb' for kind in 'prnbqk'}|{'board','hall'}
+if {p.stem for p in files}!=expected:raise RuntimeError('Unexpected GLB inventory')
+manifest={'theme':'royal','generator':'Blender Python / original procedural geometry','squareSize':1,'pieces':12,'files':{p.name:p.stat().st_size for p in files}}
+(OUT/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
+print('ROYAL_ASSETS_READY',json.dumps(manifest),flush=True)
