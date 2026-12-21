@@ -4,6 +4,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import pg from 'pg';
 import {startApp} from '../dist/app.js';
 import {calculateElo} from '../dist/progression.js';
+import {applyReview,inspectReport} from '../dist/fair-play-review.js';
 const origin=process.env.APP_ORIGIN||'http://localhost:5173';
 const old=process.env.ARENA_RANKED_ENABLED,oldNode=process.env.NODE_ENV;
 const apps=[],bases=[],ids=[];
@@ -152,5 +153,45 @@ test('real threefold draw uses expected score rather than a fixed draw bonus',{t
  assert.equal(final.state,'finished');assert.equal(final.result,'1/2-1/2');
  assert.deepEqual((await snapshot(0,white,id)).data.ratingChange,{previous:start.white,current:expected.white});
  assert.deepEqual((await snapshot(1,black,id)).data.ratingChange,{previous:start.black,current:expected.black});
+ assert.equal((await events(id)).length,2);
+});
+
+test('private reports are owner-bound, idempotent, rate-limited and only explicit reviewed action restricts ranked access',{timeout:45000},async()=>{
+ const a=await player(0),b=await player(1),c=await player(0);
+ const id=await pair(a,b,'3+2'),{white,black,game}=await sides(a,b,id);
+ const report=(i,p,gameId,reason='engine_assistance')=>request(i,'/games/'+gameId+'/report',{p,body:{reason}});
+ assert.equal((await report(0,null,id)).status,401);
+ assert.equal((await report(0,c,id)).status,404);
+ assert.equal((await report(0,a,id)).status,409);
+ assert.equal((await request(0,'/ai/move',{p:a,body:{moves:[],difficulty:'hard'}})).status,403);
+ assert.equal((await request(1,'/ai/move',{p:b,body:{moves:[],difficulty:'easy'}})).status,403);
+ const end=await request(0,'/games/'+id+'/resign',{p:black,body:{expectedVersion:game.version}});
+ assert.equal(end.status,200);
+ const [x,y]=await Promise.all([report(0,white,id),report(1,white,id,'rating_manipulation')]);
+ assert.equal(x.status,202);assert.deepEqual(x.data,{accepted:true});assert.deepEqual(y.data,x.data);
+ assert.equal((await report(0,white,id,'invalid')).status,400);
+ assert.equal((await request(1,'/games/'+id+'/report',{p:white,body:{reason:'engine_assistance',subjectId:c.id}})).status,400);
+ const row=(await pool.query('SELECT * FROM fair_play_reports WHERE game_id=$1',[id])).rows;
+ assert.equal(row.length,1);assert.equal(row[0].subject_id,black.id);assert.equal(row[0].status,'pending');
+ assert.equal((await pool.query('SELECT count(*)::int n FROM fair_play_signals WHERE game_id=$1 AND user_id=$2',[id,black.id])).rows[0].n,1);
+ const before=(await request(1,'/me/progression',{p:black})).data.ranked;
+ assert.equal(before.rating,1184);assert.equal(before.eligible,true);assert.equal(before.restricted,false);
+ const evidence=await inspectReport(pool,row[0].id);assert.equal(evidence.report.game_id,id);assert.equal(evidence.signals.length,1);assert.ok(!('email' in evidence.report));
+ // Fill the rolling quota using completed isolated fixture games; no live
+ // production fixture or API shortcut can create these stored rows.
+ for(let k=0;k<5;k++){
+  const gid=randomUUID();
+  await pool.query("INSERT INTO games(id,white_id,black_id,state,initial_fen,current_fen,result,reason,ended_at) SELECT $1,$2,$3,'finished',initial_fen,initial_fen,'1-0','resign',clock_timestamp() FROM games WHERE id=$4",[gid,white.id,c.id,id]);
+  assert.equal((await report(k%2,white,gid)).status,k<4?202:429);
+ }
+ assert.equal((await report(1,white,id)).status,202);
+ await applyReview(pool,row[0].id,'restrict','test-operator','Reviewed isolated fixture evidence',1);
+ const restricted=(await request(0,'/me/progression',{p:black})).data.ranked;
+ assert.equal(restricted.restricted,true);assert.equal(restricted.eligible,false);assert.equal(restricted.rating,1184);
+ assert.equal((await join(0,black,randomUUID())).status,403);
+ expectState(await join(1,black,randomUUID(),'casual'),'waiting');
+ await applyReview(pool,row[0].id,'clear','test-operator','Clear isolated test restriction');
+ assert.equal((await request(1,'/me/progression',{p:black})).data.ranked.eligible,true);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM fair_play_audit WHERE report_id=$1',[row[0].id])).rows[0].n,2);
  assert.equal((await events(id)).length,2);
 });
