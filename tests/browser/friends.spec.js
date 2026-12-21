@@ -75,7 +75,8 @@ test('two accounts join via private link, see the same move, reconnect and resig
     for(const response of await refreshed)expect((await response.json()).xp).toBe(0);
     await expect(left.locator('#reward-toast')).toBeHidden();
     await expect(right.locator('#reward-toast')).toBeHidden();
-    await left.locator('#back-lobby').click();
+    await expect(left.locator('#result-title')).toHaveText('White wins');
+    await left.locator('#result-home').click();
     await left.getByRole('button',{name:'My profile'}).click();
     await expect(left.locator('#progression-data')).toBeVisible();
     await expect(left.locator('#progress-wins')).toHaveText('1');

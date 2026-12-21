@@ -69,6 +69,9 @@ jobs:
             apps/web/public/models/royal/
             apps/web/dist/
             test-results/royal-preview.png
+            test-results/royal-frame.png
+            test-results/royal-manual.png
+            test-results/royal-result.png
             test-results/royal-after-move.png
             test-results/royal-touch.png
             test-results/classic-board-mobile.png
