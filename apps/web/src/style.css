@@ -261,7 +261,7 @@ button.flat-square:enabled:hover{filter:none;box-shadow:inset 0 0 0 3px #543d22}
 .board-collection-copy h2{font:normal 1.6rem/1.1 Georgia,serif;margin:5px 0 7px}
 .board-collection-panel button{flex-shrink:0}
 .board-preview{display:block;width:100%;aspect-ratio:1;border:4px solid var(--board-frame,#b58b4f);border-radius:7px;
- background:conic-gradient(var(--board-light,#f6e9cf) 25%,var(--board-dark,#6c5441) 0 50%,var(--board-light,#f6e9cf) 0 75%,var(--board-dark,#6c5441) 0) 0 0/25% 25%;box-shadow:0 4px 13px #65452318}
+ background:conic-gradient(var(--board-dark,#6c5441) 25%,var(--board-light,#f6e9cf) 0 50%,var(--board-dark,#6c5441) 0 75%,var(--board-light,#f6e9cf) 0) 0 0/25% 25%;box-shadow:0 4px 13px #65452318}
 .equipped-preview{width:76px;flex-shrink:0}
 #board-collection{width:min(900px,calc(100vw - 26px));max-height:90dvh;overflow:auto;padding:clamp(16px,3vw,30px);background:var(--paper);border:1px solid var(--line);border-radius:20px;color:var(--ink)}
 #board-collection::backdrop{background:#34241466}

@@ -74,7 +74,7 @@ export function createFlatBoard(host,onSquare){
   },
   orient(side){const next=side==='b';if(next===black)return;black=next;cursor=black?'e7':'e2';host.dataset.orientation=side;build();},
   configure(name){if(name==='coordinates')paint();},
-  setTheme(board){boardStyle(host,board);},
+  setTheme(board){boardStyle(host,board?.unlocked?board:DEFAULT_BOARD);},
   resetCamera(){cursor=black?'e7':'e2';markCursor();},
   resetMotion(){last=null;},
   isAnimating:()=>false

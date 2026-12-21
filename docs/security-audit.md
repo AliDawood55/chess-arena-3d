@@ -26,3 +26,6 @@ Use the [isolated test sequence](testing-report.md). The API suites below are in
 - Production API failures log status and generated request ID. Keep secrets, request bodies, invitation links and cookies out of proxy and application logs. No historical secret certification or independent penetration test was performed. Dependency results are a point-in-time check.
 
 See [deployment](deployment.md) for operational requirements.
+
+## Cosmetic collection extension
+The authenticated same-origin board selection endpoint accepts only a known board ID. Eligibility is checked within the database update from the caller's session-owned reward totals. Cosmetic settlement uses authoritative checkmate/draw records, a minimum of 16 recorded plies, unique game/player and opponent/day constraints and ordered per-user locks for daily limits. No local/AI or resigned games earn cosmetic XP; private games cannot affect coins or Elo. Regression coverage includes locked IDs, cross-account isolation, origin rejection, exact level thresholds and simultaneous game settlement. Because email verification and abuse controls are incomplete, coordinated accounts could still farm within the limits; cosmetics carry no monetary value and ranked play remains disabled. The collection is finite at ten designs initially.

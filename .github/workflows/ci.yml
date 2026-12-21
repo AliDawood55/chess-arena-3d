@@ -58,6 +58,8 @@ jobs:
             test-results/royal-after-move.png
             test-results/royal-touch.png
             test-results/classic-board-mobile.png
+            test-results/board-collection.png
+            test-results/emerald-board.png
             test-results/dashboard-desktop.png
             test-results/dashboard-mobile.png
             test-results/dashboard-focus-match.png
