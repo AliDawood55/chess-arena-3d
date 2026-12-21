@@ -403,3 +403,31 @@ body.playing:not(.reward-result) #reward-toast{display:none}
  #result-dialog{padding:12px;gap:4px}
  .result-crown{display:none}
 }
+
+/* Keep the same accessible buttons in the player panel and compact HUD. */
+@media(min-width:1100px) and (min-height:680px){
+ .hud .turn:has(#match-clocks:not([hidden])),.hud .turn:has(#seats:not([hidden])){
+   top:68px;right:0;left:auto;transform:none;width:clamp(200px,17vw,260px);
+   padding:12px;gap:10px;border-radius:18px;background:#fffcf5f5;border:1px solid #d6be96;
+   box-shadow:0 3px 0 #ccae78,0 9px 24px #42280d21
+ }
+ .hud .turn #turn-chip{font:600 .9rem/1.25 system-ui;color:#553913}
+ #match-clocks,#seats{display:grid;width:100%;gap:7px}
+ .hud button.clock-value,#seats span{
+   display:flex;flex-direction:row;justify-content:space-between;align-items:center;
+   width:100%;max-width:none;padding:9px;min-height:46px;border-radius:10px;
+   background:#f6efe3;color:#453527;border:1px solid #e3d5bf;gap:6px
+ }
+ .hud button.clock-value>span:first-child,#seats span{font-size:.8rem;font-weight:600;text-align:left}
+ .hud button.clock-value>span:first-child{white-space:normal;overflow-wrap:anywhere}
+ .hud button.clock-value.on-turn,#seats .on-turn{background:#fff0cd;border-color:#bc8638}
+ #seats .on-turn:before,.clock-running>span:first-child:before{content:none}
+ .on-turn>span:first-child:before,#seats span.on-turn:after{content:'● ';color:#97600e}
+ .hud button.clock-value.clock-press-ready{background:#e0efdc;color:#234621;border-color:#56824e}
+ .hud button.clock-value.clock-low{background:#fce1d7;color:#90270e}
+ .hud button.clock-value [role=timer]{font-size:1.16rem}
+}
+
+@media(max-height:500px) and (orientation:landscape){
+ .hud .turn:has(#match-clocks:not([hidden])){width:min(360px,calc(100% - 165px))}
+}
