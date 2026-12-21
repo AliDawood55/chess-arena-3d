@@ -257,8 +257,8 @@ export class Accounts {
   async changeAvatar(input:unknown,token:string|null){
     const data=fields(input);
     if(Object.keys(data).length!==1||!Object.hasOwn(data,'avatar'))throw new BadRequestException('Provide one profile photo');
-    const avatar=avatarPhoto(data.avatar);
     const user=await this.me(token);
+    const avatar=avatarPhoto(data.avatar);
     if(!await this.challengeBudget('avatar:'+user.id,8,60))throw new HttpException('Too many attempts. Try again later.',429);
     return this.transaction(async client=>{
       await this.lockUser(client,user.id);

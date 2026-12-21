@@ -192,10 +192,10 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  const originMat=mat('#cf9d55',.1,.5),destinationMat=mat('#efc374',.12,.45),checkMat=mat('#bf4834',.08,.5);
  // Keyboard and pointer input share the same legal-move handler.
  const names={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
- let cursor='e2';
+ let cursor='e2',keyboardFocus=false;
  function showCursor(){
   const info=document.getElementById('square-info');
-  const focused=document.activeElement===host&&host.matches(':focus-visible');
+  const focused=document.activeElement===host&&keyboardFocus;
   overlay.focus(focused?cursor:null);
   if(info){
    const piece=last?.board.flat().find(p=>p?.square===cursor);
@@ -206,14 +206,18 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   }
   requestFrame();
  }
- host.addEventListener('focus',showCursor);
- host.addEventListener('blur',showCursor);
+ // The first keydown after a programmatic focus can precede Chromium's
+ // :focus-visible style update. Track actual board keyboard input explicitly.
+ host.addEventListener('focus',()=>{keyboardFocus=host.matches(':focus-visible');showCursor();});
+ host.addEventListener('blur',()=>{keyboardFocus=false;showCursor();});
+ host.addEventListener('pointerdown',()=>{keyboardFocus=false;showCursor();});
  host.addEventListener('keydown',event=>{
   const step=black?-1:1;
   const delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,step],ArrowDown:[0,-step]}[event.key];
   if(!delta&&!['Enter',' ','Escape'].includes(event.key))return;
   event.preventDefault();
-  if(activeMotion)return;
+  keyboardFocus=true;
+  if(activeMotion){showCursor();return;}
   if(delta){
    const file=THREE.MathUtils.clamp(FILES.indexOf(cursor[0])+delta[0],0,7);
    cursor=FILES[file]+THREE.MathUtils.clamp(Number(cursor[1])+delta[1],1,8);
