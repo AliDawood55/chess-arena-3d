@@ -1,3 +1,4 @@
+import {t,errorKey} from './i18n.js';
 import {DEFAULT_BOARD,validBoard,boardStyle} from './board-themes.js';
 import {rewardChange,levelProgress} from './reward-progress.js';
 const $=id=>document.getElementById(id);
@@ -24,12 +25,16 @@ export function setupBoardCollection({onTheme,onAuth}){
   const piece=initial[rank][file];if(piece){const glyph=document.createElement('span');glyph.className='collection-preview-piece '+(rank<2?'preview-black':'preview-white');glyph.textContent=piece;cell.append(glyph);}
   preview.append(cell);
  }
+ let lastReward;
  function showReward(change){
   if(!change)return;
+  lastReward=change;
   const newest=change.unlocked.at(-1);
   boardStyle($('reward-toast-preview'),newest||active);
-  $('reward-toast-title').textContent=newest?(change.unlocked.length===1?'New board unlocked':'New boards unlocked'):'XP updated';
-  $('reward-toast-detail').textContent=[change.xp?'+'+change.xp+' XP':null,newest?newest.name+(change.unlocked.length>1?' and '+(change.unlocked.length-1)+' more':''):null,'Level '+change.level].filter(Boolean).join(' · ');
+  $('reward-toast-title').textContent=newest?(change.unlocked.length===1?t('New board unlocked'):t('New boards unlocked')):t('XP updated');
+  $('reward-toast-detail').textContent=[change.xp?t('+{0} XP',change.xp):null,
+    newest&&(change.unlocked.length>1?t('{0} and {1} more',t(newest.name),change.unlocked.length-1):t(newest.name)),
+    t('Level {0}',change.level)].filter(Boolean).join(' · ');
   toast.hidden=false;
  }
  function accept(result){
@@ -39,15 +44,15 @@ export function setupBoardCollection({onTheme,onAuth}){
  }
  function paintPreview(boards){
   const chosen=boards.find(b=>b.id===previewId)||boards.find(b=>b.id===active.id)||boards[0];previewId=chosen.id;
-  const options=boards.map(b=>new Option('Level '+b.level+' · '+b.name,b.id));
+  const options=boards.map(b=>new Option(t('Level {0}',b.level)+' · '+t(b.name),b.id));
   previewSelect.replaceChildren(...options);previewSelect.value=chosen.id;
   boardStyle(preview,chosen);
-  $('collection-preview-title').textContent=chosen.name;
-  $('collection-preview-description').textContent=chosen.description+' · '+chosen.finish;
+  $('collection-preview-title').textContent=t(chosen.name);
+  $('collection-preview-description').textContent=t(chosen.description)+' · '+t(chosen.finish);
   const equipped=chosen.id===active.id,allowed=signedIn&&!!data&&chosen.unlocked&&chosen.level<=data.level;
-  $('collection-preview-state').textContent=equipped?'Currently equipped':allowed?'Unlocked and ready to equip':'Locked · Reach level '+chosen.level;
+  $('collection-preview-state').textContent=equipped?t('Currently equipped'):allowed?t('Unlocked and ready to equip'):t('Locked · Reach level {0}',chosen.level);
   $('collection-preview-equip').disabled=busy||equipped||!allowed;
-  $('collection-preview-equip').textContent=equipped?'Equipped':allowed?'Equip '+chosen.name:'Locked';
+  $('collection-preview-equip').textContent=equipped?t('Equipped'):allowed?t('Equip {0}',t(chosen.name)):t('Locked');
  }
  function complete(epoch){
   if(epoch!==generation)return;
@@ -55,22 +60,22 @@ export function setupBoardCollection({onTheme,onAuth}){
  }
  function apply(board){
   active=board;boardStyle($('board-equipped-preview'),active);
-  $('board-equipped-name').textContent=active.name;onTheme(active);
+  $('board-equipped-name').textContent=t(active.name);onTheme(active);
  }
  function paint(){
   const boards=data?.boards||[DEFAULT_BOARD];
   $('board-level-progress').hidden=!data;
-  if(data){const p=levelProgress(data);$('board-level-meter').max=p.max;$('board-level-meter').value=p.current;$('board-level-label').textContent=data.xp+' total XP · '+p.current+'/'+p.max+' XP to level '+(data.level+1);}
+  if(data){const p=levelProgress(data);$('board-level-meter').max=p.max;$('board-level-meter').value=p.current;$('board-level-label').textContent=t('{0} total XP · {1}/{2} XP to level {3}',data.xp,p.current,p.max,data.level+1);}
   paintPreview(boards);
   $('board-collection-summary').textContent=signedIn
-    ?data?boards.filter(b=>b.unlocked).length+' / '+boards.length+' boards unlocked · Level '+data.level:'Collection loading…'
-    :'Sign in to unlock new boards as you level up.';
+    ?data?t('{0} / {1} boards unlocked · Level {2}',boards.filter(b=>b.unlocked).length,boards.length,data.level):t('Collection loading…')
+    :t('Sign in to unlock new boards as you level up.');
   $('board-collection-next').textContent=data
-    ?data.nextUnlock?'Next: '+data.nextUnlock.name+' · '+data.nextUnlock.xpNeeded+' XP to unlock.':'All current collection boards unlocked.'
-    :'The Royal Ivory board is available to everyone.';
-  $('board-collection-earning').textContent=data?'Complete an eligible private game to earn '+data.earning.xpPerMatch+
-    ' cosmetic XP. At least '+data.earning.minPlies+' half-moves; one reward per opponent per UTC day, up to '+data.earning.dailyLimit+' daily. No Elo or coins.':
-    'New board designs are earned by playing, not purchased.';
+    ?data.nextUnlock?t('Next: {0} · {1} XP to unlock.',t(data.nextUnlock.name),data.nextUnlock.xpNeeded):t('All current collection boards unlocked.')
+    :t('The Royal Ivory board is available to everyone.');
+  $('board-collection-earning').textContent=data?t('Complete an eligible private game to earn {0} cosmetic XP. At least {1} half-moves; one reward per opponent per UTC day, up to {2} daily. No Elo or coins.',
+    data.earning.xpPerMatch,data.earning.minPlies,data.earning.dailyLimit):
+    t('New board designs are earned by playing, not purchased.');
   $('board-collection-sign-in').hidden=signedIn;
   const focused=document.activeElement?.closest?.('[data-board-id]')?.dataset.boardId;
   grid.replaceChildren();
@@ -79,37 +84,42 @@ export function setupBoardCollection({onTheme,onAuth}){
    const button=document.createElement('button'),preview=document.createElement('span'),level=document.createElement('span'),name=document.createElement('strong'),desc=document.createElement('span'),tag=document.createElement('span');
    button.type='button';button.className='collection-card subtle';button.dataset.boardId=b.id;
    button.setAttribute('aria-pressed',String(selected));button.disabled=busy||!allowed||selected;
-   button.setAttribute('aria-label',b.name+', level '+b.level+', '+(selected?'equipped':allowed?'unlocked':'locked'));
+   button.setAttribute('aria-label',t('{0}, level {1}, {2}',t(b.name),b.level,t(selected?'equipped':allowed?'unlocked':'locked')));
    preview.className='board-preview';preview.setAttribute('aria-hidden','true');boardStyle(preview,b);
-   level.className='collection-level';level.textContent='LEVEL '+b.level;
-   name.textContent=b.name;desc.className='collection-description';desc.textContent=b.description;
-   tag.className='collection-tag';tag.textContent=selected?'Equipped':allowed?'Equip board':'Unlock at level '+b.level;
+   level.className='collection-level';level.textContent=t('LEVEL')+' '+b.level;
+   name.textContent=t(b.name);desc.className='collection-description';desc.textContent=t(b.description);
+   tag.className='collection-tag';tag.textContent=selected?t('Equipped'):allowed?t('Equip board'):t('Unlock at level {0}',b.level);
    button.classList.toggle('collection-locked',!allowed&&!selected);
    button.append(preview,level,name,desc,tag);grid.append(button);
    button.addEventListener('click',()=>equip(b.id));
   }
   if(focused&&dialog.open){const next=[...grid.children].find(x=>x.dataset.boardId===focused&&!x.disabled);(next||$('board-collection-close')).focus({preventScroll:true});}
  }
+ window.addEventListener('arena:language',()=>{
+  $('board-equipped-name').textContent=t(active.name);
+  if(!toast.hidden)showReward(lastReward);
+  paint();
+ });
  function reset(){data=null;busy=false;queued=false;previewId=DEFAULT_BOARD.id;toast.hidden=true;$('reward-toast-title').textContent='';$('reward-toast-detail').textContent='';apply(DEFAULT_BOARD);paint();}
  async function refresh(){
   if(!signedIn){reset();return;}
   if(busy){queued=true;return;}
-  const epoch=++generation;busy=true;status.textContent='Loading board collection…';paint();
+  const epoch=++generation;busy=true;status.textContent=t('Loading board collection…');paint();
   try{
    const result=validate(await request());
    if(epoch!==generation)return;
    accept(result);status.textContent='';
-  }catch(e){if(epoch===generation)status.textContent=e.message;}
+  }catch(e){if(epoch===generation)status.textContent=t(errorKey(e,'Collection is unavailable. Try again.'));}
   finally{complete(epoch);}
  }
  async function equip(id){
   if(!signedIn||busy||!data?.boards.some(b=>b.id===id&&b.unlocked&&b.level<=data.level))return;
-  const epoch=++generation;busy=true;status.textContent='Equipping board…';paint();
+  const epoch=++generation;busy=true;status.textContent=t('Equipping board…');paint();
   try{
    const result=validate(await request('POST',id));
    if(epoch!==generation)return;
-   accept(result);previewId=active.id;status.textContent=active.name+' equipped.';
-  }catch(e){if(epoch===generation)status.textContent=e.message;}
+   accept(result);previewId=active.id;status.textContent=t('{0} equipped.',t(active.name));
+  }catch(e){if(epoch===generation)status.textContent=t(errorKey(e,'Collection is unavailable. Try again.'));}
   finally{complete(epoch);}
  }
  function open(){if(!dialog.open){dialog.showModal();refresh();}}

@@ -1,3 +1,4 @@
+import {t,language} from './i18n.js';
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -51,14 +52,15 @@ export function createPhysicalClock(contacts){
    add(key,rim,brass,0,-.07,0);
    add(key,cap,i?ebony:ivory,0,.02,0);
    for(const part of [screen,...key.children])part.userData.side=side;
-   let last='';
+   let last='',lastLanguage;
    function display(text){
-     if(text===last)return false;
+     if(text===last&&lastLanguage===language)return false;
+     lastLanguage=language;
      last=text;
      ctx.fillStyle=i?'#261e19':'#fff4da';ctx.fillRect(0,0,384,192);
      ctx.fillStyle=i?'#ffdf98':'#24180f';
      ctx.textAlign='center';
-     ctx.font='bold 36px Arial';ctx.fillText(i?'BLACK':'WHITE',192,44);
+     ctx.font='bold 36px Arial';ctx.fillText(t(i?'BLACK':'WHITE'),192,44);
      ctx.font='bold 119px monospace';ctx.fillText(text,192,163,370);
      map.needsUpdate=true;
      return true;

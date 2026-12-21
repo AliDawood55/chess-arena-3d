@@ -1,3 +1,4 @@
+import {t,errorKey,isolate} from './i18n.js';
 import {estimateClock} from './match-clock.js';
 const $=id=>document.getElementById(id);
 const validId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -16,7 +17,7 @@ async function request(path,method='GET',data,version){
   if(!response.ok){const e=new Error(response.status===401?'Sign in or create an account to play with friends.':response.status>=500?'Game service unavailable. Try again.':typeof payload.message==='string'?payload.message:'Request failed');e.status=response.status;throw e;}
   return payload;
 }
-const errorText=e=>e instanceof Error?e.message:'Connection failed. Try again.';
+const errorText=e=>errorKey(e,'Connection failed. Try again.');
 export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRoomReady=()=>{}}){
   let pollingFailures=0,state=null,roomId=null,invite=null,share=null,busy=false,generation=0,timer=null,message='',blocked=false,polling=false;
   let clockReceivedAt=0;
@@ -164,10 +165,21 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     catch{$('invite-link').select();message='Select and copy the invitation link manually.';}
     render();
   });
+  let recent=[];
+  function describeMatches(){
+    const menu=$('recent-matches'),value=menu.value;
+    menu.replaceChildren(new Option(t('Select a previous match'),''));
+    for(const g of recent){
+      const players=t('{0} vs {1}',isolate(g.white),g.black?isolate(g.black):t('Waiting'));
+      const control=g.timeControl&&g.timeControl!=='untimed'?' · '+isolate(g.timeControl):'';
+      menu.add(new Option(players+' · '+t(g.state)+control,g.id));
+    }
+    menu.value=value;
+  }
+  window.addEventListener('arena:language',describeMatches);
   $('load-matches').addEventListener('click',()=>action(async()=>{
     const games=await request('/games');return ()=>{
-      const menu=$('recent-matches');menu.replaceChildren(new Option('Select a previous match',''));
-      for(const g of games)menu.add(new Option(g.white+' vs '+(g.black||'Waiting')+' · '+g.state+(g.timeControl&&g.timeControl!=='untimed'?' · '+g.timeControl:''),g.id));
+      recent=games;describeMatches();
       message=games.length?'Choose a match to resume.':'No friend matches yet.';
     };
   }));
@@ -178,14 +190,14 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   $('resign-match').addEventListener('click',()=>{
     if(!state||state.state==='finished'||busy)return;
     const label=state.state==='waiting'?'Cancel this private invitation?':'Resign this match?';
-    if(!confirm(label))return;
+    if(!confirm(t(label)))return;
     const current=state;
     action(async()=>{const next=await request('/games/'+current.id+'/resign','POST',{expectedVersion:current.version});return ()=>setSnapshot(next);});
   });
   window.addEventListener('arena:account',e=>{
     if(!isFriend())return;
     if(e.detail.signedIn){blocked=false;message=invite?'Invitation ready. Accept to join.':'';render();if(roomId)sync();}
-    else{generation++;clearTimer();resetStream();busy=false;blocked=true;state=null;share=null;resetBoard();message='Sign in to create, join or resume a friend match.';render();}
+    else{recent=[];describeMatches();generation++;clearTimer();resetStream();busy=false;blocked=true;state=null;share=null;resetBoard();message='Sign in to create, join or resume a friend match.';render();}
   });
   return {
     hasLink:()=>!!(readLink().invite||readLink().game),
@@ -211,7 +223,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     },
     renderControls(){
       $('friend-controls').hidden=!isFriend();if(!isFriend())return;
-      $('friend-players').textContent=state?state.white+' (White) vs '+(state.black||'Waiting')+' (Black) · You: '+(state.myColor==='w'?'White':'Black'):'';
+      $('friend-players').textContent=state?t('{0} (White) vs {1} (Black) · You: {2}',isolate(state.white),state.black?isolate(state.black):t('Waiting'),t(state.myColor==='w'?'White':'Black')):'';
       $('create-match').hidden=!!invite||!!(state&&state.state!=='finished');
       $('create-match').disabled=busy;
       $('friend-time-options').hidden=$('create-match').hidden;
@@ -219,15 +231,15 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
       $('friend-clock-mode-options').hidden=$('friend-time-control').value==='untimed';
       $('friend-clock-mode').disabled=busy;
       $('friend-clock-summary').hidden=!state;
-      $('friend-clock-summary').textContent=state?.timeControl&&state.timeControl!=='untimed'?'Time control: '+state.timeControl+' · '+(state.clockMode==='manual'?'Manual clock':'Automatic clock'):'Untimed match';
+      $('friend-clock-summary').textContent=state?.timeControl&&state.timeControl!=='untimed'?t('Time control: {0} · {1}',isolate(state.timeControl),t(state.clockMode==='manual'?'Manual clock':'Automatic clock')):t('Untimed match');
       $('join-match').hidden=!invite;$('join-match').disabled=busy;
       $('load-matches').disabled=busy;$('recent-matches').disabled=busy;
       $('share-match').hidden=!(share&&state?.state==='waiting');
       $('invite-link').value=share||'';
-      if(share)$('whatsapp-share').href='https://wa.me/?text='+encodeURIComponent('Join my Chess Arena '+(state?.timeControl==='untimed'?'untimed':state?.timeControl||'private')+' match: '+share);else $('whatsapp-share').removeAttribute('href');
+      if(share)$('whatsapp-share').href='https://wa.me/?text='+encodeURIComponent(t('Join my Chess Arena {0} match: {1}',t(state?.timeControl||'private'),share));else $('whatsapp-share').removeAttribute('href');
       $('resign-match').hidden=!state||state.state==='finished';$('resign-match').disabled=busy;
-      $('resign-match').textContent=state?.state==='waiting'?'Cancel invitation':'Resign';
-      $('friend-message').textContent=message||((state?.state==='waiting'&&!share)?'Invitation link was shown at creation. Cancel and recreate if you lost it.':'');
+      $('resign-match').textContent=state?.state==='waiting'?t('Cancel invitation'):t('Resign');
+      $('friend-message').textContent=t(message)||((state?.state==='waiting'&&!share)?t('Invitation link was shown at creation. Cancel and recreate if you lost it.'):'');
     }
   };
 }
