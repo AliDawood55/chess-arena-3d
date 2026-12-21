@@ -5,6 +5,7 @@ import type {AddressInfo} from 'node:net';
 import type {Request,Response} from 'express';
 import {Database} from './database.js';
 import {GameEvents} from './game-events.js';
+import {startMetricsScrape} from './metrics-scrape.js';
 
 const bounds=[.005,.01,.025,.05,.1,.25,.5,1,2,5,10];
 const routes:ReadonlyArray<readonly [string,RegExp]>=[
@@ -35,6 +36,7 @@ function series():Series{
 @Injectable()
 export class Metrics implements OnModuleDestroy{
  private server:Server|null=null;
+ private scrapeServer:Server|null=null;
  private readonly delay=monitorEventLoopDelay({resolution:20});
  private readonly data=new Map([...routes.map(([name])=>name),'other'].map(name=>[name,series()]));
  private inflight=0;
@@ -45,7 +47,10 @@ export class Metrics implements OnModuleDestroy{
  // socket; it is never registered on the Nest API or the public gateway.
  async start(){
   const raw=process.env.ARENA_METRICS_PORT;
-  if(raw===undefined)return;
+  if(raw===undefined){
+   if(process.env.ARENA_MONITORING_TOKEN_FILE!==undefined)throw Error('Enable local metrics before monitoring transport');
+   return;
+  }
   const port=Number(raw);
   if(!/^\d+$/.test(raw)||!Number.isInteger(port)||port<0||port>65535||(port!==0&&port<1024))throw Error('Invalid ARENA_METRICS_PORT');
   if(this.server)throw Error('Metrics already started');
@@ -76,6 +81,7 @@ export class Metrics implements OnModuleDestroy{
    server.on('error',()=>console.error('Private metrics listener error'));
    this.delay.enable();
   }catch(error){this.server=null;throw error;}
+  this.scrapeServer=await startMetricsScrape(()=>this.snapshot());
  }
  get port(){return (this.server?.address() as AddressInfo|null)?.port??null;}
 
@@ -143,7 +149,7 @@ export class Metrics implements OnModuleDestroy{
  }
  async onModuleDestroy(){
   this.delay.disable();
-  const server=this.server;this.server=null;
-  if(server)await new Promise<void>(resolve=>{server.close(()=>resolve());server.closeAllConnections();});
+  const servers=[this.server,this.scrapeServer];this.server=null;this.scrapeServer=null;
+  await Promise.all(servers.map(server=>server?new Promise<void>(resolve=>{server.close(()=>resolve());server.closeAllConnections();}):Promise.resolve()));
  }
 }

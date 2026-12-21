@@ -1,0 +1,24 @@
+groups:
+  - name: arena-staging
+    rules:
+      - alert: ArenaNoHealthyAPI
+        expr: (sum(up{job="arena-api"}) == 0) or absent(up{job="arena-api"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: No healthy Arena API scrape targets
+      - alert: ArenaDatabasePoolWaiting
+        expr: arena_db_pool_waiting{job="arena-api"} > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Persistent ordinary database pool queue
+      - alert: ArenaAPIAdmissionRejections
+        expr: increase(arena_http_admission_rejected_total{job="arena-api"}[2m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: API request admission rejected work
