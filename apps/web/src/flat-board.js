@@ -3,7 +3,7 @@ import {planTransitions,boardKey} from './motion.js';
 import {cue} from './audio.js';
 
 const files='abcdefgh',names={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
-const symbols={w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}};
+const symbols={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'};
 const clamp=n=>Math.max(0,Math.min(7,n));
 // This intentionally uses native buttons and immediate updates, without WebGL.
 export function createFlatBoard(host,onSquare){
@@ -18,7 +18,7 @@ export function createFlatBoard(host,onSquare){
   const recent=last?.history.at(-1);
   for(const [square,{button,glyph,coordinate}] of cells){
    const p=map.get(square),selected=last?.selected===square,legal=!!last?.legal.includes(square);
-   glyph.textContent=p?symbols[p.color][p.type]:'';
+   glyph.textContent=p?symbols[p.type]:'';
    glyph.dataset.color=p?.color||'';
    button.classList.toggle('flat-legal',legal);
    button.classList.toggle('flat-capture',legal&&!!p);

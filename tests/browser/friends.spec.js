@@ -53,6 +53,18 @@ test('two accounts join via private link, see the same move, reconnect and resig
       await expect(page.locator('#match-panel')).toBeHidden();
     }
     await right.locator('#match-menu').click();
+    await right.locator('#match-panel [data-preferences]').click();
+    await right.locator('#preferences [name=view]').selectOption('2d');
+    await right.locator('#preferences button').click();
+    await right.locator('#close-panel').click();
+    await expect(right.locator('#flat-scene')).toHaveAttribute('data-orientation','b');
+    await expect(right.locator('#flat-grid button').first()).toHaveAttribute('data-square','h1');
+    await right.locator('#flat-grid button[data-square=e7]').click();
+    await right.locator('#flat-grid button[data-square=e5]').click();
+    await expect(right.locator('#moves')).toContainText('e5');
+    await expect(left.locator('#moves')).toContainText('e5');
+    await expect(left.locator('#turn-chip')).toHaveText('White to move');
+    await right.locator('#match-menu').click();
     right.on('dialog',d=>d.accept());await right.locator('#resign-match').click();
     await expect(right.locator('#status')).toHaveText('White wins');
     await expect(left.locator('#status')).toHaveText('White wins');

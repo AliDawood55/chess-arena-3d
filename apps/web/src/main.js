@@ -22,7 +22,7 @@ function activateBoard(next,flat){
   $('flat-note').textContent=boardUnavailable?'3D unavailable. You can continue in 2D.':'';
   $('renderer-note').hidden=!boardUnavailable;
   $('renderer-note').textContent=boardUnavailable?'3D unavailable in this tab. Reload to try again; online games can be resumed.':'';
-  if(flat)$('loading').hidden=true;
+  $('loading').hidden=flat||$('scene').dataset.assets!=='loading';
   $('square-info').textContent='';
   if(playing)render();
 }
