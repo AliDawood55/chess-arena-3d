@@ -38,6 +38,12 @@
         <label for="lobby-difficulty">Difficulty</label><select id="lobby-difficulty"><option value="easy">Easy — learn the basics</option><option value="medium" selected>Medium — tactical search</option><option value="hard">Hard — advanced</option></select>
         <button id="play-ai" type="button">Play vs AI <span aria-hidden="true">→</span></button>
       </article>
+      <article class="mode-card mode-online">
+        <div class="mode-card-top"><span class="mode-icon" aria-hidden="true">&#9816;</span><span class="mode-label">LIVE ONLINE</span></div>
+        <h3>Play online</h3><p>Find a real opponent automatically. No invitation needed.</p>
+        <label for="public-time-control">Time control</label><select id="public-time-control" dir="ltr"><option>3+2</option><option selected>5+3</option><option>10+5</option><option>15+10</option></select>
+        <button id="play-online" type="button" disabled>Find opponent <span aria-hidden="true">→</span></button>
+      </article>
       <article class="mode-card mode-friend">
         <div class="mode-card-top"><span class="mode-icon" aria-hidden="true">&#9818;</span><span class="mode-label">PRIVATE</span></div>
         <h3>Play with a friend</h3><p>Invite a friend with a private link. Pick up your game anytime.</p>
@@ -109,8 +115,8 @@
         <button class="subtle" id="close-panel" aria-label="Close settings" autofocus>×</button>
       </div>
         <div class="match-state"><h2 id="status" aria-live="polite">White to move</h2><p id="detail" class="muted">Choose a piece to see legal moves.</p></div>
-        <div class="player-strip"><span class="player-mark light-mark" aria-hidden="true">&#9812;</span><div><span>WHITE</span><strong id="white-player" dir="auto">White</strong></div><span id="white-turn" class="active-turn" hidden>TURN</span></div>
-        <div class="player-strip"><span class="player-mark dark-mark" aria-hidden="true">&#9818;</span><div><span>BLACK</span><strong id="black-player" dir="auto">Black</strong></div><span id="black-turn" class="active-turn" hidden>TURN</span></div>
+        <div class="player-strip"><span id="white-profile-mark" class="player-mark light-mark" aria-hidden="true">&#9812;</span><div><span>WHITE</span><strong id="white-player" dir="auto">White</strong></div><span id="white-turn" class="active-turn" hidden>TURN</span></div>
+        <div class="player-strip"><span id="black-profile-mark" class="player-mark dark-mark" aria-hidden="true">&#9818;</span><div><span>BLACK</span><strong id="black-player" dir="auto">Black</strong></div><span id="black-turn" class="active-turn" hidden>TURN</span></div>
         <div class="controls"><div id="difficulty-controls" hidden><label for="difficulty">Bot difficulty</label><select id="difficulty" disabled><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select><p id="bot-engine" class="muted" aria-live="polite" hidden></p></div></div>
         <section id="friend-controls" class="friend-controls" hidden>
           <span class="eyebrow">PRIVATE FRIEND MATCH</span><p class="muted">Signed-in players only. Casual games, no ranking points.</p>
@@ -168,6 +174,16 @@
     </form>
   </dialog>
   <dialog id="promotion" aria-label="Promote pawn"><form method="dialog"><h2>Promote pawn</h2><p>Choose a piece.</p><div class="promo-buttons"><button value="q">Queen</button><button value="r">Rook</button><button value="b">Bishop</button><button value="n">Knight</button></div><button class="subtle" value="cancel">Cancel</button></form></dialog>
+  <dialog id="online-search-dialog" class="auth-dialog online-search-dialog" aria-labelledby="online-search-title">
+    <span class="eyebrow">LIVE ONLINE / ROYAL ARENA</span>
+    <h2 id="online-search-title">Find a real opponent</h2>
+    <div class="online-pair"><div class="online-person"><span id="search-self-avatar" class="account-avatar search-avatar" aria-hidden="true"></span><strong id="search-self-name" dir="auto"></strong><span class="muted">You</span></div><span class="online-versus" aria-hidden="true">VS</span><div class="online-person"><span class="search-avatar search-placeholder" aria-hidden="true">?</span><strong>Opponent</strong><span class="muted">Waiting</span></div></div>
+    <div class="online-search-indicator" aria-hidden="true"><span></span><span></span><span></span></div>
+    <p class="online-time-control" id="search-time-control" dir="ltr"></p>
+    <p id="online-search-status" role="status" aria-live="polite"></p>
+    <button id="search-retry" type="button" hidden>Search again</button>
+    <button id="search-cancel" type="button" class="subtle">Cancel search</button>
+  </dialog>
   <dialog id="account-dialog" class="auth-dialog" aria-labelledby="auth-heading">
     <form id="account-form">
       <span class="eyebrow">CHESS ARENA / PLAYER ACCOUNT</span><h2 id="auth-heading">Welcome back</h2>
@@ -181,7 +197,8 @@
       <button id="auth-close" class="subtle" type="button">Cancel</button>
     </form>
   </dialog>
-  <dialog id="profile-dialog" class="auth-dialog" aria-labelledby="profile-username"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username" dir="auto"></h2><p id="profile-email" dir="ltr" class="muted"></p><p id="profile-verified" class="muted"></p><button data-preferences class="subtle">Game preferences</button><button id="logout-all" class="subtle">Sign out on all devices</button><p id="logout-error" role="alert"></p>
+  <dialog id="profile-dialog" class="auth-dialog" aria-labelledby="profile-username"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username" dir="auto"></h2><p id="profile-email" dir="ltr" class="muted"></p><p id="profile-verified" class="muted"></p>
+  <section class="profile-photo-section"><div id="profile-avatar" class="account-avatar profile-photo" aria-hidden="true"></div><div><label for="avatar-file">Profile photo</label><p class="muted">Choose a picture to show other players in your games.</p><input type="file" id="avatar-file" accept="image/jpeg,image/png,image/webp"/><button id="avatar-remove" type="button" class="subtle">Remove photo</button><p id="avatar-message" role="status" aria-live="polite"></p></div></section><button data-preferences class="subtle">Game preferences</button><button id="logout-all" class="subtle">Sign out on all devices</button><p id="logout-error" role="alert"></p>
   <section id="progression-panel" aria-label="Player progress" aria-busy="false">
   <p id="progression-message" class="muted" role="status">Loading progress…</p>
   <div id="progression-data" hidden>
