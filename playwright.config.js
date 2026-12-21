@@ -6,7 +6,7 @@ export default defineConfig({
   reporter:process.env.CI?'line':'list',
   use:{...devices['Desktop Chrome'],baseURL:origin,launchOptions:{args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}},
   webServer:[
-    {command:'npm run dev:api',url:'http://127.0.0.1:3000/api/v1/health',env:{APP_ORIGIN:origin,PORT:'3000',API_HOST:'127.0.0.1'},reuseExistingServer:false,timeout:60000},
+    {command:'npm run dev:api',url:'http://127.0.0.1:3000/api/v1/health',env:{APP_ORIGIN:origin,PORT:'3000',API_HOST:'127.0.0.1',NODE_ENV:'test',ARENA_RANKED_ENABLED:'1'},reuseExistingServer:false,timeout:60000},
     {command:'npm run dev --workspace=@arena/web -- --host 127.0.0.1 --strictPort',url:origin,reuseExistingServer:false,timeout:60000}
   ]
 });

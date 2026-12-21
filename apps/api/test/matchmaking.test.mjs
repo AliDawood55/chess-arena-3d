@@ -185,3 +185,11 @@ test('profile photo is bounded, metadata is stripped, and only authorized player
  assert.equal((await request(0,path,{player:a,body:{avatar:null}})).status,200);
  assert.equal((await request(1,playersPath,{player:b})).data.white.avatar,null);
 });
+
+test('ranked queue is disabled by default even for a verified account',{timeout:30000},async()=>{
+ const a=await player(0);
+ await pool.query('UPDATE users SET verified_at=clock_timestamp() WHERE id=$1',[a.id]);
+ const r=await request(0,'/matchmaking/join',{player:a,body:{requestId:randomUUID(),timeControl:'5+3',competition:'ranked'}});
+ assert.equal(r.status,403);assert.equal(r.data.message,'Ranked matchmaking is not open yet.');
+ assert.equal((await request(1,'/me/progression',{player:a})).data.ranked.enabled,false);
+});

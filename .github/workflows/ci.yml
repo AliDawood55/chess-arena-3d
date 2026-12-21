@@ -102,5 +102,7 @@ jobs:
             test-results/online-search.png
             test-results/online-match-desktop.png
             test-results/online-match-mobile-ar.png
+            test-results/ranked-search.png
+            test-results/ranked-result.png
           if-no-files-found: warn
           retention-days: 30

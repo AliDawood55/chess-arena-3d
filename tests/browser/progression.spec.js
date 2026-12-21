@@ -4,7 +4,7 @@ const origin=process.env.ARENA_TEST_ORIGIN||'http://127.0.0.1:5173';
 test('guest leaderboard and authenticated profile show real progression state',async({page})=>{
   await page.goto('/');
   await page.getByRole('button',{name:'Leaderboard',exact:true}).click();
-  await expect(page.locator('#leaderboard-status')).toContainText('Ranked matchmaking is not open yet.');
+  await expect(page.locator('#leaderboard-status')).toHaveText(/^(No ranked players yet\.|Showing ranked players\.)$/);
   await page.getByRole('button',{name:'Close leaderboard'}).click();
   const suffix=randomUUID().slice(0,8),username='Score_'+suffix;
   const response=await page.context().request.post(origin+'/api/v1/auth/register',{headers:{Origin:origin},data:{username,email:'score_'+suffix+'@example.test',password:'test-only-score-password-123'}});
@@ -18,5 +18,5 @@ test('guest leaderboard and authenticated profile show real progression state',a
   await expect(page.locator('#progress-played')).toHaveText('0');
   await expect(page.locator('#progress-badges li')).toHaveCount(3);
   await expect(page.locator('#progress-badges li[data-unlocked="true"]')).toHaveCount(0);
-  await expect(page.locator('#progress-ranked-note')).toContainText('not open yet');
+  await expect(page.locator('#progress-ranked-note')).toHaveText('Verify your email to play ranked.');
 });
