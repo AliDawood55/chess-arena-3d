@@ -63,6 +63,39 @@ export class Games {
     // The game row and rating settlement commit together.
     return this.row(client,g.id,true);
   }
+  // Internal worker entrypoint only: no new HTTP route or client-selected
+  // game IDs. Bounded transactions and SKIP LOCKED avoid holding up a move
+  // or clock press on a row currently owned by another API/worker.
+  async sweepDueClocks(limit=16):Promise<{selected:number;expired:number;failed:number}>{
+    if(!Number.isInteger(limit)||limit<1||limit>16)throw Error('Invalid expiry batch size');
+    return this.tx(async client=>{
+      const {rows}=await client.query<GameRow>(`
+        SELECT g.*,w.username AS white_name,b.username AS black_name
+        FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id
+        WHERE g.state='active' AND g.clock_preset<>'untimed'
+          AND arena_clock_deadline_utc(g.turn_started_at,g.current_fen,g.awaiting_clock_press,g.white_ms,g.black_ms)
+              <= (statement_timestamp() AT TIME ZONE 'UTC')
+        ORDER BY arena_clock_deadline_utc(g.turn_started_at,g.current_fen,g.awaiting_clock_press,g.white_ms,g.black_ms),g.id
+        LIMIT $1 FOR UPDATE OF g SKIP LOCKED`,[limit]);
+      if(!rows.length)return {selected:0,expired:0,failed:0};
+      const at=await this.now(client);
+      let expired=0,failed=0;
+      for(const game of rows){
+        // A malformed stored position must not roll back other valid flags
+        // in the batch. Report the failure; never invent a timeout result.
+        await client.query('SAVEPOINT expiry_row');
+        try{
+          const end=await this.expire(client,game,at);
+          if(end.state==='finished'&&end.reason==='timeout'&&end.version===game.version+1)expired++;
+        }catch{
+          await client.query('ROLLBACK TO SAVEPOINT expiry_row');
+          failed++;
+        }
+        await client.query('RELEASE SAVEPOINT expiry_row');
+      }
+      return {selected:rows.length,expired,failed};
+    });
+  }
   private async snapshot(client:PoolClient,g:GameRow,user:string,at?:Date){
     member(g,user);
     const moves=await this.moves(client,g.id);
