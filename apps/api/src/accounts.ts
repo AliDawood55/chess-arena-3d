@@ -34,7 +34,7 @@ export class Accounts {
   constructor(private readonly db:Database) {}
   async ready(){
     try{
-      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,p.last_seen_at FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p LIMIT 0');
+      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
   }
   limit(ip:string) {
