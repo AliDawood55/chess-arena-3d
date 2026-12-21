@@ -5,6 +5,7 @@ import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import pg from 'pg';
+import {openEvents} from './event-stream.mjs';
 
 const origin=process.env.APP_ORIGIN||'http://127.0.0.1:5173';
 const workers=[],users=[];
@@ -53,7 +54,11 @@ async function register(replica){
 }
 test('three independent replicas share authoritative state, admission budgets and recovery',{timeout:120000},async()=>{
  assert.ok(process.env.DATABASE_URL,'Use an isolated migrated test database');
- const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:2});
+ const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:2}),streams=[];
+ const subscribe=async(replica,path,cookie)=>{
+  const stream=await openEvents(replica.base+path+'/events',cookie);streams.push(stream);
+  assert.deepEqual(await stream.next(),{event:'ready',data:{}});return stream;
+ };
  try{
   const replicas=await Promise.all([launch(),launch(),launch()]);
   assert.equal(new Set(replicas.map(r=>r.child.pid)).size,3);
@@ -70,13 +75,40 @@ test('three independent replicas share authoritative state, admission budgets an
   await request(replicas[0],path,{cookie:a.cookie});
   const remote=await (await request(replicas[2],path,{cookie:b.cookie,version:1})).json();
   assert.equal(remote.unchanged,true);assert.equal(remote.opponentPresent,true);
+  // Verify the private stream boundary, including same-origin enforcement.
+  const eventUrl=replicas[2].base+path+'/events';
+  for(const [headers,status] of [
+   [{Accept:'text/event-stream'},401],
+   [{Accept:'text/event-stream',Cookie:c.cookie},404],
+   [{Accept:'text/event-stream',Cookie:b.cookie,Origin:'https://untrusted.invalid'},403],
+   [{Accept:'text/event-stream',Cookie:b.cookie,'Sec-Fetch-Site':'cross-site'},403],
+   [{Accept:'application/json',Cookie:b.cookie},400]
+  ]){
+   const denied=await fetch(eventUrl,{headers,signal:AbortSignal.timeout(10000)});
+   assert.equal(denied.status,status);await denied.text();
+  }
+  const events=await subscribe(replicas[2],path,b.cookie);
+  const second=await subscribe(replicas[2],path,b.cookie);
+  const capped=await fetch(eventUrl,{headers:{Accept:'text/event-stream',Cookie:b.cookie},signal:AbortSignal.timeout(10000)});
+  assert.equal(capped.status,429);await capped.text();await second.close();
+  // A rolled-back version change must never escape as a notification.
+  const rolled=await pool.connect();
+  try{
+   await rolled.query('BEGIN');
+   await rolled.query('UPDATE games SET version=10001 WHERE id=$1',[game.id]);
+  }finally{try{await rolled.query('ROLLBACK');}finally{rolled.release();}}
+  const notificationStarted=performance.now();
   const move={from:'e2',to:'e4',expectedVersion:1,clientMoveId:randomUUID()};
   const writes=await Promise.all(replicas.map(replica=>request(replica,path+'/moves',{cookie:a.cookie,body:move})));
   for(const response of writes){assert.equal(response.status,200);assert.equal((await response.json()).moves.length,1);}
+  assert.deepEqual(await events.next(),{event:'changed',data:{version:2}});
+  const notifyElapsedMs=Number((performance.now()-notificationStarted).toFixed(2));
   const competing=await Promise.all(['e5','e6'].map((to,i)=>request(replicas[i],path+'/moves',{cookie:b.cookie,body:{from:'e7',to,expectedVersion:2,clientMoveId:randomUUID()}})));
   assert.deepEqual(competing.map(r=>r.status).sort(),[200,409]);
   const state=await (await request(replicas[2],path,{cookie:a.cookie})).json();
   assert.equal(state.version,3);assert.equal(state.moves.length,2);
+  assert.deepEqual(await events.next(),{event:'changed',data:{version:3}});
+  await events.close();
   const budgetKey='replica-test:'+randomUUID();
   const slots=await Promise.all(Array.from({length:30},(_,i)=>budget(replicas[i%3],budgetKey,7)));
   assert.equal(slots.filter(Boolean).length,7);
@@ -96,12 +128,19 @@ test('three independent replicas share authoritative state, admission budgets an
   const elapsed=performance.now()-started;latencies.sort((a,b)=>a-b);
   const percentile=p=>Number(latencies[Math.ceil(latencies.length*p)-1].toFixed(2));
   console.log('DISTRIBUTED_LOAD '+JSON.stringify({requests:completed,concurrency,replicas:3,errors:0,requestsPerSecond:Number((1000*completed/elapsed).toFixed(2)),p50Ms:percentile(.5),p95Ms:percentile(.95),p99Ms:percentile(.99)}));
-  // One process disappears; another continues with the same session and state.
+  // One process disappears, including its long-lived stream. A surviving
+  // process can establish a new subscription and the same authorized state.
+  const interrupted=await subscribe(replicas[0],path,a.cookie);
   await stop(replicas[0].child);
+  try{assert.equal(await interrupted.next(),null);}
+  catch(error){assert.equal(error?.name,'TypeError');assert.match(String(error),/terminated|socket|closed/i);}
+  await interrupted.close();
+  const recoveredEvents=await subscribe(replicas[1],path,a.cookie);
   const resumed=await (await request(replicas[1],path,{cookie:a.cookie})).json();
   assert.equal(resumed.fen,state.fen);assert.equal(resumed.version,state.version);
   const ended=await request(replicas[2],path+'/resign',{cookie:b.cookie,body:{expectedVersion:state.version}});
   assert.equal(ended.status,200);assert.equal((await ended.json()).result,'1-0');
+  assert.deepEqual(await recoveredEvents.next(),{event:'changed',data:{version:4}});await recoveredEvents.close();
   const progress=await (await request(replicas[1],'/me/progression',{cookie:a.cookie})).json();
   assert.equal(progress.casual.wins,1);assert.equal(progress.rewards.xp,0);
   // The handoff state is shared across surviving replicas as well.
@@ -115,9 +154,21 @@ test('three independent replicas share authoritative state, admission budgets an
   assert.deepEqual(presses.map(r=>r.status).sort(),[200,409]);
   const handoff=await (await request(replicas[2],manualPath,{cookie:b.cookie})).json();
   assert.equal(handoff.awaitingClockPress,false);assert.equal(handoff.clock.running,'b');assert.equal(handoff.version,3);
+  // Existing streams cannot continue to disclose version changes after
+  // session revocation, even when the mutation occurs on another process.
+  const revoked=await subscribe(replicas[1],manualPath,a.cookie);
   assert.equal((await request(replicas[1],'/auth/logout-all',{cookie:a.cookie,body:{}})).status,204);
   assert.equal((await request(replicas[2],'/me',{cookie:a.cookie})).status,401);
+  const terminal=await request(replicas[2],manualPath+'/resign',{cookie:b.cookie,body:{expectedVersion:3}});
+  assert.equal(terminal.status,200);
+  for(;;){
+   const event=await revoked.next();if(event===null)break;
+   assert.equal(event.event,'changed');assert.ok(event.data.version<=3,'Revoked session received a new version');
+  }
+  await revoked.close();
+  console.log('REALTIME_SMOKE '+JSON.stringify({replicas:3,commitOnly:true,crossReplica:true,authorization:true,perUserCap:true,reconnected:true,revocation:true,writeAndNotificationMs:notifyElapsedMs}));
  }finally{
+  await Promise.all(streams.map(stream=>stream.close()));
   await Promise.all(workers.map(stop));
   try{
    if(users.length){
