@@ -68,7 +68,9 @@ try{
  const counts=await tableCounts(source,'arena');
  assert.equal(counts.users,2);assert.equal(counts.sessions,2);
  assert.equal(counts.games,2);assert.equal(counts.game_moves,20);
- assert.equal(counts.cosmetic_xp_events,2);assert.equal(counts.game_settlements,1);
+ assert.equal(counts.cosmetic_xp_events,2);assert.equal(counts.user_achievements,3);
+ // Casual results never create ranked settlement/rating/currency records.
+ assert.equal(counts.game_settlements,0);assert.equal(counts.rating_events,0);assert.equal(counts.reward_events,0);assert.equal(counts.ratings,0);
  assert.equal(counts.game_presence,2);assert.equal(counts.schema_migrations,10);
  const expected=await fingerprints(source,'arena',counts);
  const backup=await backupDatabase(source,temp);
