@@ -60,6 +60,7 @@ jobs:
             test-results/classic-board-mobile.png
             test-results/board-collection.png
             test-results/emerald-board.png
+            test-results/timed-match.png
             test-results/dashboard-desktop.png
             test-results/dashboard-mobile.png
             test-results/dashboard-focus-match.png

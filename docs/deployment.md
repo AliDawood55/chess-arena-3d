@@ -22,3 +22,6 @@ If verification fails, stop rollout and drain affected instances. Restore the pr
 
 ## Board rewards upgrade
 Migration 005 adds a defaulted `users.selected_board_level` column and `cosmetic_xp_events` table. Apply after a verified backup and before starting the updated API. It does not rewrite or award past matches. Preserve cosmetic and ranked reward history in retention policies; deleting those events can reduce derived levels. Check the new board endpoints and verify real game completion on staging. Per-opponent/day and per-player/day caps limit farming, not identity fraud or collusion. The initial ten cosmetic designs do not enable public ranked play.
+
+## Private clock upgrade
+Migration 006 adds a preset, two balances and an active-turn timestamp. Existing rooms stay untimed. Verify database time synchronization and monotonic operational behavior across failover; large wall-clock adjustments can affect timed games. Expiry is lazy on authorized room access, not a background process. Test under network delay and reconnects before exposing timed modes to the public; ranked timing and anti-abuse infrastructure remain future work.
