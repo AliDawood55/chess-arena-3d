@@ -56,7 +56,7 @@ export function createPublicSearch({onMatch}){
   }catch(error){
    if(active!==record)return;
    if(error.status===401){finish('Sign in again to search.',false);return;}
-   if(error.status===403){finish(error.key==='Verify your email to play ranked.'?'Verify your email to play ranked.':'Ranked matchmaking is not open yet.',false);return;}
+   if(error.status===403){finish(['Verify your email to play ranked.','Ranked access is temporarily restricted.'].includes(error.key)?error.key:'Ranked matchmaking is not open yet.',false);return;}
    if(error.status===400||error.status===404||error.status===409){
     finish('Search unavailable. Check your connection or recent games.',true);return;
    }

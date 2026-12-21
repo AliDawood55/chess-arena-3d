@@ -74,7 +74,7 @@ test('verified ranked queue is isolated from casual, rejects client ratings, and
  const denied=await join(1,c,tc);assert.equal(denied.status,403);assert.equal(denied.data.message,'Verify your email to play ranked.');
  assert.equal((await request(0,'/matchmaking/join',{p:a,body:{requestId:ta,timeControl:'5+3',competition:'ranked',rating:1}})).status,400);
  const prof=(await request(0,'/me/progression',{p:a})).data.ranked;
- assert.deepEqual(prof,{rating:1200,gamesPlayed:0,provisional:true,enabled:true,eligible:true});
+ assert.deepEqual(prof,{rating:1200,gamesPlayed:0,provisional:true,enabled:true,eligible:true,restricted:false});
  expectState(await join(0,a,ta),'waiting');
  expectState(await join(1,b,tb,'casual'),'waiting');
  assert.equal((await join(1,b,tb,'ranked')).status,409);

@@ -52,8 +52,8 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline}){
      const p=progress.value;
      $('lobby-level').textContent=String(p.rewards.level);$('lobby-wins').textContent=String(p.casual.wins);
      $('lobby-elo').textContent=String(p.ranked.rating);$('lobby-coins').textContent=String(p.rewards.coins);
-     $('lobby-stats-message').textContent=p.ranked.enabled?t(p.ranked.eligible?'Ranked play is open.':'Verify your email to play ranked.'):t('Provisional rating · Ranked play is not open yet.');
-     $('ranked-access').textContent=t(p.ranked.enabled?(p.ranked.eligible?'Ranked is available · real Elo results.':'Verify your email to play ranked.'):'Ranked matchmaking is not open yet.');
+     $('lobby-stats-message').textContent=p.ranked.enabled?t(p.ranked.eligible?'Ranked play is open.':p.ranked.restricted?'Ranked access is temporarily restricted.':'Verify your email to play ranked.'):t('Provisional rating · Ranked play is not open yet.');
+     $('ranked-access').textContent=t(p.ranked.enabled?(p.ranked.eligible?'Ranked is available · real Elo results.':p.ranked.restricted?'Ranked access is temporarily restricted.':'Verify your email to play ranked.'):'Ranked matchmaking is not open yet.');
    }else $('lobby-stats-message').textContent=t('Progress unavailable. Open your profile to retry.');
    if(matches.status==='fulfilled'&&Array.isArray(matches.value)){
      const recent=matches.value.filter(g=>typeof g.id==='string'&&idPattern.test(g.id)).slice(0,4);

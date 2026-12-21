@@ -2,6 +2,7 @@ import {t,isolate} from './i18n.js';
 import './style.css';
 import {localClock} from './local-clock.js';
 import {clearResult,presentResult} from './endgame.js';
+import {createFairPlayReport} from './fair-play.js';
 import { createGame, legalMoves, playMove, status } from '@arena/chess-core';
 import {setupPreferences} from './preferences.js';
 import {unlock,adjustVolume,cue} from './audio.js';
@@ -111,6 +112,7 @@ const collection=setupBoardCollection({onAuth:requestAuth,onTheme:theme=>{
 function clearSelection(){
   selected=null;pending=null;if($('promotion').open)$('promotion').close('cancel');
 }
+const fairPlayReport=createFairPlayReport();
 const playerCards=createPlayerCards(()=>{if(isFriend())render();});
 const friend=createFriendMatch({
   isFriend,
@@ -207,6 +209,7 @@ function render(){
  const online=isFriend()?friend.snapshot():null;
  if(online){publicEntry=online.competition==='ranked'?'ranked':online.competition==='casual'?'casual':false;describeMatch('friend');}
  playerCards.sync(online);
+ fairPlayReport.sync(online?.state==='finished'&&online.black?online.id:null);
  for(const side of ['white','black']){
    const name=online?.[side];
    if(name)paintAvatar($(side+'-profile-mark'),name,playerCards.photo(side,name));
@@ -377,7 +380,7 @@ function showLobby({keepLink=false}={}){
   clearResult();timer=null;timeout=null;
   cancelBot();board?.resetMotion();botEngine='';clearSelection();
   if(!keepLink)friend.leave();
-  playing=false;pendingFriend=false;pendingOnline=null;publicEntry=false;playerCards.sync(null);updateClockDisplay();network();panel.close();syncPanel(false);
+  playing=false;pendingFriend=false;pendingOnline=null;publicEntry=false;playerCards.sync(null);fairPlayReport.sync(null);updateClockDisplay();network();panel.close();syncPanel(false);
   $('match-screen').hidden=true;$('dashboard').hidden=false;document.body.classList.remove('playing');
   document.body.classList.remove('reward-result');
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});

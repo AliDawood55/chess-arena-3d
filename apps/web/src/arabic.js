@@ -531,5 +531,17 @@ export const arabic={
   "Verification requested. Check the configured mailbox.": "تم طلب التأكيد. تحقّق من صندوق البريد المهيّأ.",
   "Verification delivery is not configured.": "خدمة إرسال رمز التأكيد غير مهيّأة.",
   "Verification failed. Check your token.": "فشل التأكيد. تحقّق من الرمز.",
-  "Could not request verification.": "تعذّر طلب التأكيد."
+  "Could not request verification.": "تعذّر طلب التأكيد.",
+  "Fair play": "اللعب النزيه",
+  "Report a concern": "الإبلاغ عن مخالفة محتملة",
+  "Suspected engine assistance": "اشتباه باستخدام محرك شطرنج",
+  "Suspected rating manipulation": "اشتباه بالتلاعب بالتصنيف",
+  "Other fair-play concern": "مخالفة محتملة أخرى",
+  "Submit report": "إرسال البلاغ",
+  "Sending report…": "جارٍ إرسال البلاغ…",
+  "Report received for private review.": "تم استلام البلاغ للمراجعة الخاصة.",
+  "Daily report limit reached.": "تم بلوغ الحد اليومي للبلاغات.",
+  "Report a completed match within 30 days.": "يمكن الإبلاغ عن مباراة مكتملة خلال 30 يومًا.",
+  "Could not submit report. Try again.": "تعذر إرسال البلاغ. حاول مجددًا.",
+  "Ranked access is temporarily restricted.": "الدخول إلى المنافسات مقيّد مؤقتًا."
 };
