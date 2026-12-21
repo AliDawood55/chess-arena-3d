@@ -86,7 +86,10 @@ const friend=createFriendMatch({
     const rebuilt=createGame(snapshot.initialFen);
     for(const move of snapshot.moves)rebuilt.move({from:move.from,to:move.to,...(move.promotion?{promotion:move.promotion}:{})});
     if(rebuilt.fen()!==snapshot.fen)throw new Error('Game state mismatch. Please reload.');
-    if(friend.snapshot()?.id!==snapshot.id)board?.resetMotion();
+    const prior=friend.snapshot();
+    if(prior?.id!==snapshot.id)board?.resetMotion();
+    // Refresh after the authoritative transition, never from client-side chess results.
+    if(prior?.id===snapshot.id&&prior.state==='active'&&snapshot.state==='finished')collection.refresh();
     clearSelection();game=rebuilt;
   }
 });
@@ -120,6 +123,7 @@ function render(){
  const turn=isBot()&&botJob?'Computer thinking…':heading;
  const check=active&&state.check?' · Check':'';
  const done=state.over||online?.state==='finished';
+ document.body.classList.toggle('reward-result',!!(playing&&online?.state==='finished'));
  if(playing&&done&&!finished&&state.reason!=='checkmate')cue('finish');
  finished=done;
  const label=state.reason==='checkmate'?heading+' · Checkmate':turn+check;
@@ -217,6 +221,7 @@ function showLobby({keepLink=false}={}){
   if(!keepLink)friend.leave();
   playing=false;pendingFriend=false;network();panel.close();syncPanel(false);
   $('match-screen').hidden=true;$('dashboard').hidden=false;document.body.classList.remove('playing');
+  document.body.classList.remove('reward-result');
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   lobby.setInvite(friend.hasLink());lobby.refresh();collection.refresh();window.scrollTo(0,0);$('lobby-title').focus({preventScroll:true});
 }
