@@ -1,0 +1,20 @@
+import {createGame,status} from '@arena/chess-core';
+
+// Export only the validated chess position and its move history. Do not include
+// usernames, account identifiers, URLs, invitation tokens or session data.
+export function exportMatchPgn(game,{mode='local',online=null}={}){
+ const history=game.history({verbose:true});
+ const replay=createGame(history[0]?.before||game.fen());
+ for(const m of history)replay.move({from:m.from,to:m.to,...(m.promotion?{promotion:m.promotion}:{})});
+ if(replay.fen()!==game.fen())throw Error('Game history does not match position');
+ const state=status(game);
+ const result=mode==='friend'
+  ?(online?.state==='finished'&&['1-0','0-1','1/2-1/2'].includes(online.result)?online.result:'*')
+  :state.over?(state.winner==='w'?'1-0':state.winner==='b'?'0-1':'1/2-1/2'):'*';
+ replay.setHeader('Event',mode==='friend'?'Chess Arena private match':mode==='bot'?'Chess Arena training':'Chess Arena local match');
+ replay.setHeader('Site','Chess Arena 3D');
+ replay.setHeader('White','White');
+ replay.setHeader('Black',mode==='bot'?'Computer':'Black');
+ replay.setHeader('Result',result);
+ return replay.pgn({maxWidth:80})+'\n';
+}

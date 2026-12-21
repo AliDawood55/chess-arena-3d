@@ -14,7 +14,7 @@
   "scripts": {
     "dev": "npm run dev --workspace=@arena/web",
     "build": "npm run build --workspace=@arena/web && npm run build --workspace=@arena/api",
-    "test": "npm run test --workspace=@arena/chess-core && node --test tests/unit/motion.test.js",
+    "test": "npm run test --workspace=@arena/chess-core && node --test tests/unit/*.test.js",
     "test:browser": "playwright test",
     "dev:api": "npm run dev --workspace=@arena/api",
     "db:migrate": "npm run migrate --workspace=@arena/api",
