@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
+import {openEvents} from './event-stream.mjs';
 if(process.env.ARENA_DISPOSABLE_STACK!=='1')throw Error('Requires an explicitly disposable distributed staging stack');
 const origin='http://127.0.0.1:8080',base=origin+'/api/v1';
 const upstreams=new Set();
@@ -29,8 +30,14 @@ const manifest=await fetch(origin+'/models/royal/manifest.json');assert.equal(ma
 const a=await player(),b=await player();
 const created=await req('/games',{cookie:a.cookie,body:{timeControl:'10+5'}});assert.equal(created.status,201);
 const {game,invitation}=await created.json(),path='/games/'+game.id;
-const joined=await req('/invitations/redeem',{cookie:b.cookie,body:{token:invitation.token}});assert.equal(joined.status,200);
-const start=await joined.json();
+const stream=await openEvents(base+path+'/events',a.cookie);
+let start,joined;
+try{
+ assert.deepEqual(await stream.next(),{event:'ready',data:{}});
+ joined=await req('/invitations/redeem',{cookie:b.cookie,body:{token:invitation.token}});assert.equal(joined.status,200);
+ start=await joined.json();
+ assert.deepEqual(await stream.next(),{event:'changed',data:{version:1}});
+}finally{await stream.close();}
 for(let i=0;i<30;i++){
  const response=await req('/me',{cookie:a.cookie});assert.equal(response.status,200);assert.equal((await response.json()).id,a.id);
  if(upstreams.size>=3)break;
@@ -57,6 +64,11 @@ for(let attempt=0;attempt<20;attempt++){
  await delay(500);
 }
 assert.ok(recovered);assert.ok(upstreams.size>=2,'Both surviving replicas should serve the same game');
-const result=await req(path+'/resign',{cookie:b.cookie,body:{expectedVersion:state.version}});
-assert.equal(result.status,200);assert.equal((await result.json()).result,'1-0');
-console.log('GATEWAY_SMOKE '+JSON.stringify({initialReplicas:3,survivingReplicas:2,sessionPreserved:true,gamePreserved:true,staticAssets:true}));
+const resumedStream=await openEvents(base+path+'/events',a.cookie);
+try{
+ assert.deepEqual(await resumedStream.next(),{event:'ready',data:{}});
+ const result=await req(path+'/resign',{cookie:b.cookie,body:{expectedVersion:state.version}});
+ assert.equal(result.status,200);assert.equal((await result.json()).result,'1-0');
+ assert.deepEqual(await resumedStream.next(),{event:'changed',data:{version:state.version+1}});
+}finally{await resumedStream.close();}
+console.log('GATEWAY_SMOKE '+JSON.stringify({initialReplicas:3,survivingReplicas:2,sessionPreserved:true,gamePreserved:true,staticAssets:true,unbufferedEvents:true,eventRecovery:true}));
