@@ -7,7 +7,7 @@ import { Accounts } from './accounts.js';
 import { Database } from './database.js';
 import { config } from './config.js';
 import { Progression } from './progression.js';
-import {parsePreset,presetSettings,readClock,flagResult,type ClockRow} from './clock.js';
+import {parsePreset,parseClockMode,presetSettings,readClock,flagResult,type ClockRow} from './clock.js';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const square=/^[a-h][1-8]$/;
@@ -31,7 +31,7 @@ function version(input:unknown):number {
 function color(g:GameRow,user:string):'w'|'b'|null{return g.white_id===user?'w':g.black_id===user?'b':null;}
 function member(g:GameRow,user:string){if(!color(g,user))throw new NotFoundException('Game not found');}
 function summary(g:GameRow,user:string){
-  return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:g.rated,timeControl:g.clock_preset};
+  return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:g.rated,timeControl:g.clock_preset,clockMode:g.clock_mode,awaitingClockPress:g.awaiting_clock_press};
 }
 
 @Injectable()
@@ -58,7 +58,7 @@ export class Games {
     const clock=readClock(g,now);
     if(!clock?.running||(clock.running==='w'?clock.whiteMs:clock.blackMs)>0)return g;
     const result=flagResult(g.current_fen,clock.running);
-    await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason='timeout',ended_at=$3,white_ms=$4,black_ms=$5,turn_started_at=NULL WHERE id=$1",[g.id,result,now,clock.whiteMs,clock.blackMs]);
+    await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason='timeout',ended_at=$3,white_ms=$4,black_ms=$5,turn_started_at=NULL,awaiting_clock_press=false WHERE id=$1",[g.id,result,now,clock.whiteMs,clock.blackMs]);
     // Timeout is a casual result, not eligible cosmetic XP or ranked currency.
     return this.row(client,g.id,true);
   }
@@ -77,11 +77,11 @@ export class Games {
       if(rows[0].n>=5)throw new ConflictException('Finish or cancel a match before creating another');
   }
   async create(user:string,input:unknown={}){
-    const preset=parsePreset(body(input).timeControl),settings=presetSettings(preset);
+    const data=body(input),preset=parsePreset(data.timeControl),settings=presetSettings(preset),mode=parseClockMode(data.clockMode,preset);
     return this.tx(async client=>{
       await this.reserveSeat(client,user);
       const id=randomUUID(),fen=new Chess().fen(),token=randomBytes(32).toString('hex'),expiresAt=new Date(Date.now()+inviteMs);
-      await client.query("INSERT INTO games(id,white_id,state,initial_fen,current_fen,clock_preset,white_ms,black_ms) VALUES($1,$2,'waiting',$3,$3,$4,$5,$5)",[id,user,fen,preset,settings?.initialMs??null]);
+      await client.query("INSERT INTO games(id,white_id,state,initial_fen,current_fen,clock_preset,white_ms,black_ms,clock_mode) VALUES($1,$2,'waiting',$3,$3,$4,$5,$5,$6)",[id,user,fen,preset,settings?.initialMs??null,mode]);
       await client.query('INSERT INTO game_invites(token_hash,game_id,expires_at) VALUES($1,$2,$3)',[digest(token),id,expiresAt]);
       return {game:await this.snapshot(client,await this.row(client,id,true),user),invitation:{token,expiresAt:expiresAt.toISOString()}};
     });
@@ -161,6 +161,7 @@ export class Games {
       }
       if(g.state!=='active')throw new ConflictException('Game is not active');
       if(g.version!==expected)throw new ConflictException('Game version changed; refresh and try again');
+      if(g.awaiting_clock_press)throw new ConflictException('The moving player must press their clock first');
       const chess=new Chess(g.initial_fen);
       for(const m of history)chess.move({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{})});
       if(chess.fen()!==g.current_fen)throw new Error('Stored game state is inconsistent');
@@ -173,11 +174,32 @@ export class Games {
       if(chess.isCheckmate()){result=chess.turn()==='w'?'0-1':'1-0';reason='checkmate';}
       else if(chess.isDraw()){result='1/2-1/2';reason='draw';}
       await client.query('INSERT INTO game_moves(game_id,ply,user_id,client_move_id,from_square,to_square,promotion,san,fen_after) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,history.length+1,user,moveId,from,to,played.promotion||null,played.san,chess.fen()]);
-      const whiteMs=clock?clock.whiteMs+(clock.running==='w'?clock.incrementMs:0):null;
-      const blackMs=clock?clock.blackMs+(clock.running==='b'?clock.incrementMs:0):null;
-      await client.query("UPDATE games SET current_fen=$2,version=version+1,state=$3::varchar,result=$4,reason=$5,ended_at=CASE WHEN $3::varchar='finished' THEN $6::timestamptz ELSE NULL END,white_ms=$7,black_ms=$8,turn_started_at=CASE WHEN $3::varchar='active' AND clock_preset<>'untimed' THEN $6::timestamptz ELSE NULL END WHERE id=$1",[id,chess.fen(),result?'finished':'active',result,reason,at,whiteMs,blackMs]);
+      const awaiting=!!clock&&g.clock_mode==='manual'&&!result;
+      // In manual mode the mover keeps spending their own time until pressing.
+      // Checkmate/draw ends immediately, without requiring a clock press.
+      const increment=g.clock_mode==='automatic'?(clock?.incrementMs??0):0;
+      const whiteMs=clock?clock.whiteMs+(clock.running==='w'?increment:0):null;
+      const blackMs=clock?clock.blackMs+(clock.running==='b'?increment:0):null;
+      await client.query("UPDATE games SET current_fen=$2,version=version+1,state=$3::varchar,result=$4,reason=$5,ended_at=CASE WHEN $3::varchar='finished' THEN $6::timestamptz ELSE NULL END,white_ms=$7,black_ms=$8,turn_started_at=CASE WHEN $3::varchar='active' AND clock_preset<>'untimed' THEN $6::timestamptz ELSE NULL END,awaiting_clock_press=$9 WHERE id=$1",[id,chess.fen(),result?'finished':'active',result,reason,at,whiteMs,blackMs,awaiting]);
       if(result)await this.progression.settleFinishedGame(client,id);
       return this.snapshot(client,await this.row(client,id,true),user);
+    });
+  }
+  async pressClock(user:string,id:string,input:unknown){
+    id=validId(id);const data=body(input),expected=version(data.expectedVersion);
+    if(Object.keys(data).length!==1)throw new BadRequestException('Only expectedVersion is accepted');
+    return this.tx(async client=>{
+      let g=await this.row(client,id,true);member(g,user);
+      const at=await this.now(client);g=await this.expire(client,g,at);
+      if(g.state==='finished')return this.snapshot(client,g,user,at);
+      if(g.version!==expected)throw new ConflictException('Game version changed; refresh and try again');
+      if(g.state!=='active'||g.clock_mode!=='manual'||!g.awaiting_clock_press)throw new ConflictException('Make a legal move before pressing the clock');
+      const clock=readClock(g,at);
+      if(!clock||clock.running!==color(g,user))throw new ForbiddenException('You can only press your own clock');
+      const whiteMs=clock.whiteMs+(clock.running==='w'?clock.incrementMs:0);
+      const blackMs=clock.blackMs+(clock.running==='b'?clock.incrementMs:0);
+      await client.query("UPDATE games SET white_ms=$2,black_ms=$3,turn_started_at=$4,awaiting_clock_press=false,version=version+1 WHERE id=$1",[id,whiteMs,blackMs,at]);
+      return this.snapshot(client,await this.row(client,id,true),user,at);
     });
   }
   async resign(user:string,id:string,input:unknown){
@@ -189,7 +211,7 @@ export class Games {
       const clock=readClock(g,at);
       if(g.version!==expected)throw new ConflictException('Game version changed; refresh and try again');
       const result=g.state==='waiting'?null:color(g,user)==='w'?'0-1':'1-0';
-      await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason=$3,ended_at=$4,white_ms=$5,black_ms=$6,turn_started_at=NULL WHERE id=$1",[id,result,g.state==='waiting'?'cancelled':'resign',at,clock?.whiteMs??null,clock?.blackMs??null]);
+      await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason=$3,ended_at=$4,white_ms=$5,black_ms=$6,turn_started_at=NULL,awaiting_clock_press=false WHERE id=$1",[id,result,g.state==='waiting'?'cancelled':'resign',at,clock?.whiteMs??null,clock?.blackMs??null]);
       if(result)await this.progression.settleFinishedGame(client,id);
       return this.snapshot(client,await this.row(client,id,true),user);
     });
@@ -213,6 +235,8 @@ export class GamesController {
   @Get('games/:id') async get(@Req() req:Request,@Param('id') id:string){return this.games.get(await this.user(req),id,req.get('X-Game-Version'));}
   @Post('games/:id/moves') @HttpCode(200)
   async move(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){return this.games.move(await this.user(req,true),id,data);}
+  @Post('games/:id/clock/press') @HttpCode(200)
+  async pressClock(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){return this.games.pressClock(await this.user(req,true),id,data);}
   @Post('games/:id/resign') @HttpCode(200)
   async resign(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){return this.games.resign(await this.user(req,true),id,data);}
 }

@@ -75,10 +75,12 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
     if(readLink().game||readLink().invite)setHash(null);
   }
   $('create-match').addEventListener('click',()=>action(async()=>{
-    const result=await request('/games','POST',{timeControl:$('friend-time-control').value});
+    const timeControl=$('friend-time-control').value;
+    const result=await request('/games','POST',{timeControl,clockMode:timeControl==='untimed'?'automatic':$('friend-clock-mode').value});
     const url=new URL(location.pathname,location.origin);url.hash='invite='+result.invitation.token;
     return ()=>openRoom(result.game,url.toString());
   }));
+  $('friend-time-control').addEventListener('change',render);
   $('join-match').addEventListener('click',()=>{if(!invite)return;const token=invite;action(async()=>{
     const next=await request('/invitations/redeem','POST',{token});return ()=>openRoom(next);
   });});
@@ -114,9 +116,19 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
   return {
     hasLink:()=>!!(readLink().invite||readLink().game),
     snapshot:()=>state,clock:()=>estimateClock(state?.clock,performance.now()-clockReceivedAt),connection:()=>blocked?'Sign in again':pollingFailures?'Reconnecting…':'',enter,leave,
-    canMove:turn=>!!(isFriend()&&state?.state==='active'&&state.myColor===turn&&!busy&&!blocked),
+    canMove:turn=>!!(isFriend()&&state?.state==='active'&&state.myColor===turn&&!state.awaitingClockPress&&!busy&&!blocked),
+    canPressClock:side=>!!(isFriend()&&state?.state==='active'&&state.clockMode==='manual'&&state.awaitingClockPress&&state.myColor===side&&state.clock?.running===side&&!busy&&!blocked),
+    clockMessage:()=>message,
+    pressClock(side){
+      if(!state||state.state!=='active'||state.clockMode!=='manual'||!state.awaitingClockPress||state.myColor!==side||state.clock?.running!==side||busy||blocked)return;
+      const current=state;
+      action(async()=>{
+        const next=await request('/games/'+current.id+'/clock/press','POST',{expectedVersion:current.version});
+        return ()=>setSnapshot(next);
+      });
+    },
     move(from,to,promotion){
-      if(!state||state.state!=='active'||busy||blocked)return;
+      if(!state||state.state!=='active'||state.awaitingClockPress||busy||blocked)return;
       const current=state;
       action(async()=>{
         const next=await request('/games/'+current.id+'/moves','POST',{from,to,...(promotion?{promotion}:{}),expectedVersion:current.version,clientMoveId:crypto.randomUUID()});
@@ -130,8 +142,10 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
       $('create-match').disabled=busy;
       $('friend-time-options').hidden=$('create-match').hidden;
       $('friend-time-control').disabled=busy;
+      $('friend-clock-mode-options').hidden=$('friend-time-control').value==='untimed';
+      $('friend-clock-mode').disabled=busy;
       $('friend-clock-summary').hidden=!state;
-      $('friend-clock-summary').textContent=state?.timeControl&&state.timeControl!=='untimed'?'Time control: '+state.timeControl+' · minutes + seconds per move':'Untimed match';
+      $('friend-clock-summary').textContent=state?.timeControl&&state.timeControl!=='untimed'?'Time control: '+state.timeControl+' · '+(state.clockMode==='manual'?'Manual clock':'Automatic clock'):'Untimed match';
       $('join-match').hidden=!invite;$('join-match').disabled=busy;
       $('load-matches').disabled=busy;$('recent-matches').disabled=busy;
       $('share-match').hidden=!(share&&state?.state==='waiting');
