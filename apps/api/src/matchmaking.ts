@@ -11,7 +11,13 @@ import {presetSettings} from './clock.js';
 
 const presets=['3+2','5+3','10+5','15+10'] as const;
 type Preset=typeof presets[number];
-type Ticket={user_id:string;request_id:string;session_hash:string;clock_preset:Preset;created_at:Date;expires_at:Date;closed_reason:'cancelled'|'expired'|null;game_id:string|null;expired:boolean;session_live:boolean};
+type Competition='casual'|'ranked';
+function competitionOf(value:unknown):Competition{
+ if(value===undefined||value==='casual')return 'casual';
+ if(value==='ranked')return 'ranked';
+ throw new BadRequestException('Unknown matchmaking mode');
+}
+type Ticket={user_id:string;request_id:string;session_hash:string;clock_preset:Preset;competition:Competition;created_at:Date;expires_at:Date;closed_reason:'cancelled'|'expired'|null;game_id:string|null;expired:boolean;session_live:boolean};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const tokenPattern=/^[a-f0-9]{64}$/;
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
@@ -26,11 +32,12 @@ function fields(input:unknown,keys:string[]){
 }
 function view(t:Ticket){
  const state=t.game_id?'matched':t.closed_reason??(t.expired?'expired':!t.session_live?'cancelled':'waiting');
- return {requestId:t.request_id,state,timeControl:t.clock_preset,expiresAt:t.expires_at.toISOString(),gameId:t.game_id};
+ return {requestId:t.request_id,state,timeControl:t.clock_preset,competition:t.competition,expiresAt:t.expires_at.toISOString(),gameId:t.game_id};
 }
 
 @Injectable()
 export class Matchmaking {
+ private readonly settings=config();
  constructor(private readonly db:Database){}
  private async tx<T>(fn:(client:PoolClient)=>Promise<T>):Promise<T>{
   const client=await this.db.pool.connect();
@@ -64,9 +71,18 @@ export class Matchmaking {
   if((await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[user])).rowCount!==1||!await this.liveSession(client,user,hash))throw new UnauthorizedException('Sign in first');
   return hash;
  }
+ private async requireRanked(client:PoolClient,user:string,competition:Competition){
+  if(competition!=='ranked')return;
+  if(!this.settings.rankedEnabled)throw new ForbiddenException('Ranked matchmaking is not open yet.');
+  if(!(await client.query('SELECT 1 FROM users WHERE id=$1 AND verified_at IS NOT NULL',[user])).rowCount)throw new ForbiddenException('Verify your email to play ranked.');
+ }
+ private async rating(client:PoolClient,user:string){
+  const {rows}=await client.query<{rating:number}>('SELECT COALESCE(r.rating,1200)::int AS rating FROM users u LEFT JOIN ratings r ON r.user_id=u.id WHERE u.id=$1',[user]);
+  return rows[0].rating;
+ }
  private async canSeat(client:PoolClient,user:string){
   const {rows}=await client.query<{n:number;public_active:number}>(`
-   SELECT count(*)::int AS n,count(*) FILTER(WHERE state='active' AND competition='casual')::int AS public_active
+   SELECT count(*)::int AS n,count(*) FILTER(WHERE state='active' AND competition IN ('casual','ranked'))::int AS public_active
    FROM games WHERE (white_id=$1 OR black_id=$1)
    AND (state='active' OR (state='waiting' AND created_at>now()-interval '30 minutes'))
   `,[user]);
@@ -81,7 +97,8 @@ export class Matchmaking {
   return view(t);
  }
  async join(user:string,token:string|null,input:unknown){
-  const data=fields(input,['requestId','timeControl']),id=requestId(data.requestId);
+  const data=fields(input,input&&typeof input==='object'&&Object.hasOwn(input,'competition')?['requestId','timeControl','competition']:['requestId','timeControl']),id=requestId(data.requestId);
+  const competition=competitionOf(data.competition);
   if(typeof data.timeControl!=='string'||!presets.includes(data.timeControl as Preset))throw new BadRequestException('Unsupported public time control');
   const preset=data.timeControl as Preset;
   await this.budget(user,'join');
@@ -89,11 +106,13 @@ export class Matchmaking {
    const hash=await this.lockRequester(client,user,token);
    const own=await this.ticket(client,user,id);
    if(own){
-    if(own.clock_preset!==preset)throw new ConflictException('Request identifier already used with another time control');
+    if(own.clock_preset!==preset||own.competition!==competition)throw new ConflictException('Request identifier already used with another mode or time control');
     if(view(own).state!=='waiting')return view(own);
+    await this.requireRanked(client,user,competition);
     if(own.session_hash!==hash)throw new ConflictException('Search belongs to another session; cancel it first');
     await client.query('UPDATE matchmaking_tickets SET last_seen_at=clock_timestamp() WHERE user_id=$1 AND request_id=$2',[user,id]);
    }else{
+    await this.requireRanked(client,user,competition);
     // Expiry/revocation is checked against DB time and durable sessions.
     // Retain old request IDs to make delayed retries harmless.
     await client.query(`
@@ -105,7 +124,7 @@ export class Matchmaking {
     `,[user]);
     if((await client.query("SELECT 1 FROM matchmaking_tickets WHERE user_id=$1 AND game_id IS NULL AND closed_reason IS NULL",[user])).rowCount)throw new ConflictException('Cancel the existing search first');
     if(!await this.canSeat(client,user))throw new ConflictException('Finish or cancel a match before searching');
-    await client.query("INSERT INTO matchmaking_tickets(user_id,request_id,session_hash,clock_preset,created_at,expires_at) VALUES($1,$2,$3,$4,statement_timestamp(),statement_timestamp()+interval '2 minutes')",[user,id,hash,preset]);
+    await client.query("INSERT INTO matchmaking_tickets(user_id,request_id,session_hash,clock_preset,competition,created_at,expires_at) VALUES($1,$2,$3,$4,$5,statement_timestamp(),statement_timestamp()+interval '2 minutes')",[user,id,hash,preset,competition]);
    }
    if(!await this.canSeat(client,user))throw new ConflictException('Finish or cancel a match before searching');
    // FIFO among currently eligible, unlocked opponents with the same
@@ -114,29 +133,50 @@ export class Matchmaking {
    const candidate=(await client.query<Ticket>(`
     SELECT t.*,false AS expired,true AS session_live FROM matchmaking_tickets t
     JOIN users u ON u.id=t.user_id
-    WHERE t.clock_preset=$1 AND t.user_id<>$2 AND t.game_id IS NULL AND t.closed_reason IS NULL
+    JOIN matchmaking_tickets mine ON mine.user_id=$2 AND mine.request_id=$4
+    LEFT JOIN ratings r ON r.user_id=t.user_id
+    LEFT JOIN ratings my_rating ON my_rating.user_id=$2
+    WHERE t.clock_preset=$1 AND t.user_id<>$2 AND t.competition=$3 AND t.game_id IS NULL AND t.closed_reason IS NULL
+    AND ($3='casual' OR (
+      u.verified_at IS NOT NULL
+      AND abs(COALESCE(r.rating,1200)::bigint-COALESCE(my_rating.rating,1200)::bigint)
+       <= LEAST(400,100+50*GREATEST(0,floor(extract(epoch FROM clock_timestamp()-t.created_at)/15)),
+                     100+50*GREATEST(0,floor(extract(epoch FROM clock_timestamp()-mine.created_at)/15)))
+      AND NOT EXISTS(SELECT 1 FROM games prior WHERE prior.competition='ranked' AND prior.state='finished'
+       AND prior.ended_at>clock_timestamp()-interval '10 minutes'
+       AND ((prior.white_id=$2 AND prior.black_id=t.user_id) OR (prior.black_id=$2 AND prior.white_id=t.user_id)))
+    ))
     AND t.expires_at>clock_timestamp() AND t.last_seen_at>clock_timestamp()-interval '25 seconds'
     AND EXISTS(SELECT 1 FROM sessions s WHERE s.token_hash=t.session_hash AND s.user_id=t.user_id AND s.expires_at>clock_timestamp())
-    AND NOT EXISTS(SELECT 1 FROM games g WHERE g.competition='casual' AND g.state='active' AND (g.white_id=t.user_id OR g.black_id=t.user_id))
+    AND NOT EXISTS(SELECT 1 FROM games g WHERE g.competition IN ('casual','ranked') AND g.state='active' AND (g.white_id=t.user_id OR g.black_id=t.user_id))
     AND (SELECT count(*) FROM games g WHERE (g.white_id=t.user_id OR g.black_id=t.user_id)
      AND (g.state='active' OR (g.state='waiting' AND g.created_at>now()-interval '30 minutes')))<5
     ORDER BY t.created_at,t.user_id LIMIT 1 FOR UPDATE OF u SKIP LOCKED
-   `,[preset,user])).rows[0];
+   `,[preset,user,competition,id])).rows[0];
    if(!candidate||!await this.liveSession(client,candidate.user_id,candidate.session_hash)||!await this.canSeat(client,candidate.user_id))return view((await this.ticket(client,user,id))!);
    // Both user rows and originating sessions are locked. Recheck ticket
    // leases immediately before creating the real server-owned game.
    const live=await client.query("SELECT 1 FROM matchmaking_tickets WHERE ((user_id=$1 AND request_id=$2) OR (user_id=$3 AND request_id=$4)) AND expires_at>clock_timestamp() AND last_seen_at>clock_timestamp()-interval '25 seconds' AND game_id IS NULL AND closed_reason IS NULL",[user,id,candidate.user_id,candidate.request_id]);
    if(live.rowCount!==2)return view((await this.ticket(client,user,id))!);
    const gameId=randomUUID(),fen=new Chess().fen(),[white,black]=randomInt(2)===0?[user,candidate.user_id]:[candidate.user_id,user];
-   await client.query("INSERT INTO games(id,white_id,black_id,state,initial_fen,current_fen,competition,rated,clock_preset,white_ms,black_ms,turn_started_at,clock_mode) VALUES($1,$2,$3,'active',$4,$4,'casual',false,$5,$6,$6,clock_timestamp(),'automatic')",[gameId,white,black,fen,preset,presetSettings(preset)!.initialMs]);
+   const rated=competition==='ranked';
+   let whiteStart:number|null=null,blackStart:number|null=null;
+   if(rated){
+    await this.requireRanked(client,candidate.user_id,competition);
+    whiteStart=await this.rating(client,white);blackStart=await this.rating(client,black);
+   }
+   await client.query("INSERT INTO games(id,white_id,black_id,state,initial_fen,current_fen,competition,rated,clock_preset,white_ms,black_ms,turn_started_at,clock_mode,ranked_white_start,ranked_black_start) VALUES($1,$2,$3,'active',$4,$4,$5,$6,$7,$8,$8,clock_timestamp(),'automatic',$9,$10)",[gameId,white,black,fen,competition,rated,preset,presetSettings(preset)!.initialMs,whiteStart,blackStart]);
    const matched=await client.query("UPDATE matchmaking_tickets SET game_id=$5 WHERE ((user_id=$1 AND request_id=$2) OR (user_id=$3 AND request_id=$4)) AND game_id IS NULL AND closed_reason IS NULL AND expires_at>clock_timestamp() AND last_seen_at>clock_timestamp()-interval '25 seconds'",[user,id,candidate.user_id,candidate.request_id,gameId]);
    if(matched.rowCount!==2)throw new ConflictException('Search expired; retry to recover its status');
    return view((await this.ticket(client,user,id))!);
   });
  }
  async cancel(user:string,token:string|null,input:unknown){
-  const data=fields(input,input&&typeof input==='object'&&Object.hasOwn(input,'timeControl')?['requestId','timeControl']:['requestId']);
-  const id=requestId(data.requestId),preset=data.timeControl;
+  const keys=['requestId'];
+  if(input&&typeof input==='object'&&Object.hasOwn(input,'timeControl'))keys.push('timeControl');
+  if(input&&typeof input==='object'&&Object.hasOwn(input,'competition'))keys.push('competition');
+  const data=fields(input,keys);
+  const id=requestId(data.requestId),preset=data.timeControl,competition=competitionOf(data.competition);
   if(preset!==undefined&&(typeof preset!=='string'||!presets.includes(preset as Preset)))throw new BadRequestException('Unsupported public time control');
   await this.budget(user,'cancel');
   return this.tx(async client=>{
@@ -145,10 +185,10 @@ export class Matchmaking {
    if(!t){
     if(preset===undefined)throw new NotFoundException('Search not found');
     // A cancel can overtake a delayed join. Preserve a tombstone for its UUID.
-    await client.query("INSERT INTO matchmaking_tickets(user_id,request_id,session_hash,clock_preset,created_at,expires_at,closed_reason) VALUES($1,$2,$3,$4,statement_timestamp(),statement_timestamp()+interval '2 minutes','cancelled')",[user,id,hash,preset]);
+    await client.query("INSERT INTO matchmaking_tickets(user_id,request_id,session_hash,clock_preset,competition,created_at,expires_at,closed_reason) VALUES($1,$2,$3,$4,$5,statement_timestamp(),statement_timestamp()+interval '2 minutes','cancelled')",[user,id,hash,preset,competition]);
     return view((await this.ticket(client,user,id))!);
    }
-   if(preset!==undefined&&t.clock_preset!==preset)throw new ConflictException('Request identifier already used with another time control');
+   if((preset!==undefined&&t.clock_preset!==preset)||(data.competition!==undefined&&t.competition!==competition))throw new ConflictException('Request identifier already used with another mode or time control');
    // If the match won the race, return its ID; never silently resign it.
    if(view(t).state!=='waiting')return view(t);
    await client.query("UPDATE matchmaking_tickets SET closed_reason=CASE WHEN expires_at<=clock_timestamp() OR last_seen_at<=clock_timestamp()-interval '25 seconds' THEN 'expired' ELSE 'cancelled' END WHERE user_id=$1 AND request_id=$2 AND game_id IS NULL AND closed_reason IS NULL",[user,id]);

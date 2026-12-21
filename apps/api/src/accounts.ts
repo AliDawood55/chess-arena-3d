@@ -38,7 +38,7 @@ export class Accounts {
   constructor(private readonly db:Database) {}
   async ready(){
     try{
-      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id,t.last_seen_at,u.avatar_jpeg FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t CROSS JOIN users u LIMIT 0');
+      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id,t.last_seen_at,t.competition,g.ranked_white_start,g.ranked_black_start,u.avatar_jpeg FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t CROSS JOIN users u LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
   }
   limit(ip:string) {
@@ -257,8 +257,8 @@ export class Accounts {
   async changeAvatar(input:unknown,token:string|null){
     const data=fields(input);
     if(Object.keys(data).length!==1||!Object.hasOwn(data,'avatar'))throw new BadRequestException('Provide one profile photo');
-    const avatar=avatarPhoto(data.avatar);
     const user=await this.me(token);
+    const avatar=avatarPhoto(data.avatar);
     if(!await this.challengeBudget('avatar:'+user.id,8,60))throw new HttpException('Too many attempts. Try again later.',429);
     return this.transaction(async client=>{
       await this.lockUser(client,user.id);
