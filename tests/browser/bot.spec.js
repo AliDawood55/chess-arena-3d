@@ -1,6 +1,7 @@
 import {frameBoard} from '../../apps/web/src/framing.js';
 import {test,expect} from '@playwright/test';
 import * as THREE from 'three';
+import {ENGINE_WORKER} from '../../apps/web/src/wasm-engine.js';
 async function moveWhite(page){
   const box=await page.locator('#scene canvas').boundingBox();expect(box).not.toBeNull();
   const camera=new THREE.PerspectiveCamera();
@@ -10,6 +11,8 @@ async function moveWhite(page){
   await page.mouse.click(from.x,from.y);await page.mouse.click(to.x,to.y);
 }
 test('local bot worker responds, and restart prevents a stale move',async({page})=>{
+  // Exercise the original real JavaScript bot via the explicit unavailable-engine path.
+  await page.route('**'+ENGINE_WORKER,route=>route.fulfill({status:404,contentType:'text/plain',body:'Engine unavailable'}));
   await page.goto('/');
   await page.locator('#lobby-difficulty').selectOption('medium');
   await page.locator('#play-ai').click();
@@ -29,13 +32,34 @@ test('local bot worker responds, and restart prevents a stale move',async({page}
   await page.locator('#match-menu').click();
   await page.locator('#difficulty').selectOption('hard');
   await page.keyboard.press('Escape');
-  // Delay the remote request so reset definitely happens while a result is pending.
-  await page.route('**/api/v1/ai/move',async route=>{await new Promise(r=>setTimeout(r,1200));await route.fulfill({status:503,contentType:'application/json',body:'{}'}).catch(()=>{});});
+  // Deterministically hold the search after its UCI handshake. Other workers
+  // are real. This is a cancellation test, not a substitute for real WASM CI.
+  await page.unrouteAll({behavior:'wait'});
+  await page.evaluate(enginePath=>{
+    const NativeWorker=window.Worker;
+    window.Worker=function(url,options){
+      if(String(url)!==enginePath)return new NativeWorker(url,options);
+      return {
+        postMessage(command){
+          const reply=this.onmessage;
+          if(command==='uci')queueMicrotask(()=>reply({data:'id name Stockfish 19 Lite\nuciok'}));
+          if(command==='isready')queueMicrotask(()=>reply({data:'readyok'}));
+          if(command.startsWith('go ')){
+            window.pendingEngine=true;
+            window.lateEngineReply=()=>reply({data:'bestmove e7e5'});
+          }
+        },
+        terminate(){window.engineTerminated=true;}
+      };
+    };
+  },ENGINE_WORKER);
   await moveWhite(page);
   await expect(page.locator('#bot-engine')).toContainText('thinking');
+  await page.waitForFunction(()=>window.pendingEngine===true);
   await page.locator('#new-game').click();
   await expect(page.locator('#count')).toHaveText('0');
-  await page.waitForTimeout(1600);
+  await page.waitForFunction(()=>window.engineTerminated===true);
+  await page.evaluate(()=>window.lateEngineReply());
   await expect(page.locator('#count')).toHaveText('0');
   await expect(page.locator('#status')).toHaveText('White to move');
   await expect(page.locator('#scene')).toHaveAttribute('data-motion','idle');

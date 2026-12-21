@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 
-for(const dir of ['apps/web/src','apps/api/scripts','packages/chess-core','tests']){
+for(const dir of ['apps/web/src','apps/web/scripts','apps/api/scripts','packages/chess-core','tests']){
   for(const file of readdirSync(dir,{recursive:true})){
     if(!/\.m?js$/.test(file))continue;
     const path=join(dir,file);
