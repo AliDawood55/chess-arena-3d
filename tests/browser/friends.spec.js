@@ -70,7 +70,18 @@ test('two accounts join via private link, see the same move, reconnect and resig
       await expect(right.locator('#flat-grid button[data-square=e2]')).toHaveAttribute('aria-label','e2, empty');
       await expect(right.locator('#scene canvas')).toHaveCount(0);
       await expect.poll(()=>requestedModule,{timeout:30000}).toBe(true);
-    }finally{releaseModule();await right.unroute(boardModule,holdModule);}
+      // Play from the restored position while the preferred renderer is blocked.
+      await right.locator('#flat-grid button[data-square=e7]').click();
+      await right.locator('#flat-grid button[data-square=e5]').click();
+      await expect(right.locator('#moves')).toContainText('e5');
+      await expect(left.locator('#moves')).toContainText('e5');
+      await expect(left.locator('#turn-chip')).toHaveText('White to move');
+    }finally{
+      // This page owns only the module route. Removing interception before
+      // continue() finishes lets Playwright resume the same request twice.
+      releaseModule();
+      await right.unrouteAll({behavior:'wait'});
+    }
     // The initial part of this test still requires real 3D in both browsers.
     // After reload, a supported renderer may finish loading, or an actual
     // unavailable WebGL context must explicitly fall back to a playable board.
@@ -95,11 +106,10 @@ test('two accounts join via private link, see the same move, reconnect and resig
     await right.locator('#close-panel').click();
     await expect(right.locator('#flat-scene')).toHaveAttribute('data-orientation','b');
     await expect(right.locator('#flat-grid button').first()).toHaveAttribute('data-square','h1');
-    await right.locator('#flat-grid button[data-square=e7]').click();
-    await right.locator('#flat-grid button[data-square=e5]').click();
+    await expect(right.locator('#flat-grid button[data-square=e7]')).toHaveAttribute('aria-label','e7, empty');
+    await expect(right.locator('#flat-grid button[data-square=e5]')).toHaveAttribute('aria-label','e5, Black pawn');
     await expect(right.locator('#moves')).toContainText('e5');
-    await expect(left.locator('#moves')).toContainText('e5');
-    await expect(left.locator('#turn-chip')).toHaveText('White to move');
+    await expect(right.locator('#turn-chip')).toHaveText('White to move');
     await right.locator('#match-menu').click();
     right.on('dialog',d=>d.accept());
     // A server-confirmed terminal snapshot refreshes the reward collection even
