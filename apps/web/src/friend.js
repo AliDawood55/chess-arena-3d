@@ -224,7 +224,9 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     renderControls(){
       $('friend-controls').hidden=!isFriend();if(!isFriend())return;
       $('friend-players').textContent=state?t('{0} (White) vs {1} (Black) · You: {2}',isolate(state.white),state.black?isolate(state.black):t('Waiting'),t(state.myColor==='w'?'White':'Black')):'';
-      $('create-match').hidden=!!invite||!!(state&&state.state!=='finished');
+      const publicMatch=state?.competition==='casual';
+      $('friend-kind').textContent=t(publicMatch?'PUBLIC ONLINE MATCH':'PRIVATE FRIEND MATCH');
+      $('create-match').hidden=publicMatch||!!invite||!!(state&&state.state!=='finished');
       $('create-match').disabled=busy;
       $('friend-time-options').hidden=$('create-match').hidden;
       $('friend-time-control').disabled=busy;

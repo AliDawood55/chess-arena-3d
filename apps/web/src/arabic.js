@@ -506,5 +506,7 @@ export const arabic={
   "Could not save the profile photo. Try again.": "تعذر حفظ الصورة الشخصية. حاول مجددًا.",
   "Choose a valid JPEG, PNG or WebP image under 8 MB.": "اختر صورة JPEG أو PNG أو WebP صالحة بحجم أقل من 8 ميغابايت.",
   "Sign in to resume your saved online matches.": "سجّل الدخول لاستئناف مبارياتك المحفوظة عبر الإنترنت.",
-  "No online games yet. Find an opponent or invite a friend.": "لا توجد مباريات عبر الإنترنت بعد. ابحث عن خصم أو ادعُ صديقًا."
+  "No online games yet. Find an opponent or invite a friend.": "لا توجد مباريات عبر الإنترنت بعد. ابحث عن خصم أو ادعُ صديقًا.",
+  "PUBLIC ONLINE MATCH": "مباراة عامة عبر الإنترنت",
+  "Connecting to your match…": "جارٍ الاتصال بمباراتك…"
 };

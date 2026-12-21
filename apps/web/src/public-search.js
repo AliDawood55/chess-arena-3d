@@ -59,6 +59,7 @@ export function createPublicSearch({onMatch}){
     finish('Search unavailable. Check your connection or recent games.',true);return;
    }
    record.failures=Math.min(3,record.failures+1);
+   if(record.cancelling&&record.failures>=3){finish('Search unavailable. Check your connection or recent games.',false);return;}
    setMessage('Connection interrupted. Retrying search…');
   }finally{
    record.busy=false;
