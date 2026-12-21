@@ -7,13 +7,14 @@ import { Accounts } from './accounts.js';
 import { Database } from './database.js';
 import { config } from './config.js';
 import { Progression } from './progression.js';
+import {parsePreset,presetSettings,readClock,flagResult,type ClockRow} from './clock.js';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const square=/^[a-h][1-8]$/;
 const tokenPattern=/^[a-f0-9]{64}$/;
 const digest=(token:string)=>createHash('sha256').update(token).digest('hex');
 const inviteMs=30*60*1000;
-type GameRow={id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null;rated:boolean;competition:'private'|'ranked'};
+type GameRow=ClockRow&{id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null;rated:boolean;competition:'private'|'ranked'};
 type MoveRow={ply:number;user_id:string;client_move_id:string;from_square:string;to_square:string;promotion:string|null;san:string;fen_after:string};
 function validId(value:unknown):string {
   if(typeof value!=='string'||!uuid.test(value))throw new BadRequestException('Invalid identifier');
@@ -30,7 +31,7 @@ function version(input:unknown):number {
 function color(g:GameRow,user:string){return g.white_id===user?'w':g.black_id===user?'b':null;}
 function member(g:GameRow,user:string){if(!color(g,user))throw new NotFoundException('Game not found');}
 function summary(g:GameRow,user:string){
-  return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:g.rated,timeControl:'untimed'};
+  return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:g.rated,timeControl:g.clock_preset};
 }
 
 @Injectable()
@@ -41,8 +42,8 @@ export class Games {
     try{await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result;}
     catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
   }
-  private async row(client:PoolClient,id:string,write=false){
-    const query='SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.id=$1 '+(write?'FOR UPDATE OF g':'FOR SHARE OF g');
+  private async row(client:PoolClient,id:string,write:boolean|'none'=false){
+    const query='SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.id=$1 '+(write==='none'?'':write?'FOR UPDATE OF g':'FOR SHARE OF g');
     const {rows}=await client.query<GameRow>(query,[id]);
     if(!rows[0])throw new NotFoundException('Game not found');
     return rows[0];
@@ -50,10 +51,21 @@ export class Games {
   private async moves(client:PoolClient,id:string){
     return (await client.query<MoveRow>('SELECT ply,user_id,client_move_id,from_square,to_square,promotion,san,fen_after FROM game_moves WHERE game_id=$1 ORDER BY ply',[id])).rows;
   }
-  private async snapshot(client:PoolClient,g:GameRow,user:string){
+  private async now(client:PoolClient){return (await client.query<{at:Date}>('SELECT clock_timestamp() AS at')).rows[0].at;}
+  // Must run after obtaining the game write lock. Finalization and any move
+  // race serialize on that same row. Time is measured by PostgreSQL.
+  private async expire(client:PoolClient,g:GameRow,now:Date){
+    const clock=readClock(g,now);
+    if(!clock?.running||(clock.running==='w'?clock.whiteMs:clock.blackMs)>0)return g;
+    const result=flagResult(g.current_fen,clock.running);
+    await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason='timeout',ended_at=$3,white_ms=$4,black_ms=$5,turn_started_at=NULL WHERE id=$1",[g.id,result,now,clock.whiteMs,clock.blackMs]);
+    // Timeout is a casual result, not eligible cosmetic XP or ranked currency.
+    return this.row(client,g.id,true);
+  }
+  private async snapshot(client:PoolClient,g:GameRow,user:string,at?:Date){
     member(g,user);
     const moves=await this.moves(client,g.id);
-    return {...summary(g,user),initialFen:g.initial_fen,moves:moves.map(m=>({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{}),san:m.san}))};
+    return {...summary(g,user),clock:readClock(g,at??await this.now(client)),initialFen:g.initial_fen,moves:moves.map(m=>({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{}),san:m.san}))};
   }
   async list(user:string){
     const {rows}=await this.db.pool.query<GameRow>('SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.white_id=$1 OR g.black_id=$1 ORDER BY g.created_at DESC LIMIT 20',[user]);
@@ -64,11 +76,12 @@ export class Games {
       const {rows}=await client.query<{n:number}>("SELECT count(*)::int AS n FROM games WHERE (white_id=$1 OR black_id=$1) AND (state='active' OR (state='waiting' AND created_at>now()-interval '30 minutes'))",[user]);
       if(rows[0].n>=5)throw new ConflictException('Finish or cancel a match before creating another');
   }
-  async create(user:string){
+  async create(user:string,input:unknown={}){
+    const preset=parsePreset(body(input).timeControl),settings=presetSettings(preset);
     return this.tx(async client=>{
       await this.reserveSeat(client,user);
       const id=randomUUID(),fen=new Chess().fen(),token=randomBytes(32).toString('hex'),expiresAt=new Date(Date.now()+inviteMs);
-      await client.query("INSERT INTO games(id,white_id,state,initial_fen,current_fen) VALUES($1,$2,'waiting',$3,$3)",[id,user,fen]);
+      await client.query("INSERT INTO games(id,white_id,state,initial_fen,current_fen,clock_preset,white_ms,black_ms) VALUES($1,$2,'waiting',$3,$3,$4,$5,$5)",[id,user,fen,preset,settings?.initialMs??null]);
       await client.query('INSERT INTO game_invites(token_hash,game_id,expires_at) VALUES($1,$2,$3)',[digest(token),id,expiresAt]);
       return {game:await this.snapshot(client,await this.row(client,id,true),user),invitation:{token,expiresAt:expiresAt.toISOString()}};
     });
@@ -82,10 +95,10 @@ export class Games {
       const invite=rows[0];if(!invite)throw new NotFoundException('Invitation unavailable');
       const g=await this.row(client,invite.game_id,true);
       if(g.white_id===user)throw new ConflictException('You cannot join your own invitation');
-      if(invite.redeemed_by===user&&g.black_id===user)return this.snapshot(client,g,user);
+      if(invite.redeemed_by===user&&g.black_id===user){const at=await this.now(client);return this.snapshot(client,await this.expire(client,g,at),user,at);}
       if(invite.redeemed_by||invite.expires_at.getTime()<=Date.now()||g.state!=='waiting'||g.black_id)throw new ConflictException('Invitation expired or already used');
       await this.reserveSeat(client,user);
-      await client.query("UPDATE games SET black_id=$2,state='active',version=version+1 WHERE id=$1",[g.id,user]);
+      await client.query("UPDATE games SET black_id=$2,state='active',version=version+1,turn_started_at=CASE WHEN clock_preset<>'untimed' THEN clock_timestamp() ELSE NULL END WHERE id=$1",[g.id,user]);
       await client.query('UPDATE game_invites SET redeemed_by=$2,redeemed_at=now() WHERE game_id=$1',[g.id,user]);
       return this.snapshot(client,await this.row(client,g.id,true),user);
     });
@@ -94,10 +107,15 @@ export class Games {
   private readonly seen=new Map<string,number>();
   async get(user:string,id:string,known?:string){
     const result=await this.tx(async client=>{
-      const game=await this.row(client,validId(id));
+      // Read immutable preset first without a lock, then choose the needed
+      // lock directly (never upgrade a shared lock under concurrent polls).
+      const gameId=validId(id),probe=await this.row(client,gameId,'none');member(probe,user);
+      let game=await this.row(client,gameId,probe.clock_preset!=='untimed');
       member(game,user);
-      if(known===String(game.version))return {...summary(game,user),unchanged:true};
-      return this.snapshot(client,game,user);
+      const at=await this.now(client);
+      if(game.clock_preset!=='untimed')game=await this.expire(client,game,at);
+      if(known===String(game.version))return {...summary(game,user),clock:readClock(game,at),unchanged:true};
+      return this.snapshot(client,game,user,at);
     });
     const now=Date.now(),key=result.id+result.myColor;
     const other=this.seen.get(result.id+(result.myColor==='w'?'b':'w'));
@@ -111,7 +129,11 @@ export class Games {
     const from=data.from,to=data.to,promotion=data.promotion;
     if(typeof from!=='string'||typeof to!=='string'||!square.test(from)||!square.test(to)||(promotion!==undefined&&(typeof promotion!=='string'||!['q','r','b','n'].includes(promotion))))throw new BadRequestException('Invalid move');
     return this.tx(async client=>{
-      const g=await this.row(client,id,true);member(g,user);
+      let g=await this.row(client,id,true);member(g,user);
+      const at=await this.now(client),wasActive=g.state==='active';
+      g=await this.expire(client,g,at);
+      if(wasActive&&g.state==='finished')return this.snapshot(client,g,user,at);
+      const clock=readClock(g,at);
       const history=await this.moves(client,id);
       const prior=history.find(m=>m.user_id===user&&m.client_move_id===moveId);
       if(prior){
@@ -132,7 +154,9 @@ export class Games {
       if(chess.isCheckmate()){result=chess.turn()==='w'?'0-1':'1-0';reason='checkmate';}
       else if(chess.isDraw()){result='1/2-1/2';reason='draw';}
       await client.query('INSERT INTO game_moves(game_id,ply,user_id,client_move_id,from_square,to_square,promotion,san,fen_after) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,history.length+1,user,moveId,from,to,played.promotion||null,played.san,chess.fen()]);
-      await client.query("UPDATE games SET current_fen=$2,version=version+1,state=$3::varchar,result=$4,reason=$5,ended_at=CASE WHEN $3::varchar='finished' THEN now() ELSE NULL END WHERE id=$1",[id,chess.fen(),result?'finished':'active',result,reason]);
+      const whiteMs=clock?clock.whiteMs+(clock.running==='w'?clock.incrementMs:0):null;
+      const blackMs=clock?clock.blackMs+(clock.running==='b'?clock.incrementMs:0):null;
+      await client.query("UPDATE games SET current_fen=$2,version=version+1,state=$3::varchar,result=$4,reason=$5,ended_at=CASE WHEN $3::varchar='finished' THEN $6::timestamptz ELSE NULL END,white_ms=$7,black_ms=$8,turn_started_at=CASE WHEN $3::varchar='active' AND clock_preset<>'untimed' THEN $6::timestamptz ELSE NULL END WHERE id=$1",[id,chess.fen(),result?'finished':'active',result,reason,at,whiteMs,blackMs]);
       if(result)await this.progression.settleFinishedGame(client,id);
       return this.snapshot(client,await this.row(client,id,true),user);
     });
@@ -140,11 +164,13 @@ export class Games {
   async resign(user:string,id:string,input:unknown){
     id=validId(id);const expected=version(body(input).expectedVersion);
     return this.tx(async client=>{
-      const g=await this.row(client,id,true);member(g,user);
-      if(g.state==='finished')return this.snapshot(client,g,user);
+      let g=await this.row(client,id,true);member(g,user);
+      const at=await this.now(client);g=await this.expire(client,g,at);
+      if(g.state==='finished')return this.snapshot(client,g,user,at);
+      const clock=readClock(g,at);
       if(g.version!==expected)throw new ConflictException('Game version changed; refresh and try again');
       const result=g.state==='waiting'?null:color(g,user)==='w'?'0-1':'1-0';
-      await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason=$3,ended_at=now() WHERE id=$1",[id,result,g.state==='waiting'?'cancelled':'resign']);
+      await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason=$3,ended_at=$4,white_ms=$5,black_ms=$6,turn_started_at=NULL WHERE id=$1",[id,result,g.state==='waiting'?'cancelled':'resign',at,clock?.whiteMs??null,clock?.blackMs??null]);
       if(result)await this.progression.settleFinishedGame(client,id);
       return this.snapshot(client,await this.row(client,id,true),user);
     });
@@ -162,7 +188,7 @@ export class GamesController {
     return (await this.accounts.me(token)).id;
   }
   @Get('games') async list(@Req() req:Request){return this.games.list(await this.user(req));}
-  @Post('games') async create(@Req() req:Request){return this.games.create(await this.user(req,true));}
+  @Post('games') async create(@Req() req:Request,@Body() data:unknown){return this.games.create(await this.user(req,true),data??{});}
   @Post('invitations/redeem') @HttpCode(200)
   async redeem(@Req() req:Request,@Body() data:unknown){return this.games.redeem(await this.user(req,true),data);}
   @Get('games/:id') async get(@Req() req:Request,@Param('id') id:string){return this.games.get(await this.user(req),id,req.get('X-Game-Version'));}

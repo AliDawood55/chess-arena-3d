@@ -16,5 +16,8 @@ export function exportMatchPgn(game,{mode='local',online=null}={}){
  replay.setHeader('White','White');
  replay.setHeader('Black',mode==='bot'?'Computer':'Black');
  replay.setHeader('Result',result);
+ if(mode==='friend'&&online?.clock&&Number.isInteger(online.clock.initialMs)&&Number.isInteger(online.clock.incrementMs)){
+  replay.setHeader('TimeControl',String(online.clock.initialMs/1000)+'+'+String(online.clock.incrementMs/1000));
+ }
  return replay.pgn({maxWidth:80})+'\n';
 }
