@@ -62,7 +62,7 @@
     </div>
     <section class="lobby-panel board-collection-panel" aria-labelledby="board-collection-heading">
       <span class="board-preview equipped-preview" id="board-equipped-preview" aria-hidden="true"></span>
-      <div class="board-collection-copy"><span class="eyebrow">LEVEL REWARDS</span><h2 id="board-collection-heading">Board collection</h2><p><strong id="board-equipped-name">Royal Ivory</strong> · equipped</p><p id="board-collection-summary" role="status">Sign in to unlock more boards.</p></div>
+      <div class="board-collection-copy"><span class="eyebrow">LEVEL REWARDS</span><h2 id="board-collection-heading">Board collection</h2><p><strong id="board-equipped-name">Royal Ivory</strong> · equipped</p><p id="board-collection-summary" role="status">Sign in to unlock more boards.</p><div id="board-level-progress" class="board-level-progress" hidden><progress id="board-level-meter" max="100" value="0" aria-label="XP toward next level"></progress><p id="board-level-label" class="muted"></p></div></div>
       <button id="board-collection-open" class="subtle" type="button">View collection</button>
     </section>
     <footer>CHESS ARENA &middot; ROYAL EDITION</footer>
@@ -119,12 +119,14 @@
     </dialog>
   </section>
 </main>
+  <aside id="reward-toast" aria-label="Collection update" hidden><div id="reward-toast-preview" class="board-preview" aria-hidden="true"></div><div class="reward-toast-copy" role="status"><strong id="reward-toast-title"></strong><p id="reward-toast-detail"></p></div><button id="reward-toast-view" type="button" class="subtle">View rewards</button><button id="reward-toast-dismiss" type="button" class="subtle" aria-label="Dismiss reward notification">×</button></aside>
   <dialog id="board-collection" aria-labelledby="board-collection-title">
     <div class="collection-header"><div><span class="eyebrow">YOUR REWARDS</span><h2 id="board-collection-title">Board collection</h2></div><form method="dialog"><button id="board-collection-close" class="subtle" aria-label="Close collection">Close</button></form></div>
     <p id="board-collection-next" class="muted"></p>
     <p id="board-collection-earning" class="muted"></p>
     <p id="board-collection-status" role="status"></p>
     <button id="board-collection-sign-in" type="button">Sign in to unlock boards</button>
+    <section class="collection-preview" aria-labelledby="collection-preview-title"><div id="collection-preview-board" class="collection-preview-board" aria-hidden="true"></div><div class="collection-preview-copy"><span class="eyebrow">DESIGN PREVIEW</span><h3 id="collection-preview-title">Royal Ivory</h3><label for="collection-preview-select">Preview any design</label><select id="collection-preview-select"></select><p id="collection-preview-description" class="muted"></p><p id="collection-preview-state"></p><p class="muted">Illustrative 2D preview. Your equipped board and current match stay unchanged until you equip an unlocked design.</p><button id="collection-preview-equip" type="button" class="subtle" disabled>Equip board</button></div></section>
     <div id="board-collection-grid" class="collection-grid"></div>
   </dialog>
   <dialog id="preferences" aria-labelledby="pref-title">

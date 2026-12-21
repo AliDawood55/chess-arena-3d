@@ -286,3 +286,28 @@ button.collection-card:disabled{opacity:1;cursor:default}
 #flat-scene .flat-dark .flat-coordinate{text-shadow:0 1px 2px #20180f,0 0 2px #20180f}
 @media(max-width:850px){.collection-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:520px){.collection-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.board-collection-panel{flex-wrap:wrap;gap:12px}.board-collection-panel>button{width:100%}.equipped-preview{width:60px}}
+
+/* Progress and previews never change game state or interrupt an active match. */
+.board-level-progress{margin-top:9px}
+#board-level-meter{display:block;width:min(100%,360px);height:9px;accent-color:#966a31}
+#board-level-label{margin-top:4px;font-size:.78rem}
+.collection-preview{display:grid;grid-template-columns:minmax(120px,240px) minmax(0,1fr);align-items:center;gap:22px;margin:16px 0;padding:16px;border:1px solid var(--line);border-radius:16px;background:#fffaf3}
+.collection-preview-board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1;border:5px solid var(--board-frame);border-radius:6px;overflow:hidden;container-type:inline-size;box-shadow:0 6px 16px #76502526}
+.collection-preview-square{display:grid;place-items:center;min-width:0;min-height:0}
+.preview-light{background:var(--board-light)}
+.preview-dark{background:var(--board-dark)}
+.collection-preview-piece{font:9.8cqw/1 "Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",serif}
+.preview-white{color:#fffdf4;text-shadow:1px 0 #332820,-1px 0 #332820,0 1px #332820,0 -1px #332820}
+.preview-black{color:#24201d;text-shadow:0 1px #fff3d6}
+.collection-preview-copy{display:grid;gap:7px;min-width:0}
+.collection-preview-copy h3{font-size:1.45rem}
+.collection-preview-copy label{margin:0}
+#collection-preview-state{font-weight:650;color:#68481e}
+#reward-toast{position:fixed;z-index:10;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;width:min(460px,calc(100vw - 24px));padding:12px;background:#fffdf8;border:1px solid #d8b477;border-radius:17px;box-shadow:0 8px 36px #47301924}
+#reward-toast-preview{width:58px;flex-shrink:0}
+.reward-toast-copy{flex:1;min-width:0}
+.reward-toast-copy p{font-size:.79rem;overflow-wrap:anywhere}
+#reward-toast button{flex-shrink:0;padding:6px 10px}
+#reward-toast-dismiss{min-width:44px}
+body.playing:not(.reward-result) #reward-toast{display:none}
+@media(max-width:520px){.collection-preview{grid-template-columns:1fr;gap:12px}.collection-preview-board{width:min(200px,100%);justify-self:center}#reward-toast{flex-wrap:wrap}#reward-toast-preview{width:44px}}

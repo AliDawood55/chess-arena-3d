@@ -20,7 +20,7 @@ export function boardCollection(xp:number,cosmeticXp:number,selectedLevel:number
  const level=levelFromXp(xp);
  const selected=boardCatalog.find(b=>b.level===selectedLevel&&b.level<=level)||boardCatalog[0];
  const next=boardCatalog.find(b=>b.level>level)||null;
- return {level,xp,cosmeticXp,selectedId:selected.id,nextUnlock:next?{id:next.id,name:next.name,level:next.level,xpNeeded:(next.level-1)*xpPerLevel-xp}:null,
+ return {level,xp,cosmeticXp,xpPerLevel,selectedId:selected.id,nextUnlock:next?{id:next.id,name:next.name,level:next.level,xpNeeded:(next.level-1)*xpPerLevel-xp}:null,
   boards:boardCatalog.map(b=>({...b,unlocked:b.level<=level})),
   earning:{xpPerMatch:cosmeticXpPerMatch,dailyLimit:cosmeticDailyLimit,minPlies:cosmeticMinPlies,perOpponentPerDay:1}};
 }

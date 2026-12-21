@@ -19,6 +19,13 @@ test('collection locks previews, persists equipped boards and applies them to bo
   await expect(page.locator('#board-collection-grid [data-board-id]')).toHaveCount(10);
   await expect(page.locator('[data-board-id="emerald-palace"]')).toBeDisabled();
   await expect(page.locator('#board-collection-next')).toContainText('100 XP');
+  await page.locator('#collection-preview-select').selectOption('golden-crown');
+  await expect(page.locator('#collection-preview-board')).toHaveAttribute('data-board-theme','golden-crown');
+  await expect(page.locator('#collection-preview-board .collection-preview-square')).toHaveCount(64);
+  await expect(page.locator('#collection-preview-state')).toHaveText('Locked · Reach level 10');
+  await expect(page.locator('#collection-preview-equip')).toBeDisabled();
+  await expect(page.locator('#board-equipped-name')).toHaveText('Royal Ivory');
+  await expect(page.locator('#reward-toast')).toBeHidden();
   await page.locator('#board-collection-close').click();
   // Test-only trusted XP fixture in the isolated CI database, not a public API.
   const opponent=randomUUID(),fen=new Chess().fen();gameId=randomUUID();
@@ -30,13 +37,24 @@ test('collection locks previews, persists equipped boards and applies them to bo
    await page.locator('#board-collection-open').click();
    await expect(page.locator('[data-board-id="emerald-palace"]')).toBeEnabled();
    await expect(page.locator('[data-board-id="golden-crown"]')).toBeDisabled();
-   await page.locator('[data-board-id="emerald-palace"]').click();
+   await expect(page.locator('#reward-toast-title')).toHaveText('New boards unlocked');
+   await expect(page.locator('#reward-toast-detail')).toContainText('+600 XP');
+   await expect(page.locator('#board-level-label')).toHaveText('600 total XP · 0/100 XP to level 8');
+   await page.locator('#board-collection-close').click();
+   await expect(page.locator('#reward-toast')).toBeVisible();
+   await page.locator('#reward-toast-view').click();
+   await expect(page.locator('#board-collection')).toBeVisible();
+   await expect(page.locator('#reward-toast')).toBeHidden();
+   await page.locator('#collection-preview-select').selectOption('emerald-palace');
+   await expect(page.locator('#collection-preview-equip')).toBeEnabled();
+   await page.locator('#collection-preview-equip').click();
    await expect(page.locator('#board-collection-status')).toHaveText('Emerald Palace equipped.');
    await expect(page.locator('[data-board-id="emerald-palace"]')).toHaveAttribute('aria-pressed','true');
    await page.screenshot({path:'test-results/board-collection.png'});
    await page.locator('#board-collection-close').click();
    await page.reload();
    await expect(page.locator('#board-equipped-name')).toHaveText('Emerald Palace');
+   await expect(page.locator('#reward-toast')).toBeHidden();
    await page.locator('.account-actions [data-preferences]').click();
    await page.locator('#preferences [name=view]').selectOption('2d');
    await page.locator('#preferences button').click();
@@ -58,6 +76,8 @@ test('collection locks previews, persists equipped boards and applies them to bo
    page.once('dialog',d=>d.accept());await page.locator('#back-lobby').click();
    await page.locator('#sign-out').click();
    await expect(page.locator('#board-equipped-name')).toHaveText('Royal Ivory');
+   await expect(page.locator('#board-level-progress')).toBeHidden();
+   await expect(page.locator('#reward-toast')).toBeHidden();
   }finally{
    if(gameId)await pool.query('DELETE FROM games WHERE id=$1',[gameId]);
    await pool.query('DELETE FROM users WHERE id=$1',[opponent]);
