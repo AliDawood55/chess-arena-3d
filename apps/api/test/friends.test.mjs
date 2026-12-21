@@ -79,6 +79,9 @@ test('private clock presets are server-owned, start on join and survive retries'
   const create=body=>request('/games',{method:'POST',session:a.cookie,body});
   assert.equal((await create({timeControl:'0+999999'})).status,400);
   assert.equal((await create({timeControl:123})).status,400);
+  const blitz=await create({timeControl:'3+0',clockMode:'manual'});
+  assert.equal(blitz.status,201);
+  assert.equal((await blitz.json()).game.clock.incrementMs,0);
   const response=await create({timeControl:'3+2',whiteMs:999999999,incrementMs:999999});
   assert.equal(response.status,201);
   const {game,invitation}=await response.json(),id=game.id,path='/games/'+id;
