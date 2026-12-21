@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Validate NGINX configuration before expensive tests
+        run: docker run --rm -v "$PWD/deploy/nginx-staging.conf:/etc/nginx/conf.d/default.conf:ro" nginx:1.28-alpine nginx -t
       - name: Install Blender and native Stockfish
         run: sudo apt-get update -qq && sudo apt-get install -y stockfish blender python3-numpy
       - name: Generate real Blender source and GLB assets
