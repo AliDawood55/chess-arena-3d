@@ -1,3 +1,4 @@
+import {createPhysicalClock} from './physical-clock.js';
 import {annotations,inscriptions} from './annotations.js';
 import {preferences} from './preferences.js';
 import {DEFAULT_BOARD,validBoard} from './board-themes.js';
@@ -56,7 +57,7 @@ function windowLight(){
 }
 
 export function createBoard(host,onSquare,onContextLost=()=>{}){
- let black=false,hallRoot;
+ let black=false,hallRoot,clock;
  const overlay=annotations(host),print=inscriptions();
  host.dataset.orientation='w';
  const fallbackResources=new Set();
@@ -219,19 +220,28 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   showCursor();
  });
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
- renderer.domElement.addEventListener('pointerdown',e=>{down=e.button===0&&e.isPrimary&&!activeMotion?[e.clientX,e.clientY]:null;});
+ renderer.domElement.addEventListener('pointerdown',e=>{down=e.button===0&&e.isPrimary?[e.clientX,e.clientY,!!activeMotion]:null;});
  renderer.domElement.addEventListener('pointercancel',()=>{down=null;});
  renderer.domElement.addEventListener('pointerup',e=>{
   if(!down)return;
-  const distance=Math.hypot(e.clientX-down[0],e.clientY-down[1]);
+  const distance=Math.hypot(e.clientX-down[0],e.clientY-down[1]),wasMoving=down[2];
   down=null;
-  if(activeMotion||distance>6)return;
+  if(distance>6)return;
   const rect=renderer.domElement.getBoundingClientRect();
   pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);
   ray.setFromCamera(pointer,camera);
   // A pointer event may precede the first frame after a GLB swap.
   pieces.updateMatrixWorld(true);
   const hits=ray.intersectObjects(pieces.children,true);
+  if(clock?.root.visible){
+    const hit=clock.hit(ray);
+    if(hit&&hit.distance<(hits[0]?.distance??Infinity)){
+      const side=hit.object.userData.side;
+      if(side)document.getElementById(side==='w'?'white-clock-box':'black-clock-box').click();
+      return;
+    }
+  }
+  if(activeMotion||wasMoving)return;
   const tile=ray.intersectObjects(targets,false)[0]?.object.userData.square;
   // A tall crown can obscure the pawn behind it. Prefer the hit whose
   // projected body is closest to the pointer, including on touch screens.
@@ -259,6 +269,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   requestAnimationFrame(time=>{
    framePending=false;
    if(document.hidden||contextLost||!host.clientWidth||!host.clientHeight)return;
+   const pressing=clock?.root.visible&&clock.advance(time);
    advanceMotion(time);
    if(contactsDirty){
     updateContacts();contactsDirty=false;
@@ -275,7 +286,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
     host.dataset.shadowUpdates=String(metrics.shadowUpdates);
     host.dataset.contactUpdates=String(metrics.contactUpdates);
    }
-   if(activeMotion)requestFrame();
+   if(activeMotion||pressing)requestFrame();
   });
  }
  // Keep demand-driven rendering suspended in background tabs. ResizeObserver
@@ -292,7 +303,8 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   const w=host.clientWidth,h=host.clientHeight;
   if(!w||!h)return;
   controls.reset();
-  frameBoard(camera,w,h,black);
+  frameBoard(camera,w,h,black,!!clock?.root.visible);
+  clock?.layout(black,w/h<1.18);
   overlay.invalidate();
   controls.update();
   controls.saveState();
@@ -486,6 +498,24 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   host.dataset.orientation=side;
   resize();
  }
- return {resetCamera:()=>controls.reset(),configure,orient,update,resetMotion,setTheme,isAnimating:()=>!!activeMotion};
+ function syncClock(show,white,blackTime,running){
+  if(show&&!clock){
+   clock=createPhysicalClock(contacts);
+   clock.root.visible=false;
+   scene.add(clock.root);
+  }
+  if(!clock)return;
+  if(show!==clock.root.visible){
+   clock.root.visible=show;
+   if(!show)clock.hide();
+   resize();
+  }
+  if(show&&clock.update(white,blackTime,running,reducedMotion.matches))requestFrame();
+  if(import.meta.env.DEV){
+   host.dataset.clockVisible=String(show);
+   host.dataset.clockUploads=String(clock.uploads);
+  }
+ }
+ return {syncClock,resetCamera:()=>controls.reset(),configure,orient,update,resetMotion,setTheme,isAnimating:()=>!!activeMotion};
 
 }

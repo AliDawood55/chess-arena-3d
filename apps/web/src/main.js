@@ -138,6 +138,7 @@ function updateClockDisplay(){
      box.setAttribute('aria-label',$(color+'-seat').textContent+(press?' — press to end your turn':' chess clock'));
    }
  }
+ board3d?.syncClock(show&&board===board3d,$('white-clock').textContent,$('black-clock').textContent,clock?.running);
  if(show&&clock.running){if(clockTimer===null)clockTimer=setInterval(updateClockDisplay,200);}
  else if(clockTimer!==null){clearInterval(clockTimer);clockTimer=null;}
 }
@@ -171,14 +172,18 @@ function render(){
  const online=isFriend()?friend.snapshot():null;
  $('white-player').textContent=isBot()?'You':online?.white||'White';
  $('black-player').textContent=isBot()?'Computer':online?.black||(isFriend()?'Waiting for friend':'Black');
+ const localTime=timer?.read();
+ const turnOwner=online?.awaitingClockPress?online.clock.running:localTime?.waiting?localTime.running:game.turn();
  for(const side of ['white','black']){
    const name=$(side+'-player').textContent;
    const label=side==='white'?'White':'Black';
-   const text=name===label?label:label+' · '+name;
+   const text=isFriend()||isBot()?label+' · '+name:label+' · P'+(side==='white'?1:2);
    $(side+'-seat').textContent=text;
    const seat=$('seat-'+side[0]);
    seat.textContent=text;
-   seat.classList.toggle('on-turn',!state.over&&online?.state!=='finished'&&game.turn()===side[0]);
+   const current=!timeout&&!state.over&&online?.state!=='finished'&&turnOwner===side[0];
+   seat.classList.toggle('on-turn',current);
+   $(side+'-clock-box').classList.toggle('on-turn',current);
  }
  const active=!timeout&&!timer?.read().waiting&&!state.over&&(!isFriend()||online?.state==='active'&&!online.awaitingClockPress);
  $('white-turn').hidden=!(active&&game.turn()==='w');$('black-turn').hidden=!(active&&game.turn()==='b');
