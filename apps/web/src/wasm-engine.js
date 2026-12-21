@@ -8,10 +8,14 @@ export function parseUci(move){
  if(typeof move!=='string'||!UCI_MOVE.test(move))throw Error('Invalid engine move');
  return {from:move.slice(0,2),to:move.slice(2,4),...(move.length===5?{promotion:move[4]}:{})};
 }
-export function searchWasm(moves,difficulty,signal,budget=3500,workerFactory=()=>new Worker(ENGINE_WORKER)){
+export function searchWasm(moves,difficulty,signal,budget=3500,workerFactory=()=>new Worker(ENGINE_WORKER),analysis){
  return new Promise((resolve,reject)=>{
   if(signal.aborted){reject(new DOMException('Aborted','AbortError'));return;}
   if(!Array.isArray(moves)||!moves.every(m=>typeof m==='string'&&UCI_MOVE.test(m))||!['medium','hard'].includes(difficulty)||!Number.isFinite(budget)||budget<=0){reject(Error('Invalid engine search'));return;}
+  // Only a six-field chess position may enter the UCI command.
+  if(analysis&&!/^[prnbqkPRNBQK1-8/]+ [wb] (?:[KQkq]+|-) (?:[a-h][36]|-) \d+ \d+$/.test(analysis.initial)){
+    reject(Error('Invalid starting position'));return;
+  }
   const started=performance.now();
   let worker;
   try{worker=workerFactory();}catch(error){reject(error);return;}
@@ -43,8 +47,10 @@ export function searchWasm(moves,difficulty,signal,budget=3500,workerFactory=()=
       send('setoption name Skill Level value '+(difficulty==='hard'?20:8));send('isready');
      }else if(phase==='ready'&&line==='readyok'){
       phase='search';searchStarted=performance.now();
-      send('position startpos'+(moves.length?' moves '+moves.join(' '):''));
+      send((analysis?'position fen '+analysis.initial:'position startpos')+(moves.length?' moves '+moves.join(' '):''));
       send('go movetime '+(difficulty==='hard'?900:400));
+     }else if(analysis&&phase==='search'&&line.startsWith('info depth ')){
+      analysis.info(line);
      }else if(phase==='search'&&line.startsWith('bestmove ')){
       const move=parseUci(line.split(/\s+/)[1]);
       finish({move,metrics:{startupMs:Math.round(searchStarted-started),searchMs:Math.round(performance.now()-searchStarted),totalMs:Math.round(performance.now()-started)}});
