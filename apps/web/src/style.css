@@ -311,3 +311,15 @@ button.collection-card:disabled{opacity:1;cursor:default}
 #reward-toast-dismiss{min-width:44px}
 body.playing:not(.reward-result) #reward-toast{display:none}
 @media(max-width:520px){.collection-preview{grid-template-columns:1fr;gap:12px}.collection-preview-board{width:min(200px,100%);justify-self:center}#reward-toast{flex-wrap:wrap}#reward-toast-preview{width:44px}}
+
+/* Compact, server-synchronized private clocks share the existing HUD. */
+.turn:has(#match-clocks:not([hidden])){height:48px;padding:3px 15px;gap:2px;flex-direction:column;width:max-content}
+.turn:has(#match-clocks:not([hidden]))>svg{display:none}
+.turn:has(#match-clocks:not([hidden])) #turn-chip{font-size:.75rem;font-weight:650;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#match-clocks{display:flex;align-items:center;gap:6px;font-size:.85rem;line-height:1.1;font-variant-numeric:tabular-nums}
+.clock-value{display:inline-flex;align-items:center;gap:4px;min-width:66px;padding:3px 7px;border-radius:6px;background:#fffdf6;border:1px solid #e3d3b8;font-weight:700}
+.clock-value>span:first-child{font-size:.62rem;color:#745b3d}
+.clock-value.clock-running{border-color:#b88c4c;background:#f6e0b7}
+.clock-value.clock-low{color:#9b321d;border-color:#b6583f;background:#fae7df}
+#friend-time-options{display:grid;gap:6px}
+@media(max-width:680px){.turn:has(#match-clocks:not([hidden])){height:44px;padding:2px 7px;gap:1px}.clock-value{padding:2px 4px;min-width:57px}#match-clocks{font-size:.78rem;gap:4px}}

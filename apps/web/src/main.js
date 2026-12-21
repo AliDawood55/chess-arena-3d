@@ -10,6 +10,7 @@ import {preferences} from './preferences.js';
 import {exportMatchPgn} from './pgn.js';
 import {DEFAULT_BOARD} from './board-themes.js';
 import {setupBoardCollection} from './board-collection.js';
+import {formatClock} from './match-clock.js';
 const $=id=>document.getElementById(id);
 let game=createGame(),selected=null,pending=null,botJob=null,botEngine='',board,board3d,board2d,boardLoading=null,boardUnavailable=false;
 let playing=false,matchMode='local',signedIn=false,accountReady=false,pendingFriend=false;
@@ -93,7 +94,22 @@ const friend=createFriendMatch({
     clearSelection();game=rebuilt;
   }
 });
-let finished=false;
+let finished=false,clockTimer=null;
+function updateClockDisplay(){
+ const clock=isFriend()?friend.clock():null,online=isFriend()?friend.snapshot():null;
+ const show=!!(clock&&online?.state!=='waiting');
+ $('match-clocks').hidden=!show;
+ if(show){
+   for(const [color,ms] of [['white',clock.whiteMs],['black',clock.blackMs]]){
+     const text=formatClock(ms),output=$(color+'-clock'),box=$(color+'-clock-box');
+     if(output.textContent!==text)output.textContent=text;
+     box.classList.toggle('clock-running',clock.running===color[0]);
+     box.classList.toggle('clock-low',clock.running===color[0]&&ms<=10000);
+   }
+ }
+ if(show&&clock.running){if(clockTimer===null)clockTimer=setInterval(updateClockDisplay,200);}
+ else if(clockTimer!==null){clearInterval(clockTimer);clockTimer=null;}
+}
 function render(){
  const state=status(game),color=game.turn()==='w'?'White':'Black';
  let heading=state.over?(state.winner?(state.winner==='w'?'White':'Black')+' wins':'Draw'):color+' to move';
@@ -104,7 +120,7 @@ function render(){
    else if(online.state==='waiting'){heading='Waiting for friend';detail='Share the private invitation link with a friend.';}
    else if(online.state==='finished'){
      heading=online.result==='1-0'?'White wins':online.result==='0-1'?'Black wins':online.result==='1/2-1/2'?'Draw':'Match cancelled';
-     detail=online.reason==='resign'?'A player resigned.':online.reason==='checkmate'?'Checkmate.':online.reason==='draw'?'Draw.':'Invitation cancelled.';
+     detail=online.reason==='resign'?'A player resigned.':online.reason==='checkmate'?'Checkmate.':online.reason==='draw'?'Draw.':online.reason==='timeout'?'Time expired.':'Invitation cancelled.';
    }else detail=(friend.canMove(game.turn())?'Your turn.':'Waiting for your opponent.')+(state.check?' Check!':'');
  }
  $('status').textContent=heading;$('detail').textContent=detail;
@@ -126,7 +142,8 @@ function render(){
  document.body.classList.toggle('reward-result',!!(playing&&online?.state==='finished'));
  if(playing&&done&&!finished&&state.reason!=='checkmate')cue('finish');
  finished=done;
- const label=state.reason==='checkmate'?heading+' · Checkmate':turn+check;
+ const label=state.reason==='checkmate'?heading+' · Checkmate':online?.reason==='timeout'?heading+' · Time':turn+check;
+ updateClockDisplay();
  const connection=!navigator.onLine?'Offline':friend.connection()||(online?.opponentPresent===false?'Opponent away':'');
  const note=online?.state==='active'?[(online.myColor==='w'?'You play White':'You play Black'),connection].filter(Boolean).join(' · '):'';
  $('match-notice').hidden=!note;
@@ -219,7 +236,7 @@ panel.addEventListener('close',()=>{
 function showLobby({keepLink=false}={}){
   cancelBot();board?.resetMotion();botEngine='';clearSelection();
   if(!keepLink)friend.leave();
-  playing=false;pendingFriend=false;network();panel.close();syncPanel(false);
+  playing=false;pendingFriend=false;updateClockDisplay();network();panel.close();syncPanel(false);
   $('match-screen').hidden=true;$('dashboard').hidden=false;document.body.classList.remove('playing');
   document.body.classList.remove('reward-result');
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
