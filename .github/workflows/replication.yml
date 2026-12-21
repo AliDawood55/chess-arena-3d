@@ -1,0 +1,23 @@
+name: PostgreSQL synchronous standby and fenced failover
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  replication:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      ARENA_DISPOSABLE_REPLICATION: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build --workspace=@arena/api
+      - name: Pull matching PostgreSQL 17 image
+        run: docker pull postgres:17
+      - name: Exercise physical standby, primary fencing and game recovery
+        run: node tests/replication/failover.mjs
