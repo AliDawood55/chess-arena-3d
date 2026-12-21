@@ -11,6 +11,7 @@ import { Progression, ProgressionController } from './progression.js';
 import { StockfishEngine, AiController } from './ai.js';
 import { GameEvents, GameEventsController } from './game-events.js';
 import { Metrics } from './metrics.js';
+import { Matchmaking, MatchmakingController } from './matchmaking.js';
 
 @Controller()
 class AccountController {
@@ -75,7 +76,7 @@ class AccountController {
     this.origin(req);await this.accounts.logout(this.token(req));res.clearCookie(this.settings.cookieName,this.cookie());
   }
 }
-@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics]})
+@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking]})
 class AppModule {}
 
 export async function startApp(port=3000,host='127.0.0.1'){
