@@ -115,8 +115,15 @@ test('mail delivery is opt-in and local only; no token-reader HTTP route exists'
  try{
   disabled=await startApp(0);
   const base='http://127.0.0.1:'+disabled.getHttpServer().address().port+'/api/v1';
-  const response=await fetch(base+'/auth/password/reset/request',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({email:'unknown@example.test'}),signal:AbortSignal.timeout(5000)});
-  assert.equal(response.status,503);await response.text();
+  for(const [path,body] of [
+   ['/auth/email/request',{}],
+   ['/auth/email/confirm',{token:token()}],
+   ['/auth/password/reset/request',{email:'unknown@example.test'}],
+   ['/auth/password/reset/confirm',{token:token(),newPassword:'disposable-disabled-pass-123'}]
+  ]){
+   const response=await fetch(base+path,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(5000)});
+   assert.equal(response.status,503);await response.text();
+  }
   const absent=await fetch(base+'/auth/mailbox',{signal:AbortSignal.timeout(5000)});
   assert.equal(absent.status,404);await absent.text();
  }finally{
@@ -220,4 +227,26 @@ test('reset account budget is shared but does not disclose quota exhaustion or r
  assert.equal(rows[0].token_hash,hash(third.token));
  assert.equal((await resetConfirm(1,third.token)).status,204);
  console.log('ACCOUNT_CHALLENGE_SMOKE '+JSON.stringify({localOnly:true,tokenDigests:true,accountAndPurposeBinding:true,expiry:true,oneTimeConsumption:true,rotationRevocation:true,sharedBudgets:true,genericResetResponse:true}));
+});
+
+test('reset-request IP limit is exact and shared across API replicas, without blocking a separate action',{timeout:30000},async()=>{
+ // Reuse the disposable suite's loopback budget without assuming an
+ // Express IPv4/IPv6 representation or a particular preceding test count.
+ const buckets=['127.0.0.1','::ffff:127.0.0.1','::1'].map(ip=>hash('account-challenge:reset-request:ip:'+ip));
+ const readBudget=async()=> (await pool.query('SELECT hits FROM request_budgets WHERE bucket=ANY($1::char(64)[]) AND expires_at>clock_timestamp()',[buckets])).rows;
+ const previous=await readBudget();
+ assert.equal(previous.length,1);
+ const remaining=12-Number(previous[0].hits);
+ assert.ok(remaining>0&&remaining<=12);
+ const count=(await messages()).length;
+ for(let i=0;i<remaining;i++)accepted(await resetRequest(i%2,'unknown_'+randomUUID()+'@example.test'));
+ const full=await readBudget();
+ assert.equal(full.length,1);assert.equal(Number(full[0].hits),12);
+ for(const i of [0,1]){
+  const response=await resetRequest(i,'unknown_'+randomUUID()+'@example.test');
+  assert.equal(response.status,429);assert.equal(response.cookie,undefined);
+ }
+ assert.equal((await messages()).length,count);
+ // The reset confirmation budget is distinct from the issuance budget.
+ assert.equal((await resetConfirm(1,token())).status,400);
 });

@@ -35,7 +35,27 @@ test('private loopback exporter counts bounded routes without exposing request d
    const response=await fetchWithDeadline(api+'/api/v1'+path);
    assert.equal(response.status,status);await response.text();
   }
+  // Denied requests must still use fixed labels. Never put query strings,
+  // submitted identifiers, credentials, or bearer proofs in a series label.
+  const recoveryRoutes=[
+   ['/auth/password/change','password_change'],
+   ['/auth/email/request','email_verify_request'],
+   ['/auth/email/confirm','email_verify_confirm'],
+   ['/auth/password/reset/request','password_reset_request'],
+   ['/auth/password/reset/confirm','password_reset_confirm']
+  ];
+  for(const [path] of recoveryRoutes){
+   const response=await fetchWithDeadline(api+'/api/v1'+path+'?private='+sentinel,{
+    method:'POST',headers:{Origin:'https://untrusted.invalid','Content-Type':'application/json'},
+    body:JSON.stringify({email:sentinel+'@example.test',token:sentinel,newPassword:sentinel})
+   });
+   assert.equal(response.status,403);await response.text();
+  }
   const measured=await scrape();
+  for(const [,label] of recoveryRoutes){
+   assert.equal(value(measured,'arena_http_requests_total{route="'+label+'",status="4xx"}'),1);
+   assert.equal(value(measured,'arena_http_request_duration_seconds_count{route="'+label+'"}'),1);
+  }
   assert.equal(value(measured,'arena_http_requests_total{route="health",status="2xx"}'),1);
   assert.equal(value(measured,'arena_http_requests_total{route="profile",status="4xx"}'),1);
   assert.equal(value(measured,'arena_http_requests_total{route="game_snapshot",status="4xx"}'),1);
