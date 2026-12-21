@@ -63,6 +63,15 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  const scene=new THREE.Scene();scene.background=new THREE.Color('#fff1db');scene.fog=new THREE.Fog('#fff1db',23,55);
  const camera=new THREE.PerspectiveCamera(34,1,.1,100);frameBoard(camera,host.clientWidth,host.clientHeight);
  const renderer=new THREE.WebGLRenderer({antialias:true});renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.81;host.append(renderer.domElement);
+ // The directional light is fixed in world space. Orbiting the camera does
+ // not change its shadow map. Refresh it only when shadow casters/materials
+ // or the lighting configuration change.
+ renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
+ let contactsDirty=true,contextLost=false;
+ // Development-only counters measure work requested, not GPU timing/FPS.
+ const metrics={frames:0,shadowUpdates:0,contactUpdates:0};
+ function invalidateShadows(){renderer.shadowMap.needsUpdate=true;}
+ function invalidateGeometry(){contactsDirty=true;invalidateShadows();}
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
  const reflection=pmrem.fromScene(studio,.04);scene.environment=reflection.texture;scene.environmentIntensity=.48;studio.dispose();pmrem.dispose();
  host.dataset.assets='loading';const assetStatus=document.getElementById('asset-status');
@@ -123,6 +132,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   }
   for(const [obj,info] of frameMaterials)obj.material=original?info.original:info.trim?skinFrame:skinDark;
   host.dataset.boardTheme=theme.id;
+  invalidateShadows();
   if(last)highlight(last.selected,last.legal,true);else requestFrame();
  }
  function setTheme(next){
@@ -150,6 +160,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
    trayPieces.add(root);
   });
   markCaptured(host,visibleCaptures);
+  invalidateShadows();
  }
  // One instanced contact shadow per base. Keep it on the stone during jumps.
  const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
@@ -243,23 +254,40 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  });
  let framePending=false;
  function requestFrame(){
-  if(framePending)return;
+  if(framePending||document.hidden||contextLost)return;
   framePending=true;
   requestAnimationFrame(time=>{
    framePending=false;
-   if(!host.clientWidth||!host.clientHeight)return;
+   if(document.hidden||contextLost||!host.clientWidth||!host.clientHeight)return;
    advanceMotion(time);
-   updateContacts();
+   if(contactsDirty){
+    updateContacts();contactsDirty=false;
+    if(import.meta.env.DEV)metrics.contactUpdates++;
+   }
    controls.update();
    print.update(preferences.coordinates,black);
    overlay.draw(camera);
+   if(import.meta.env.DEV&&renderer.shadowMap.enabled&&renderer.shadowMap.needsUpdate)metrics.shadowUpdates++;
    renderer.render(scene,camera);
+   if(import.meta.env.DEV){
+    metrics.frames++;
+    host.dataset.renderFrames=String(metrics.frames);
+    host.dataset.shadowUpdates=String(metrics.shadowUpdates);
+    host.dataset.contactUpdates=String(metrics.contactUpdates);
+   }
    if(activeMotion)requestFrame();
   });
  }
+ // Keep demand-driven rendering suspended in background tabs. ResizeObserver
+ // handles the hidden lobby/2D view; visibilitychange wakes a visible board.
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestFrame();});
  controls.addEventListener('change',()=>{overlay.invalidate();requestFrame();});
- renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();onContextLost();});
- renderer.domElement.addEventListener('webglcontextrestored',requestFrame);
+ renderer.domElement.addEventListener('webglcontextlost',event=>{
+  event.preventDefault();contextLost=true;onContextLost();
+ });
+ renderer.domElement.addEventListener('webglcontextrestored',()=>{
+  contextLost=false;invalidateGeometry();requestFrame();
+ });
  const resize=()=>{
   const w=host.clientWidth,h=host.clientHeight;
   if(!w||!h)return;
@@ -278,6 +306,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   renderer.setPixelRatio(Math.min(devicePixelRatio,cap));
   renderer.shadowMap.enabled=!low;
   daylight.visible=!low;
+  invalidateShadows();
   overlay.invalidate();
   requestFrame();
  }
@@ -289,6 +318,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  let last=null,lastHighlight='',activeMotion=null,queue=[];
  host.dataset.motion='idle';
  function rebuildPieces(position){
+  invalidateGeometry();
   pieces.clear();pieceRoots.clear();trayPieces.clear();
   for(const resource of fallbackResources)resource.dispose();
   fallbackResources.clear();
@@ -332,6 +362,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  }
  function advanceMotion(time){
   const active=activeMotion;if(!active)return;
+  invalidateGeometry();
   if(active.start===null)active.start=time;
   const progress=Math.min(1,(time-active.start)/active.duration);
   for(const {track,root} of active.tracks){
@@ -428,6 +459,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
       }
     });
     scene.remove(fallbackBoard);fallbackBoard.clear();scene.add(artBoard,hall);
+    invalidateGeometry();
     squares.clear();baseMaterials.clear();originalSquares.clear();frameMaterials.clear();targets.length=0;
     for(const [name,obj] of artSquares){squares.set(name,obj);baseMaterials.set(name,obj.material);originalSquares.set(name,obj.material);targets.push(obj);}
     artBoard.traverse(obj=>{if(obj.isMesh&&!obj.userData.square)frameMaterials.set(obj,{original:obj.material,trim:/gilt|lip/i.test(obj.name)});});
@@ -441,7 +473,8 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  loadRoyal();
  function configure(name){
   if(name==='speed'&&preferences.speed==='disabled'&&last)snap(last.board);
-  if(name==='quality'||name==='coordinates')applyPreferences();
+  if(name==='quality')applyPreferences();
+  if(name==='coordinates'){overlay.invalidate();requestFrame();}
  }
  function orient(side){
   if(black===(side==='b'))return;
@@ -449,6 +482,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   black=side==='b';
   if(hallRoot)hallRoot.rotation.y=black?Math.PI:0;
   trays.rotation.y=black?Math.PI:0;
+  invalidateShadows();
   host.dataset.orientation=side;
   resize();
  }
