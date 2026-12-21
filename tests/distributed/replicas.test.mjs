@@ -12,14 +12,14 @@ const workers=[],users=[];
 function launch(){
  return new Promise((resolve,reject)=>{
   const child=fork(new URL('./replica-child.mjs',import.meta.url),[],{
-   env:{...process.env,NODE_ENV:'test',APP_ORIGIN:origin,API_POOL_MAX:'6',API_MAX_INFLIGHT:'64',SHARED_RATE_LIMITS:'1'},
+   env:{...process.env,NODE_ENV:'test',APP_ORIGIN:origin,API_POOL_MAX:'6',API_MAX_INFLIGHT:'64',SHARED_RATE_LIMITS:'1',ARENA_METRICS_PORT:'0'},
    stdio:['ignore','inherit','inherit','ipc']
   });
   workers.push(child);
   const timer=setTimeout(()=>reject(Error('Replica did not start')),20000);
   child.once('error',error=>{clearTimeout(timer);reject(error);});
   child.once('exit',code=>{clearTimeout(timer);reject(Error('Replica exited: '+code));});
-  child.once('message',message=>{clearTimeout(timer);resolve({child,base:'http://127.0.0.1:'+message.port+'/api/v1'});});
+  child.once('message',message=>{clearTimeout(timer);resolve({child,base:'http://127.0.0.1:'+message.port+'/api/v1',metrics:'http://127.0.0.1:'+message.metricsPort+'/metrics'});});
  });
 }
 async function stop(child){
@@ -89,6 +89,10 @@ test('three independent replicas share authoritative state, admission budgets an
   }
   const events=await subscribe(replicas[2],path,b.cookie);
   const second=await subscribe(replicas[2],path,b.cookie);
+  const scrape=async()=>{const response=await fetch(replicas[2].metrics,{signal:AbortSignal.timeout(5000)});assert.equal(response.status,200);return response.text();};
+  const subscribed=await scrape();
+  assert.match(subscribed,/^arena_sse_subscriptions 2$/m);
+  assert.match(subscribed,/^arena_sse_listener_connected 1$/m);
   const capped=await fetch(eventUrl,{headers:{Accept:'text/event-stream',Cookie:b.cookie},signal:AbortSignal.timeout(10000)});
   assert.equal(capped.status,429);await capped.text();await second.close();
   // A rolled-back version change must never escape as a notification.
@@ -108,6 +112,9 @@ test('three independent replicas share authoritative state, admission budgets an
   const state=await (await request(replicas[2],path,{cookie:a.cookie})).json();
   assert.equal(state.version,3);assert.equal(state.moves.length,2);
   assert.deepEqual(await events.next(),{event:'changed',data:{version:3}});
+  const eventMetrics=await scrape();
+  const sent=Number(eventMetrics.match(/^arena_sse_changed_sent_total (\d+)$/m)?.[1]);
+  assert.ok(sent>=2);assert.ok(!eventMetrics.includes(game.id));
   await events.close();
   const budgetKey='replica-test:'+randomUUID();
   const slots=await Promise.all(Array.from({length:30},(_,i)=>budget(replicas[i%3],budgetKey,7)));

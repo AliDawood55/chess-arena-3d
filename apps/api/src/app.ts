@@ -10,6 +10,7 @@ import { Games, GamesController } from './games.js';
 import { Progression, ProgressionController } from './progression.js';
 import { StockfishEngine, AiController } from './ai.js';
 import { GameEvents, GameEventsController } from './game-events.js';
+import { Metrics } from './metrics.js';
 
 @Controller()
 class AccountController {
@@ -49,7 +50,7 @@ class AccountController {
     this.origin(req);await this.accounts.logout(this.token(req));res.clearCookie(this.settings.cookieName,this.cookie());
   }
 }
-@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents]})
+@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics]})
 class AppModule {}
 
 export async function startApp(port=3000,host='127.0.0.1'){
@@ -59,9 +60,11 @@ export async function startApp(port=3000,host='127.0.0.1'){
   if(settings.proxyIp)app.getHttpAdapter().getInstance().set('trust proxy',settings.proxyIp);
   else if(process.env.TRUST_LOOPBACK_PROXY==='1')app.getHttpAdapter().getInstance().set('trust proxy','loopback');
   app.setGlobalPrefix('api/v1');
-  app.use(boundary(app.get(Database)));
+  const metrics=app.get(Metrics);
+  app.use(boundary(app.get(Database),metrics));
   const server=app.getHttpServer();
   server.headersTimeout=10000;server.requestTimeout=20000;server.keepAliveTimeout=5000;
   await app.listen(port,host);
+  try{await metrics.start();}catch(error){await app.close();throw error;}
   return app;
 }

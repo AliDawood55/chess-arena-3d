@@ -3,6 +3,7 @@ import {json} from 'express';
 import {createHash,randomUUID} from 'node:crypto';
 import {config} from './config.js';
 import type {Database} from './database.js';
+import type {Metrics} from './metrics.js';
 
 // Atomic shared counters for production replicas. Parameters contain no raw identities.
 export async function consume(db:Database,key:string,limit:number,seconds:number){
@@ -16,11 +17,12 @@ export async function consume(db:Database,key:string,limit:number,seconds:number
   return result.rowCount===1;
 }
 
-export function boundary(db:Database){
+export function boundary(db:Database,metrics:Metrics){
   const settings=config();
   const parse=json({limit:'16kb',inflate:false,strict:true});
   let inflight=0;
   return async(req:Request,res:Response,next:NextFunction)=>{
+    metrics.observe(req,res);
     const requestId=randomUUID();
     res.set({
       'X-Request-Id':requestId,'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
@@ -35,6 +37,7 @@ export function boundary(db:Database){
     // lightweight liveness route so overload does not trigger restart loops.
     if(req.method==='GET'&&req.path==='/api/v1/health')return next();
     if(inflight>=settings.maxInflight){
+      metrics.rejectAdmission();
       res.set('Retry-After','1');
       return res.status(503).json({message:'Service busy. Retry shortly.'});
     }
