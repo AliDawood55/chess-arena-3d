@@ -11,6 +11,7 @@ import {exportMatchPgn} from './pgn.js';
 import {DEFAULT_BOARD} from './board-themes.js';
 import {setupBoardCollection} from './board-collection.js';
 import {formatClock} from './match-clock.js';
+import {capturedPieces} from './captured-pieces.js';
 const $=id=>document.getElementById(id);
 let game=createGame(),selected=null,pending=null,botJob=null,botEngine='',board,board3d,board2d,boardLoading=null,boardUnavailable=false;
 let playing=false,matchMode='local',signedIn=false,accountReady=false,pendingFriend=false;
@@ -105,6 +106,11 @@ function updateClockDisplay(){
      if(output.textContent!==text)output.textContent=text;
      box.classList.toggle('clock-running',clock.running===color[0]);
      box.classList.toggle('clock-low',clock.running===color[0]&&ms<=10000);
+     const press=friend.canPressClock(color[0]);
+     box.disabled=!press;
+     box.classList.toggle('clock-press-ready',press);
+     box.querySelector('.clock-press-label').hidden=!press;
+     box.setAttribute('aria-label',(color==='white'?'White':'Black')+(press?' — press to end your turn':' chess clock'));
    }
  }
  if(show&&clock.running){if(clockTimer===null)clockTimer=setInterval(updateClockDisplay,200);}
@@ -121,15 +127,22 @@ function render(){
    else if(online.state==='finished'){
      heading=online.result==='1-0'?'White wins':online.result==='0-1'?'Black wins':online.result==='1/2-1/2'?'Draw':'Match cancelled';
      detail=online.reason==='resign'?'A player resigned.':online.reason==='checkmate'?'Checkmate.':online.reason==='draw'?'Draw.':online.reason==='timeout'?'Time expired.':'Invitation cancelled.';
+   }else if(online.awaitingClockPress){
+     const owner=online.clock?.running==='w'?'White':'Black';
+     heading=online.clock?.running===online.myColor?'Press your clock':'Waiting for '+owner+' clock';
+     detail='The move is saved. The moving player must press their clock to complete the turn.';
    }else detail=(friend.canMove(game.turn())?'Your turn.':'Waiting for your opponent.')+(state.check?' Check!':'');
  }
  $('status').textContent=heading;$('detail').textContent=detail;
  const online=isFriend()?friend.snapshot():null;
  $('white-player').textContent=isBot()?'You':online?.white||'White';
  $('black-player').textContent=isBot()?'Computer':online?.black||(isFriend()?'Waiting for friend':'Black');
- const active=!state.over&&(!isFriend()||online?.state==='active');
+ const active=!state.over&&(!isFriend()||online?.state==='active'&&!online.awaitingClockPress);
  $('white-turn').hidden=!(active&&game.turn()==='w');$('black-turn').hidden=!(active&&game.turn()==='b');
  $('bot-engine').hidden=!isBot();$('bot-engine').textContent=botJob?'Computer is thinking…':botEngine||'Advanced play uses the strongest available opponent.';
+ const history=game.history({verbose:true}),taken=capturedPieces(history);
+ const captureLabel='Captured pieces: Black '+taken.b.length+', White '+taken.w.length;
+ if($('capture-status').textContent!==captureLabel)$('capture-status').textContent=captureLabel;
  const moves=game.history();$('moves').replaceChildren();for(let i=0;i<moves.length;i+=2){const li=document.createElement('li');li.textContent=moves[i]+'   '+(moves[i+1]||'');$('moves').append(li);}$('moves').scrollTop=$('moves').scrollHeight;$('count').textContent=String(moves.length);
  $('export-pgn').disabled=!(moves.length||(online?.state==='finished'&&online.result));
  $('undo').disabled=isFriend()||!moves.length||!!pending;$('new-game').disabled=isFriend();$('difficulty').disabled=!isBot();$('difficulty-controls').hidden=!isBot();$('local-actions').hidden=isFriend();
@@ -145,13 +158,15 @@ function render(){
  const label=state.reason==='checkmate'?heading+' · Checkmate':online?.reason==='timeout'?heading+' · Time':turn+check;
  updateClockDisplay();
  const connection=!navigator.onLine?'Offline':friend.connection()||(online?.opponentPresent===false?'Opponent away':'');
- const note=online?.state==='active'?[(online.myColor==='w'?'You play White':'You play Black'),connection].filter(Boolean).join(' · '):'';
+ const note=online?.state==='active'?[(online.myColor==='w'?'You play White':'You play Black'),connection,online.clockMode==='manual'&&online.awaitingClockPress?friend.clockMessage():null].filter(Boolean).join(' · '):'';
  $('match-notice').hidden=!note;
  $('match-notice').textContent=note;
  board?.orient(online?.myColor||'w');
  if($('turn-chip').textContent!==label)$('turn-chip').textContent=label;
- board?.update(game.board(),selected,selected?legalMoves(game,selected).map(m=>m.to):[],game.history({verbose:true}));
+ board?.update(game.board(),selected,selected?legalMoves(game,selected).map(m=>m.to):[],history);
 }
+$('white-clock-box').addEventListener('click',()=>friend.pressClock('w'));
+$('black-clock-box').addEventListener('click',()=>friend.pressClock('b'));
 function cancelBot(){if(botJob){botJob.abort();botJob=null;}}
 async function scheduleBot(){
   cancelBot();if(!isBot()||game.turn()!=='b'||game.isGameOver())return;
