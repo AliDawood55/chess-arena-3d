@@ -9,6 +9,7 @@ import { Database } from './database.js';
 import { Games, GamesController } from './games.js';
 import { Progression, ProgressionController } from './progression.js';
 import { StockfishEngine, AiController } from './ai.js';
+import { GameEvents, GameEventsController } from './game-events.js';
 
 @Controller()
 class AccountController {
@@ -48,7 +49,7 @@ class AccountController {
     this.origin(req);await this.accounts.logout(this.token(req));res.clearCookie(this.settings.cookieName,this.cookie());
   }
 }
-@Module({controllers:[AccountController,GamesController,ProgressionController,AiController],providers:[Database,Accounts,Games,Progression,StockfishEngine]})
+@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents]})
 class AppModule {}
 
 export async function startApp(port=3000,host='127.0.0.1'){
