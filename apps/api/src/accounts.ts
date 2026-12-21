@@ -4,6 +4,8 @@ import * as argon2 from 'argon2';
 import type { PoolClient } from 'pg';
 import { Database } from './database.js';
 import { SESSION_MS } from './config.js';
+import { consume } from './http.js';
+import {LocalAccountMail,type AccountMessage,type ChallengePurpose} from './account-mail.js';
 
 type UserRow = { id:string; username:string; email:string; password_hash:string; created_at:Date; verified_at:Date|null };
 type Fields = Record<string,unknown>;
@@ -29,12 +31,13 @@ function profile(row:UserRow) {
 @Injectable()
 export class Accounts {
   private hashes=0;
+  private readonly mail=new LocalAccountMail();
   private readonly attempts=new Map<string,{count:number;until:number}>();
   private nextSweep=0;
   constructor(private readonly db:Database) {}
   async ready(){
     try{
-      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p LIMIT 0');
+      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
   }
   limit(ip:string) {
@@ -62,6 +65,18 @@ export class Accounts {
     try{await client.query('BEGIN');const value=await fn(client);await client.query('COMMIT');return value;}
     catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
   }
+  // Serialize credential updates, session issuance and account-wide
+  // revocation on the same user row. Never hold the lock during Argon2.
+  private async lockUser(client:PoolClient,id:string):Promise<UserRow>{
+    const {rows}=await client.query<UserRow>('SELECT * FROM users WHERE id=$1 FOR UPDATE',[id]);
+    if(!rows[0])throw new UnauthorizedException('Sign in first');
+    return rows[0];
+  }
+  private async requireLockedSession(client:PoolClient,userId:string,token:string|null){
+    if(!token||!tokenPattern.test(token))throw new UnauthorizedException('Sign in first');
+    const result=await client.query('SELECT 1 FROM sessions WHERE token_hash=$1 AND user_id=$2 AND expires_at>clock_timestamp() FOR UPDATE',[digest(token),userId]);
+    if(result.rowCount!==1)throw new UnauthorizedException('Sign in first');
+  }
   async register(input:unknown,oldToken:string|null) {
     const data=fields(input);const username=typeof data.username==='string'?data.username.trim():'';
     const email=emailOf(data.email);const password=data.password;
@@ -87,8 +102,150 @@ export class Accounts {
       return argon2.verify(user.password_hash,password);
     });
     if(!user||!ok)throw new UnauthorizedException('Invalid email or password');
-    const token=await this.transaction(client=>this.newSession(client,user.id,oldToken));
-    return {user:profile(user),token};
+    return this.transaction(async client=>{
+      const current=await this.lockUser(client,user.id);
+      // The verified hash was read before the expensive Argon2 operation.
+      // A password rotation may have committed during that interval. Do not
+      // issue a fresh session using proof of a now-invalid credential.
+      if(current.password_hash!==user.password_hash||current.email!==email)throw new UnauthorizedException('Invalid email or password');
+      return {user:profile(current),token:await this.newSession(client,current.id,oldToken)};
+    });
+  }
+  async changePassword(input:unknown,token:string|null){
+    const data=fields(input),currentPassword=data.currentPassword,newPassword=data.newPassword;
+    if(Object.keys(data).length!==2||!validPassword(currentPassword)||!validPassword(newPassword)){
+      throw new BadRequestException('Provide currentPassword and a new 12–256 character password');
+    }
+    if(currentPassword===newPassword)throw new BadRequestException('Choose a different new password');
+    const user=await this.me(token);
+    // Authenticated account-wide budget, independent of source IP, session
+    // or replica. Count before expensive verification; fail closed on DB loss.
+    let allowed:boolean;
+    try{allowed=await consume(this.db,'password-change:'+user.id,5,900);}
+    catch{throw new ServiceUnavailableException('Service temporarily unavailable');}
+    if(!allowed)throw new HttpException('Too many attempts. Try again later.',429);
+    const {rows}=await this.db.pool.query<Pick<UserRow,'password_hash'>>('SELECT password_hash FROM users WHERE id=$1',[user.id]);
+    const observed=rows[0]?.password_hash;
+    if(!observed)throw new UnauthorizedException('Sign in first');
+    const hash=await this.withHash(async()=>{
+      if(!await argon2.verify(observed,currentPassword))throw new UnauthorizedException('Current password is incorrect');
+      return argon2.hash(newPassword,options);
+    });
+    return this.transaction(async client=>{
+      const locked=await this.lockUser(client,user.id);
+      if(locked.password_hash!==observed)throw new UnauthorizedException('Sign in first');
+      await this.requireLockedSession(client,locked.id,token);
+      await client.query('UPDATE users SET password_hash=$2 WHERE id=$1',[locked.id,hash]);
+      // Atomic replacement: the password and all prior sessions either
+      // change together or not at all. Only the requester receives a new
+      // session. No verification, rating or profile fields are changed.
+      await client.query('DELETE FROM sessions WHERE user_id=$1',[locked.id]);
+      await client.query('DELETE FROM account_challenges WHERE user_id=$1',[locked.id]);
+      return {user:profile(locked),token:await this.newSession(client,locked.id,null)};
+    });
+  }
+  private async challengeBudget(key:string,limit:number,seconds:number){
+    try{return await consume(this.db,'account-challenge:'+key,limit,seconds);}
+    catch{throw new ServiceUnavailableException('Service temporarily unavailable');}
+  }
+  private async challengeAdmission(action:'verify-request'|'verify-confirm'|'reset-request'|'reset-confirm',ip:string){
+    const directory=await this.mail.directory();
+    const limit=action.endsWith('request')?12:30;
+    // Always use a shared IP budget, including local opt-in delivery.
+    if(!await this.challengeBudget(action+':ip:'+ip,limit,900)){
+      throw new HttpException('Too many attempts. Try again later.',429);
+    }
+    return directory;
+  }
+  private async issueChallenge(client:PoolClient,user:UserRow,purpose:ChallengePurpose):Promise<AccountMessage>{
+    const token=randomBytes(32).toString('hex'),lifetime=purpose==='verify_email'?1800:900;
+    // Caller owns the user row lock. Any new proof of this purpose replaces
+    // the previous one; credential rotation revokes both purposes.
+    const {rows}=await client.query<{expires_at:Date}>(`
+      INSERT INTO account_challenges(user_id,purpose,email,token_hash,created_at,expires_at)
+      VALUES($1,$2,$3,$4,statement_timestamp(),statement_timestamp()+$5*interval '1 second')
+      ON CONFLICT(user_id,purpose) DO UPDATE SET
+        email=excluded.email,token_hash=excluded.token_hash,
+        created_at=excluded.created_at,expires_at=excluded.expires_at
+      RETURNING expires_at
+    `,[user.id,purpose,user.email,digest(token),lifetime]);
+    return {recipient:user.email,purpose,token,expiresAt:rows[0].expires_at.toISOString()};
+  }
+  private invalidChallenge(){return new BadRequestException('Invalid or expired account token');}
+  private async consumeChallenge(client:PoolClient,user:UserRow,purpose:ChallengePurpose,token:string){
+    const result=await client.query('DELETE FROM account_challenges WHERE user_id=$1 AND purpose=$2 AND email=$3 AND token_hash=$4 AND expires_at>clock_timestamp() RETURNING user_id',[user.id,purpose,user.email,digest(token)]);
+    if(result.rowCount!==1)throw this.invalidChallenge();
+  }
+  async requestEmailVerification(input:unknown,session:string|null,ip:string){
+    const directory=await this.challengeAdmission('verify-request',ip);
+    if(Object.keys(fields(input)).length)throw new BadRequestException('No verification request fields accepted');
+    const user=await this.me(session);
+    if(user.emailVerified)return;
+    if(!await this.challengeBudget('verify-user:'+user.id,3,3600)){
+      throw new HttpException('Too many attempts. Try again later.',429);
+    }
+    const message=await this.transaction(async client=>{
+      const locked=await this.lockUser(client,user.id);
+      await this.requireLockedSession(client,locked.id,session);
+      return locked.verified_at?null:this.issueChallenge(client,locked,'verify_email');
+    });
+    // The token is committed before delivery. A transport failure never
+    // marks the email verified; a later bounded request can replace it.
+    if(message)await this.mail.send(directory,message);
+  }
+  async confirmEmailVerification(input:unknown,session:string|null,ip:string){
+    await this.challengeAdmission('verify-confirm',ip);
+    const data=fields(input),token=data.token;
+    if(Object.keys(data).length!==1||typeof token!=='string'||!tokenPattern.test(token))throw this.invalidChallenge();
+    const user=await this.me(session);
+    return this.transaction(async client=>{
+      const locked=await this.lockUser(client,user.id);
+      await this.requireLockedSession(client,locked.id,session);
+      await this.consumeChallenge(client,locked,'verify_email',token);
+      const {rows}=await client.query<UserRow>('UPDATE users SET verified_at=COALESCE(verified_at,clock_timestamp()) WHERE id=$1 RETURNING *',[locked.id]);
+      return profile(rows[0]);
+    });
+  }
+  async requestPasswordReset(input:unknown,ip:string){
+    const directory=await this.challengeAdmission('reset-request',ip);
+    const data=fields(input),email=emailOf(data.email);
+    if(Object.keys(data).length!==1||!email)throw new BadRequestException('Provide a valid email');
+    const {rows}=await this.db.pool.query<Pick<UserRow,'id'>>('SELECT id FROM users WHERE email=$1',[email]);
+    const user=rows[0];
+    // Known/unknown addresses, account-specific quota exhaustion and
+    // local delivery failure all have the same accepted response. This
+    // does not establish identical timing or fully prevent enumeration.
+    if(!user||!await this.challengeBudget('reset-user:'+user.id,3,3600))return;
+    const message=await this.transaction(async client=>{
+      const {rows}=await client.query<UserRow>('SELECT * FROM users WHERE id=$1 FOR UPDATE',[user.id]);
+      const locked=rows[0];
+      if(!locked||locked.email!==email)return null;
+      return this.issueChallenge(client,locked,'reset_password');
+    });
+    if(message){
+      try{await this.mail.send(directory,message);}
+      catch{console.error('Local account recovery delivery failed');}
+    }
+  }
+  async confirmPasswordReset(input:unknown,ip:string){
+    await this.challengeAdmission('reset-confirm',ip);
+    const data=fields(input),token=data.token,newPassword=data.newPassword;
+    if(Object.keys(data).length!==2||typeof token!=='string'||!tokenPattern.test(token)||!validPassword(newPassword)){
+      throw new BadRequestException('Provide a valid reset token and new 12–256 character password');
+    }
+    const {rows}=await this.db.pool.query<{user_id:string}>("SELECT user_id FROM account_challenges WHERE token_hash=$1 AND purpose='reset_password' AND expires_at>clock_timestamp()",[digest(token)]);
+    if(!rows[0])throw this.invalidChallenge();
+    // Expensive hashing stays outside the transaction and existing
+    // per-process concurrency cap still applies.
+    const hash=await this.withHash(()=>argon2.hash(newPassword,options));
+    await this.transaction(async client=>{
+      const locked=await this.lockUser(client,rows[0].user_id);
+      await this.consumeChallenge(client,locked,'reset_password',token);
+      await client.query('UPDATE users SET password_hash=$2 WHERE id=$1',[locked.id,hash]);
+      await client.query('DELETE FROM sessions WHERE user_id=$1',[locked.id]);
+      await client.query('DELETE FROM account_challenges WHERE user_id=$1',[locked.id]);
+      // No automatic login and no change to email verification or rewards.
+    });
   }
   async me(token:string|null) {
     if(!token||!tokenPattern.test(token))throw new UnauthorizedException('Sign in first');
@@ -98,7 +255,11 @@ export class Accounts {
   }
   async logoutAll(token:string|null){
     const user=await this.me(token);
-    await this.db.pool.query('DELETE FROM sessions WHERE user_id=$1',[user.id]);
+    await this.transaction(async client=>{
+      await this.lockUser(client,user.id);
+      await this.requireLockedSession(client,user.id,token);
+      await client.query('DELETE FROM sessions WHERE user_id=$1',[user.id]);
+    });
   }
   async logout(token:string|null){
     if(token&&tokenPattern.test(token))await this.db.pool.query('DELETE FROM sessions WHERE token_hash=$1',[digest(token)]);

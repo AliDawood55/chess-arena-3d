@@ -1,0 +1,134 @@
+import test,{before,after,afterEach} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID,createHash} from 'node:crypto';
+import pg from 'pg';
+import {startApp} from '../dist/app.js';
+
+const origin=process.env.APP_ORIGIN||'http://localhost:5173';
+const apps=[],bases=[],players=[];
+let pool;
+async function request(i,path,{player,body,allowedOrigin=origin}={}){
+ const response=await fetch(bases[i]+path,{
+  method:body===undefined?'GET':'POST',
+  headers:{...(player?{Cookie:player.cookie}:{}),...(body===undefined?{}:{Origin:allowedOrigin,'Content-Type':'application/json'})},
+  ...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(12000)
+ });
+ assert.equal(response.headers.get('cache-control'),'no-store');
+ const raw=await response.text();
+ return {status:response.status,data:raw?JSON.parse(raw):null,cookie:response.headers.get('set-cookie')?.split(';')[0]};
+}
+async function player(i=0){
+ const suffix=randomUUID().slice(0,8),credentials={username:'Queue_'+suffix,email:'queue_'+suffix+'@example.test',password:'disposable-queue-password-123'};
+ const r=await request(i,'/auth/register',{body:credentials});
+ assert.equal(r.status,201);assert.ok(r.cookie);
+ const p={id:r.data.id,cookie:r.cookie,...credentials};players.push(p);return p;
+}
+const join=(i,p,id,preset='5+3')=>request(i,'/matchmaking/join',{player:p,body:{requestId:id,timeControl:preset}});
+const cancel=(i,p,id)=>request(i,'/matchmaking/cancel',{player:p,body:{requestId:id}});
+const status=(i,p,id)=>request(i,'/matchmaking/'+id,{player:p});
+function check(r,state){assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.state,state);return r.data;}
+before(async()=>{
+ pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:4});
+ for(let i=0;i<2;i++){const app=await startApp(0);apps.push(app);bases.push('http://127.0.0.1:'+app.getHttpServer().address().port+'/api/v1');}
+});
+afterEach(async()=>{
+ const ids=players.splice(0).map(p=>p.id);
+ if(!ids.length)return;
+ await pool.query('DELETE FROM games WHERE white_id=ANY($1::uuid[]) OR black_id=ANY($1::uuid[])',[ids]);
+ await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[ids]);
+ const buckets=ids.flatMap(id=>['join','cancel'].map(action=>createHash('sha256').update('matchmaking:'+action+':'+id).digest('hex')));
+ await pool.query('DELETE FROM request_budgets WHERE bucket=ANY($1::char(64)[])',[buckets]);
+});
+after(async()=>{try{await Promise.all(apps.map(app=>app.close()));}finally{if(pool)await pool.end();}});
+
+test('two APIs match once, preserve request IDs, authorize access, and play a real timed casual game',{timeout:30000},async()=>{
+ const a=await player(0),b=await player(1),outsider=await player(0),ta=randomUUID(),tb=randomUUID();
+ assert.equal((await join(0,null,ta)).status,401);
+ assert.equal((await request(0,'/matchmaking/join',{player:a,body:{requestId:ta,timeControl:'5+3'},allowedOrigin:'https://invalid.example'})).status,403);
+ assert.equal((await request(0,'/matchmaking/join',{player:a,body:{requestId:ta,timeControl:'5+3',rated:true}})).status,400);
+ assert.equal((await join(0,a,ta,'untimed')).status,400);
+ check(await join(0,a,ta),'waiting');
+ check(await join(1,a,ta),'waiting');
+ assert.equal((await join(1,a,ta,'3+2')).status,409);
+ assert.equal((await join(1,a,randomUUID())).status,409);
+ assert.equal((await status(1,outsider,ta)).status,404);
+ const responses=await Promise.all([join(0,b,tb),join(1,b,tb),join(1,a,ta)]);
+ assert.ok(responses.every(r=>r.status===200),JSON.stringify(responses));
+ const ma=check(await status(0,a,ta),'matched'),mb=check(await status(1,b,tb),'matched');
+ assert.equal(ma.gameId,mb.gameId);assert.ok(ma.gameId);
+ assert.equal(check(await cancel(1,a,ta),'matched').gameId,ma.gameId);
+ assert.equal((await join(0,a,randomUUID())).status,409);
+ const count=await pool.query("SELECT count(*)::int n FROM games WHERE competition='casual' AND (white_id=$1 OR black_id=$1)",[a.id]);
+ assert.equal(count.rows[0].n,1);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM game_invites WHERE game_id=$1',[ma.gameId])).rows[0].n,0);
+ const path='/games/'+ma.gameId;
+ assert.equal((await request(0,path,{player:outsider})).status,404);
+ const ga=(await request(0,path,{player:a})).data,gb=(await request(1,path,{player:b})).data;
+ assert.equal(ga.state,'active');assert.equal(ga.competition,'casual');assert.equal(ga.rated,false);
+ assert.equal(ga.clockMode,'automatic');assert.equal(ga.clock.initialMs,300000);assert.equal(ga.clock.incrementMs,3000);
+ assert.notEqual(ga.myColor,gb.myColor);
+ const white=ga.myColor==='w'?a:b,black=white===a?b:a;
+ assert.equal((await request(1,path+'/moves',{player:black,body:{from:'e7',to:'e5',expectedVersion:ga.version,clientMoveId:randomUUID()}})).status,403);
+ const moved=await request(0,path+'/moves',{player:white,body:{from:'e2',to:'e4',expectedVersion:ga.version,clientMoveId:randomUUID()}});
+ assert.equal(moved.status,200);assert.equal(moved.data.moves[0].san,'e4');assert.equal(moved.data.clock.running,'b');
+ const end=await request(1,path+'/resign',{player:black,body:{expectedVersion:moved.data.version}});
+ assert.equal(end.status,200);assert.equal(end.data.state,'finished');
+ const p=(await request(0,'/me/progression',{player:white})).data;
+ assert.deepEqual(p.casual,{played:1,wins:1,losses:0,draws:0});
+ assert.equal(p.ranked.gamesPlayed,0);assert.equal(p.ranked.enabled,false);assert.equal(p.rewards.xp,0);assert.equal(p.rewards.coins,0);
+ check(await join(0,a,randomUUID()),'waiting');
+});
+
+test('incompatible presets, cancellation and expired tickets never create a game',{timeout:30000},async()=>{
+ const a=await player(0),b=await player(1),ta=randomUUID(),tb=randomUUID();
+ check(await join(0,a,ta,'3+2'),'waiting');
+ check(await join(1,b,tb,'10+5'),'waiting');
+ check(await cancel(1,a,ta),'cancelled');
+ check(await join(0,a,ta,'3+2'),'cancelled');
+ await pool.query("UPDATE matchmaking_tickets SET created_at=now()-interval '3 minutes',expires_at=now()-interval '1 minute' WHERE user_id=$1 AND request_id=$2",[b.id,tb]);
+ check(await status(0,b,tb),'expired');
+ const next=randomUUID();
+ check(await join(0,b,next,'3+2'),'waiting');
+ check(await join(1,b,tb,'10+5'),'expired');
+ assert.equal((await pool.query('SELECT count(*)::int n FROM games WHERE white_id=ANY($1::uuid[]) OR black_id=ANY($1::uuid[])',[[a.id,b.id]])).rows[0].n,0);
+});
+
+test('revoked originating sessions cannot match and a new login can search',{timeout:30000},async()=>{
+ const a=await player(0),b=await player(1),ta=randomUUID(),tb=randomUUID();
+ check(await join(0,a,ta),'waiting');
+ assert.equal((await request(1,'/auth/logout-all',{player:a,body:{}})).status,204);
+ assert.equal((await status(0,a,ta)).status,401);
+ check(await join(1,b,tb),'waiting');
+ const login=await request(1,'/auth/login',{body:{email:a.email,password:a.password}});
+ assert.equal(login.status,200);a.cookie=login.cookie;
+ check(await status(0,a,ta),'cancelled');
+ const next=randomUUID();
+ const matched=check(await join(0,a,next),'matched');
+ assert.equal(check(await status(1,b,tb),'matched').gameId,matched.gameId);
+});
+
+test('cancel versus match has one atomic outcome, never a hidden resignation',{timeout:30000},async()=>{
+ const a=await player(0),b=await player(1),ta=randomUUID(),tb=randomUUID();
+ check(await join(0,a,ta),'waiting');
+ const [c,j]=await Promise.all([cancel(0,a,ta),join(1,b,tb)]);
+ assert.equal(c.status,200);assert.equal(j.status,200);
+ const sa=await status(0,a,ta),sb=await status(1,b,tb);
+ if(sa.data.state==='matched'){
+  assert.equal(sb.data.state,'matched');assert.equal(c.data.state,'matched');assert.equal(sa.data.gameId,sb.data.gameId);
+  assert.equal((await request(1,'/games/'+sa.data.gameId,{player:b})).data.state,'active');
+ }else{
+  check(sa,'cancelled');check(sb,'waiting');assert.equal(c.data.gameId,null);
+ }
+});
+
+test('shared private seat cap is rechecked before matching a waiting opponent',{timeout:30000},async()=>{
+ const a=await player(0),b=await player(1),ta=randomUUID(),tb=randomUUID();
+ check(await join(0,a,ta),'waiting');
+ for(let i=0;i<5;i++){
+  const room=await request(i%2,'/games',{player:a,body:{}});
+  assert.equal(room.status,201);
+ }
+ check(await join(1,b,tb),'waiting');
+ assert.equal((await join(0,a,ta)).status,409);
+ assert.equal((await pool.query("SELECT count(*)::int n FROM games WHERE competition='casual' AND (white_id=$1 OR black_id=$1)",[a.id])).rows[0].n,0);
+});

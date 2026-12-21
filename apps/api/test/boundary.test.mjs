@@ -41,7 +41,11 @@ test('overload gate bounds admitted work and does not double-release slots',asyn
   assert.equal(config().maxInflight,8);
   process.env.API_MAX_INFLIGHT='0';assert.throws(config,/API_MAX_INFLIGHT/);
   process.env.API_MAX_INFLIGHT='8';
-  const middleware=boundary({}),responses=[];
+  // Inject the required metrics collaborator explicitly, like startApp.
+  // Its spies verify that the overload path records each rejection.
+  let observed=0,rejected=0;
+  const metrics={observe(){observed++;},rejectAdmission(){rejected++;}};
+  const middleware=boundary({},metrics),responses=[];
   let admitted=0;
   function response(){
    const res=new EventEmitter();res.statusCode=200;res.headers={};
@@ -57,5 +61,8 @@ test('overload gate bounds admitted work and does not double-release slots',asyn
   responses[0].emit('finish');responses[0].emit('close');
   assert.equal((await send()).statusCode,200);
   assert.equal((await send()).statusCode,503);
+  assert.equal(admitted,10);
+  assert.equal(observed,12);
+  assert.equal(rejected,2);
  }finally{if(original===undefined)delete process.env.API_MAX_INFLIGHT;else process.env.API_MAX_INFLIGHT=original;}
 });
