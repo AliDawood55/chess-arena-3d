@@ -6,6 +6,8 @@ import type { Request } from 'express';
 import { Chess } from 'chess.js';
 import { Accounts } from './accounts.js';
 import { config } from './config.js';
+import { Database } from './database.js';
+import { consume } from './http.js';
 
 const limits={easy:{skill:2,milliseconds:180},medium:{skill:8,milliseconds:400},hard:{skill:20,milliseconds:900}} as const;
 type Difficulty=keyof typeof limits;
@@ -35,6 +37,8 @@ function readPosition(input:unknown){
 
 @Injectable()
 export class StockfishEngine implements OnModuleDestroy{
+  constructor(private readonly db:Database){}
+  private readonly settings=config();
   private readonly path=process.env.STOCKFISH_PATH?.trim()||'';
   private readonly children=new Set<ChildProcessWithoutNullStreams>();
   private readonly users=new Map<string,{count:number;until:number}>();
@@ -53,8 +57,12 @@ export class StockfishEngine implements OnModuleDestroy{
   }
   async choose(user:string,input:unknown){
     if(!this.configured())throw new ServiceUnavailableException('Stockfish is not configured; use the local bot.');
-    this.limit(user);
     const position=readPosition(input);
+    if(this.settings.sharedLimits){
+      let allowed:boolean;
+      try{allowed=await consume(this.db,'ai-user:'+user,24,60);}catch{throw new ServiceUnavailableException('AI temporarily unavailable');}
+      if(!allowed)throw new HttpException('AI request limit reached',429);
+    }else this.limit(user);
     if(this.children.size>=2)throw new HttpException('AI temporarily busy',429);
     const options=limits[position.difficulty];
     const move=await this.run(position.moves,options.skill,options.milliseconds);

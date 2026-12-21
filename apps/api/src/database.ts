@@ -4,7 +4,7 @@ import { config } from './config.js';
 
 @Injectable()
 export class Database implements OnModuleDestroy {
-  readonly pool = new pg.Pool({ connectionString: config().databaseUrl, max: 10, connectionTimeoutMillis: 5000, statement_timeout: 8000, lock_timeout: 3000, idle_in_transaction_session_timeout: 10000 });
+  readonly pool = new pg.Pool({ connectionString: config().databaseUrl, max: config().poolMax, connectionTimeoutMillis: 5000, statement_timeout: 8000, lock_timeout: 3000, idle_in_transaction_session_timeout: 10000 });
   constructor(){
     this.pool.on('error',()=>console.error('Database connection closed unexpectedly'));
   }

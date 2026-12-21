@@ -37,7 +37,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
     state=null;share=link;invite=null;roomId=next.id;setSnapshot(next);setHash('game',next.id);message='';blocked=false;
   }
   function schedule(){
-    clearTimer();if(isFriend()&&roomId&&!busy&&!blocked&&state?.state!=='finished')timer=setTimeout(sync,Math.min(15000,1500*2**pollingFailures));
+    clearTimer();if(isFriend()&&roomId&&!busy&&!blocked&&state?.state!=='finished')timer=setTimeout(sync,Math.min(15000,1500*2**pollingFailures)+Math.floor(Math.random()*350));
   }
   async function sync(){
     if(!isFriend()||!roomId||busy||polling||blocked)return;

@@ -55,7 +55,8 @@ export async function startApp(port=3000,host='127.0.0.1'){
   const settings=config();
   const app=await NestFactory.create(AppModule,{bodyParser:false,logger:settings.production?false:['error','warn']});
   app.getHttpAdapter().getInstance().disable('x-powered-by');
-  if(process.env.TRUST_LOOPBACK_PROXY==='1')app.getHttpAdapter().getInstance().set('trust proxy','loopback');
+  if(settings.proxyIp)app.getHttpAdapter().getInstance().set('trust proxy',settings.proxyIp);
+  else if(process.env.TRUST_LOOPBACK_PROXY==='1')app.getHttpAdapter().getInstance().set('trust proxy','loopback');
   app.setGlobalPrefix('api/v1');
   app.use(boundary(app.get(Database)));
   const server=app.getHttpServer();
