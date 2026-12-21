@@ -25,7 +25,7 @@ export async function loadProgression(){
     for(const key of ['played','wins','losses','draws'])$('progress-'+key).textContent=String(data.casual[key]);
     $('progress-rating').textContent=String(data.ranked.rating);
     $('progress-ranked').textContent=String(data.ranked.gamesPlayed);
-    $('progress-ranked-note').textContent=data.ranked.enabled?(data.ranked.provisional?t('Provisional rating'):t('Established rating')):t('Ranked matchmaking is not open yet.');
+    $('progress-ranked-note').textContent=data.ranked.enabled?(!data.ranked.eligible?t('Verify your email to play ranked.'):data.ranked.provisional?t('Provisional rating'):t('Established rating')):t('Ranked matchmaking is not open yet.');
     $('progress-level').textContent=String(data.rewards.level);$('progress-coins').textContent=String(data.rewards.coins);
     $('progress-xp').max=data.rewards.xpPerLevel;$('progress-xp').value=data.rewards.xpIntoLevel;
     $('progress-xp-label').textContent=t('{0} / {1} XP to next level · {2} total XP',data.rewards.xpIntoLevel,data.rewards.xpPerLevel,data.rewards.xp);

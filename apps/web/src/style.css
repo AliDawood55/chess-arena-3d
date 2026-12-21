@@ -528,3 +528,5 @@ html[dir=rtl] #square-info{direction:rtl}
 .invitation-player-card{display:flex;align-items:center;gap:10px;border:1px solid #dec9a4;border-radius:12px;padding:10px;background:#fffaf0}
 .invitation-player-card div{display:grid;gap:3px;min-width:0}
 .invitation-player-card strong{overflow-wrap:anywhere}
+
+.verify-email-section{display:grid;gap:8px;padding:12px;border:1px solid #e3d3b8;border-radius:12px}.verify-email-section[hidden]{display:none}.verify-email-section input{min-width:0;width:100%}.verify-email-section p{margin:0}.ranked-result{font-weight:750;color:#6b491c;background:#f4e6cc;border:1px solid #c4a16a;padding:10px;border-radius:9px;font-variant-numeric:tabular-nums}

@@ -2,7 +2,7 @@ import {t,errorKey} from './i18n.js';
 import { loadProgression, clearProgression } from './progression.js';
 import {paintAvatar,prepareAvatar} from './avatars.js';
 const $=id=>document.getElementById(id);
-let mode='login',user=null,busy=false,epoch=0,avatarBusy=false;
+let mode='login',user=null,busy=false,epoch=0,avatarBusy=false,verifyBusy=false;
 async function request(path,method='GET',body){
   const response=await fetch('/api/v1'+path,{method,credentials:'same-origin',signal:AbortSignal.timeout(15000),headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   if(response.status===204)return null;
@@ -21,6 +21,9 @@ function describeAccount(){
   paintAvatar($('profile-avatar'),user?.username,user?.avatar);
   $('avatar-remove').disabled=avatarBusy||!user?.avatar;
   $('avatar-file').disabled=avatarBusy||!user;
+  $('verify-email-section').hidden=!user||user.emailVerified;
+  $('verify-request').disabled=verifyBusy||!user;
+  $('verify-confirm').disabled=verifyBusy||!user;
 }
 window.addEventListener('arena:language',()=>{
   describeAccount();
@@ -28,7 +31,7 @@ window.addEventListener('arena:language',()=>{
 });
 function showAccount(profile,message){
   user=profile;
-  avatarMessage();
+  avatarMessage();verifyMessage();$('verify-token').value='';
   clearProgression();
   accountMessage=message;
   describeAccount();
@@ -37,7 +40,7 @@ function showAccount(profile,message){
   publishAccount();
 }
 function publishAccount(){
-  window.dispatchEvent(new CustomEvent('arena:account',{detail:{signedIn:!!user,id:user?.id||null,username:user?.username||null,avatar:user?.avatar||null}}));
+  window.dispatchEvent(new CustomEvent('arena:account',{detail:{signedIn:!!user,id:user?.id||null,username:user?.username||null,avatar:user?.avatar||null,emailVerified:!!user?.emailVerified}}));
 }
 let avatarStatus='';
 function avatarMessage(key=''){avatarStatus=key;$('avatar-message').textContent=t(key);}
@@ -58,6 +61,25 @@ async function changeAvatar(file){
 }
 $('avatar-file').addEventListener('change',()=>{const file=$('avatar-file').files?.[0];if(file)void changeAvatar(file);});
 $('avatar-remove').addEventListener('click',()=>void changeAvatar(null));
+let verifyStatus='';
+function verifyMessage(key=''){verifyStatus=key;$('verify-message').textContent=t(key);}
+window.addEventListener('arena:language',()=>verifyMessage(verifyStatus));
+async function verifyEmail(confirm){
+ if(!user||verifyBusy||busy||user.emailVerified)return;
+ const id=user.id,version=epoch,token=$('verify-token').value.trim();
+ if(confirm&&!/^[a-f0-9]{64}$/.test(token)){verifyMessage('Enter a valid verification token.');return;}
+ verifyBusy=true;describeAccount();verifyMessage('Working…');
+ try{
+  const result=await request(confirm?'/auth/email/confirm':'/auth/email/request','POST',confirm?{token}:{});
+  if(version!==epoch||user?.id!==id)return;
+  if(confirm){user=result;$('verify-token').value='';describeAccount();publishAccount();loadProgression();verifyMessage('Email verified');}
+  else verifyMessage('Verification requested. Check the configured mailbox.');
+ }catch(e){if(version===epoch&&user?.id===id)verifyMessage(e.status===503?'Verification delivery is not configured.':confirm?'Verification failed. Check your token.':'Could not request verification.');}
+ finally{verifyBusy=false;describeAccount();}
+}
+$('verify-request').addEventListener('click',()=>void verifyEmail(false));
+$('verify-confirm').addEventListener('click',()=>void verifyEmail(true));
+$('profile-dialog').addEventListener('close',()=>{$('verify-token').value='';});
 function error(message=''){$('auth-error').textContent=t(message);$('auth-error').hidden=!message;}
 const validation={
   username:'Use 3–24 English letters, numbers or underscores.',
