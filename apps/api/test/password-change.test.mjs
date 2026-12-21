@@ -95,7 +95,7 @@ test('password rotation requires the current credential and atomically revokes o
   const result=await change(0,a.cookie,a.password,nextPassword);
   assert.equal(result.status,200);assert.equal(result.data.id,a.id);
   assert.equal(result.data.emailVerified,true);
-  assert.deepEqual(Object.keys(result.data).sort(),['createdAt','email','emailVerified','id','username']);
+  assert.deepEqual(Object.keys(result.data).sort(),['avatar','createdAt','email','emailVerified','id','username']);
   assert.match(result.setCookie,/HttpOnly/i);assert.match(result.setCookie,/SameSite=Lax/i);
   if(process.env.NODE_ENV==='production')assert.match(result.setCookie,/Secure/i);
   assert.equal(result.cache,'no-store');

@@ -99,5 +99,8 @@ jobs:
             test-results/dashboard-focus-match.png
             test-results/physical-clock.png
             test-results/physical-clock-mobile.png
+            test-results/online-search.png
+            test-results/online-match-desktop.png
+            test-results/online-match-mobile-ar.png
           if-no-files-found: warn
           retention-days: 30

@@ -524,3 +524,7 @@ html[dir=rtl] #square-info{direction:rtl}
 .seat-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .seat-avatar{width:19px;height:19px;border:1px solid #bd9c62;border-radius:50%;font-size:.66rem;background:#eee0c5;color:#51381d}
 @media(max-height:480px) and (orientation:landscape){.search-avatar{width:50px;height:50px}.online-pair{margin:8px 0}}
+
+.invitation-player-card{display:flex;align-items:center;gap:10px;border:1px solid #dec9a4;border-radius:12px;padding:10px;background:#fffaf0}
+.invitation-player-card div{display:grid;gap:3px;min-width:0}
+.invitation-player-card strong{overflow-wrap:anywhere}
