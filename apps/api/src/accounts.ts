@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import * as argon2 from 'argon2';
 import type { PoolClient } from 'pg';
@@ -32,7 +32,11 @@ export class Accounts {
   private readonly attempts=new Map<string,{count:number;until:number}>();
   private nextSweep=0;
   constructor(private readonly db:Database) {}
-  async ready(){await this.db.pool.query('SELECT 1 FROM sessions LIMIT 1');}
+  async ready(){
+    try{
+      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,p.last_seen_at FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p LIMIT 0');
+    }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
+  }
   limit(ip:string) {
     const now=Date.now();
     if(now>=this.nextSweep){for(const [key,v] of this.attempts)if(v.until<=now)this.attempts.delete(key);this.nextSweep=now+60_000;}

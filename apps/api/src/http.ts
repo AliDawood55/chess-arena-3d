@@ -19,6 +19,7 @@ export async function consume(db:Database,key:string,limit:number,seconds:number
 export function boundary(db:Database){
   const settings=config();
   const parse=json({limit:'16kb',inflate:false,strict:true});
+  let inflight=0;
   return async(req:Request,res:Response,next:NextFunction)=>{
     const requestId=randomUUID();
     res.set({
@@ -30,12 +31,23 @@ export function boundary(db:Database){
     res.on('finish',()=>{
       if(res.statusCode>=500)console.error(JSON.stringify({requestId,status:res.statusCode}));
     });
+    // Bound concurrent work before allocating a DB connection. Reserve the
+    // lightweight liveness route so overload does not trigger restart loops.
+    if(req.method==='GET'&&req.path==='/api/v1/health')return next();
+    if(inflight>=settings.maxInflight){
+      res.set('Retry-After','1');
+      return res.status(503).json({message:'Service busy. Retry shortly.'});
+    }
+    inflight++;
+    let released=false;
+    const release=()=>{if(!released){released=true;inflight--;}};
+    res.once('finish',release);res.once('close',release);
     if(req.method!=='POST')return next();
     if(req.headers.origin!==settings.appOrigin)return res.status(403).json({message:'Origin not allowed'});
     if((req.headers['transfer-encoding']||Number(req.headers['content-length']))&&!req.is('application/json')){
       return res.status(415).json({message:'JSON required'});
     }
-    if(settings.production){
+    if(settings.sharedLimits){
       try{
         const auth=/\/auth\/(register|login)\/?$/i.test(req.path);
         if(!await consume(db,(auth?'account:':'write:')+req.ip,auth?20:120,auth?900:60)){

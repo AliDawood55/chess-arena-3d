@@ -1,3 +1,11 @@
+import {isIP} from 'node:net';
+
+function boundedInt(name:string,fallback:number,min:number,max:number){
+  const raw=process.env[name];if(raw===undefined)return fallback;
+  if(!/^\d+$/.test(raw))throw new Error('Invalid '+name);
+  const n=Number(raw);if(!Number.isSafeInteger(n)||n<min||n>max)throw new Error('Invalid '+name);
+  return n;
+}
 export function config() {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error('DATABASE_URL is required');
@@ -7,6 +15,12 @@ export function config() {
   const url = new URL(appOrigin);
   if (url.origin !== appOrigin || !['http:', 'https:'].includes(url.protocol)) throw new Error('APP_ORIGIN must be an exact HTTP(S) origin with no trailing slash');
   if (production && url.protocol !== 'https:') throw new Error('Production APP_ORIGIN must use HTTPS');
-  return { databaseUrl, production, appOrigin, cookieName: production ? '__Host-arena_session' : 'arena_session' };
+  const proxyIp=process.env.TRUST_PROXY_IP||undefined;
+  if(proxyIp&&(!isIP(proxyIp)||process.env.TRUST_LOOPBACK_PROXY==='1'))throw new Error('Invalid or conflicting trusted proxy');
+  const sharedLimits=process.env.SHARED_RATE_LIMITS;
+  if(sharedLimits!==undefined&&!['0','1'].includes(sharedLimits))throw new Error('Invalid SHARED_RATE_LIMITS');
+  return {databaseUrl,production,appOrigin,cookieName:production?'__Host-arena_session':'arena_session',
+    poolMax:boundedInt('API_POOL_MAX',10,1,50),maxInflight:boundedInt('API_MAX_INFLIGHT',128,8,2048),
+    sharedLimits:production||sharedLimits==='1',proxyIp};
 }
 export const SESSION_MS = 7 * 24 * 60 * 60 * 1000;

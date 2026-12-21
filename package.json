@@ -21,7 +21,10 @@
     "test:api": "npm run test --workspace=@arena/api",
     "art:validate": "node tests/validate-art.mjs",
     "check": "tsc -p apps/api/tsconfig.json --noEmit && node tests/check-source.mjs",
-    "art:generate": "blender --background --python-exit-code 1 --python assets/blender/generate_royal_arena.py"
+    "art:generate": "blender --background --python-exit-code 1 --python assets/blender/generate_royal_arena.py",
+    "db:maintenance": "node --env-file-if-exists=.env apps/api/scripts/maintenance.mjs",
+    "test:distributed": "node --test tests/distributed/replicas.test.mjs",
+    "test:gateway": "node tests/distributed/gateway-smoke.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.51.1"

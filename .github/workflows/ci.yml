@@ -43,8 +43,22 @@ jobs:
       - run: npm run build
       - run: npm run db:migrate
       - run: npm run test:api
+      - name: Verify independent API replicas and measure bounded load
+        run: npm run test:distributed
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      - name: Build isolated three-replica gateway
+        run: docker compose -f compose.distributed.yaml up -d --build --scale api=3 --wait --wait-timeout 180
+      - name: Verify gateway routing and replica failover
+        env:
+          ARENA_DISPOSABLE_STACK: '1'
+        run: npm run test:gateway
+      - name: Distributed stack diagnostics and cleanup
+        if: always()
+        run: |
+          docker compose -f compose.distributed.yaml ps -a
+          docker compose -f compose.distributed.yaml logs --tail=50 --no-color
+          docker compose -f compose.distributed.yaml down -v
       - name: Upload Blender project and integrated game preview
         if: always()
         uses: actions/upload-artifact@v4

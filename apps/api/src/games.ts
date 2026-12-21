@@ -28,7 +28,7 @@ function version(input:unknown):number {
   if(typeof input!=='number'||!Number.isInteger(input)||input<0||input>2147483646)throw new BadRequestException('Invalid expectedVersion');
   return input;
 }
-function color(g:GameRow,user:string){return g.white_id===user?'w':g.black_id===user?'b':null;}
+function color(g:GameRow,user:string):'w'|'b'|null{return g.white_id===user?'w':g.black_id===user?'b':null;}
 function member(g:GameRow,user:string){if(!color(g,user))throw new NotFoundException('Game not found');}
 function summary(g:GameRow,user:string){
   return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:g.rated,timeControl:g.clock_preset};
@@ -42,8 +42,8 @@ export class Games {
     try{await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result;}
     catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
   }
-  private async row(client:PoolClient,id:string,write:boolean|'none'=false){
-    const query='SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.id=$1 '+(write==='none'?'':write?'FOR UPDATE OF g':'FOR SHARE OF g');
+  private async row(client:PoolClient,id:string,write=false){
+    const query='SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.id=$1 '+(write?'FOR UPDATE OF g':'FOR SHARE OF g');
     const {rows}=await client.query<GameRow>(query,[id]);
     if(!rows[0])throw new NotFoundException('Game not found');
     return rows[0];
@@ -65,7 +65,7 @@ export class Games {
   private async snapshot(client:PoolClient,g:GameRow,user:string,at?:Date){
     member(g,user);
     const moves=await this.moves(client,g.id);
-    return {...summary(g,user),clock:readClock(g,at??await this.now(client)),initialFen:g.initial_fen,moves:moves.map(m=>({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{}),san:m.san}))};
+    return {...summary(g,user),clock:g.clock_preset==='untimed'?null:readClock(g,at??await this.now(client)),initialFen:g.initial_fen,moves:moves.map(m=>({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{}),san:m.san}))};
   }
   async list(user:string){
     const {rows}=await this.db.pool.query<GameRow>('SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.white_id=$1 OR g.black_id=$1 ORDER BY g.created_at DESC LIMIT 20',[user]);
@@ -103,26 +103,45 @@ export class Games {
       return this.snapshot(client,await this.row(client,g.id,true),user);
     });
   }
-  // Presence is a transient hint only. Never infer a game result from a missed poll.
-  private readonly seen=new Map<string,number>();
-  async get(user:string,id:string,known?:string){
-    const result=await this.tx(async client=>{
-      // Read immutable preset first without a lock, then choose the needed
-      // lock directly (never upgrade a shared lock under concurrent polls).
-      const gameId=validId(id),probe=await this.row(client,gameId,'none');member(probe,user);
-      let game=await this.row(client,gameId,probe.clock_preset!=='untimed');
+  // Read-only polls share locks; only an actual flag needs a write lock.
+  // Release the shared transaction before rechecking expiry under FOR UPDATE.
+  private async readSnapshot(user:string,id:string,known:string|undefined,write:boolean){
+    return this.tx(async client=>{
+      let game=await this.row(client,id,write);
       member(game,user);
-      const at=await this.now(client);
-      if(game.clock_preset!=='untimed')game=await this.expire(client,game,at);
-      if(known===String(game.version))return {...summary(game,user),clock:readClock(game,at),unchanged:true};
+      const at=game.clock_preset==='untimed'?undefined:await this.now(client);
+      const clock=at?readClock(game,at):null;
+      if(clock?.running&&(clock.running==='w'?clock.whiteMs:clock.blackMs)<=0){
+        if(!write)return null;
+        game=await this.expire(client,game,at!);
+      }
+      if(known===String(game.version))return {...summary(game,user),clock:at?readClock(game,at):null,unchanged:true};
       return this.snapshot(client,game,user,at);
     });
-    const now=Date.now(),key=result.id+result.myColor;
-    const other=this.seen.get(result.id+(result.myColor==='w'?'b':'w'));
-    this.seen.delete(key);
-    if(result.state==='active')this.seen.set(key,now);
-    if(this.seen.size>10000)this.seen.delete(this.seen.keys().next().value!);
-    return {...result,opponentPresent:other===undefined?null:now-other<15000};
+  }
+  // Presence is shared and best effort. Coalesce heartbeats to at most one
+  // persisted update per seat every 5s, even when requests hit different APIs.
+  private async presence(id:string,side:'w'|'b'){
+    try{
+      const {rows}=await this.db.pool.query<{present:boolean}>(`
+        WITH touched AS (
+          INSERT INTO game_presence AS p(game_id,color,last_seen_at)
+          VALUES($1,$2,clock_timestamp())
+          ON CONFLICT(game_id,color) DO UPDATE SET last_seen_at=excluded.last_seen_at
+          WHERE p.last_seen_at<=clock_timestamp()-interval '5 seconds'
+        )
+        SELECT last_seen_at>clock_timestamp()-interval '15 seconds' AS present
+        FROM game_presence WHERE game_id=$1 AND color<>$2
+      `,[id,side]);
+      return rows[0]?.present??null;
+    }catch{return null;}
+  }
+  async get(user:string,id:string,known?:string){
+    const gameId=validId(id);
+    const result=await this.readSnapshot(user,gameId,known,false)??await this.readSnapshot(user,gameId,known,true);
+    if(!result)throw Error('Missing game snapshot');
+    const opponentPresent=result.state==='active'&&result.myColor?await this.presence(gameId,result.myColor):null;
+    return {...result,opponentPresent};
   }
   async move(user:string,id:string,input:unknown){
     id=validId(id);const data=body(input),expected=version(data.expectedVersion),moveId=validId(data.clientMoveId);
