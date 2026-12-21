@@ -41,6 +41,7 @@
       <article class="mode-card mode-online">
         <div class="mode-card-top"><span class="mode-icon" aria-hidden="true">&#9816;</span><span class="mode-label">LIVE ONLINE</span></div>
         <h3>Play online</h3><p>Find a real opponent automatically. No invitation needed.</p>
+        <label for="public-competition">Match type</label><select id="public-competition"><option value="casual">Casual</option><option value="ranked">Ranked · Elo</option></select><p id="ranked-access" class="mode-meta" role="status">Ranked requires a verified email and enabled service.</p>
         <label for="public-time-control">Time control</label><select id="public-time-control" dir="ltr"><option>3+2</option><option selected>5+3</option><option>10+5</option><option>15+10</option></select>
         <button id="play-online" type="button" disabled>Find opponent <span aria-hidden="true">→</span></button>
       </article>
@@ -119,7 +120,7 @@
         <div class="player-strip"><span id="black-profile-mark" class="player-mark dark-mark" aria-hidden="true">&#9818;</span><div><span>BLACK</span><strong id="black-player" dir="auto">Black</strong></div><span id="black-turn" class="active-turn" hidden>TURN</span></div>
         <div class="controls"><div id="difficulty-controls" hidden><label for="difficulty">Bot difficulty</label><select id="difficulty" disabled><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select><p id="bot-engine" class="muted" aria-live="polite" hidden></p></div></div>
         <section id="friend-controls" class="friend-controls" hidden>
-          <span id="friend-kind" class="eyebrow">PRIVATE FRIEND MATCH</span><p class="muted">Signed-in players only. Casual games, no ranking points.</p>
+          <span id="friend-kind" class="eyebrow">PRIVATE FRIEND MATCH</span><p id="friend-rating-policy" class="muted">Signed-in players only. Casual games, no ranking points.</p>
           <div id="invitation-player-card" class="invitation-player-card" hidden><span id="invitation-player-avatar" class="account-avatar" aria-hidden="true"></span><div><span class="muted" id="invitation-player-label"></span><strong id="invitation-player-name" dir="auto"></strong></div></div>
           <p id="friend-players" class="muted" aria-live="polite"></p>
           <div id="friend-time-options"><label for="friend-time-control">Time control</label><select id="friend-time-control"><option value="untimed">No clock</option><option value="3+0">Blitz · 3 min, no increment</option><option value="3+2">Blitz · 3 min + 2 sec</option><option value="5+0">Blitz · 5 min, no increment</option><option value="5+3">Blitz · 5 min + 3 sec</option><option value="10+0">Rapid · 10 min, no increment</option><option value="10+5">Rapid · 10 min + 5 sec</option><option value="15+0">Rapid · 15 min, no increment</option><option value="15+10">Rapid · 15 min + 10 sec</option></select><div id="friend-clock-mode-options" hidden><label for="friend-clock-mode">Clock operation</label><select id="friend-clock-mode"><option value="manual" selected>Manual — move, then press your clock</option><option value="automatic">Automatic — switch after each move</option></select><p class="muted">In manual mode your clock keeps running after your move until you press it. Your opponent cannot move before the handoff. Losing all time ends the game, subject to the casual insufficient-material draw rule.</p></div><p class="muted">The first clock starts when your friend joins. Clocks run during disconnections and animations; for faster play choose 2D or disable motion.</p></div>
@@ -149,7 +150,7 @@
   </dialog>
   <dialog id="result-dialog" aria-modal="true" aria-labelledby="result-title" aria-describedby="result-reason">
     <div class="result-crown" aria-hidden="true">♛</div>
-    <h2 id="result-title"></h2><p id="result-reason"></p>
+    <h2 id="result-title"></h2><p id="result-reason"></p><p id="result-rating" class="ranked-result" role="status" hidden></p>
     <button id="again">Play again</button>
     <button id="choose-new" class="subtle">New game</button>
     <button id="result-home" class="subtle">Dashboard</button>
@@ -177,7 +178,7 @@
   <dialog id="promotion" aria-label="Promote pawn"><form method="dialog"><h2>Promote pawn</h2><p>Choose a piece.</p><div class="promo-buttons"><button value="q">Queen</button><button value="r">Rook</button><button value="b">Bishop</button><button value="n">Knight</button></div><button class="subtle" value="cancel">Cancel</button></form></dialog>
   <dialog id="online-search-dialog" class="auth-dialog online-search-dialog" aria-labelledby="online-search-title">
     <span class="eyebrow">LIVE ONLINE / ROYAL ARENA</span>
-    <h2 id="online-search-title">Find a real opponent</h2>
+    <h2 id="online-search-title">Find a real opponent</h2><p id="search-competition" class="mode-label"></p>
     <div class="online-pair"><div class="online-person"><span id="search-self-avatar" class="account-avatar search-avatar" aria-hidden="true"></span><strong id="search-self-name" dir="auto"></strong><span class="muted">You</span></div><span class="online-versus" aria-hidden="true">VS</span><div class="online-person"><span class="search-avatar search-placeholder" aria-hidden="true">?</span><strong>Opponent</strong><span class="muted">Waiting</span></div></div>
     <div class="online-search-indicator" aria-hidden="true"><span></span><span></span><span></span></div>
     <p class="online-time-control" id="search-time-control" dir="ltr"></p>
@@ -198,7 +199,7 @@
       <button id="auth-close" class="subtle" type="button">Cancel</button>
     </form>
   </dialog>
-  <dialog id="profile-dialog" class="auth-dialog" aria-labelledby="profile-username"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username" dir="auto"></h2><p id="profile-email" dir="ltr" class="muted"></p><p id="profile-verified" class="muted"></p>
+  <dialog id="profile-dialog" class="auth-dialog" aria-labelledby="profile-username"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username" dir="auto"></h2><p id="profile-email" dir="ltr" class="muted"></p><p id="profile-verified" class="muted"></p><section id="verify-email-section" class="verify-email-section" hidden><p class="muted">Verify your email to play ranked.</p><button id="verify-request" type="button">Request verification</button><label for="verify-token">Verification token</label><input id="verify-token" type="password" dir="ltr" maxlength="64" autocomplete="off" spellcheck="false"/><button id="verify-confirm" type="button" class="subtle">Confirm email</button><p class="muted">In local testing, use the token from the private test mailbox. Real email delivery is not enabled.</p><p id="verify-message" role="status" aria-live="polite"></p></section>
   <section class="profile-photo-section"><div id="profile-avatar" class="account-avatar profile-photo" aria-hidden="true"></div><div><label for="avatar-file">Profile photo</label><p class="muted">Choose a picture to show other players in your games.</p><input type="file" id="avatar-file" accept="image/jpeg,image/png,image/webp"/><button id="avatar-remove" type="button" class="subtle">Remove photo</button><p id="avatar-message" role="status" aria-live="polite"></p></div></section><button data-preferences class="subtle">Game preferences</button><button id="logout-all" class="subtle">Sign out on all devices</button><p id="logout-error" role="alert"></p>
   <section id="progression-panel" aria-label="Player progress" aria-busy="false">
   <p id="progression-message" class="muted" role="status">Loading progress…</p>

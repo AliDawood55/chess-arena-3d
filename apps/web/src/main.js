@@ -192,7 +192,7 @@ function render(){
  else if(timer?.read().waiting){heading='Press your clock';detail='Press the running clock to hand over the turn.';}
  if(isFriend()){
    const online=friend.snapshot();
-   if(!online){heading=publicEntry?'Public online match':'Friend match';detail=publicEntry?'Connecting to your match…':'Create a room or accept an invitation.';}
+   if(!online){heading=publicEntry==='ranked'?'Ranked online match':publicEntry?'Public online match':'Friend match';detail=publicEntry?'Connecting to your match…':'Create a room or accept an invitation.';}
    else if(online.state==='waiting'){heading='Waiting for friend';detail='Share the private invitation link with a friend.';}
    else if(online.state==='finished'){
      heading=online.result==='1-0'?'White wins':online.result==='0-1'?'Black wins':online.result==='1/2-1/2'?'Draw':'Match cancelled';
@@ -205,7 +205,7 @@ function render(){
  }
  $('status').textContent=t(heading);$('detail').textContent=t(detail);
  const online=isFriend()?friend.snapshot():null;
- if(online){publicEntry=online.competition==='casual';describeMatch('friend');}
+ if(online){publicEntry=online.competition==='ranked'?'ranked':online.competition==='casual'?'casual':false;describeMatch('friend');}
  playerCards.sync(online);
  for(const side of ['white','black']){
    const name=online?.[side];
@@ -219,7 +219,8 @@ function render(){
  for(const side of ['white','black']){
    const name=$(side+'-player').textContent;
    const label=t(side==='white'?'White':'Black');
-   const text=label+' · '+(isFriend()||isBot()?isolate(name):t('P{0}',side==='white'?1:2));
+   const rating=online?.rankedRatings?.[side];
+   const text=label+' · '+(isFriend()||isBot()?isolate(name):t('P{0}',side==='white'?1:2))+(Number.isInteger(rating)?' · '+rating:'');
    const identity=online?.[side],photo=identity?playerCards.photo(side,identity):null;
    paintSeat($(side+'-seat'),text,identity,photo);
    const seat=$('seat-'+side[0]);
@@ -256,7 +257,7 @@ function render(){
  if($('turn-chip').textContent!==label)$('turn-chip').textContent=label;
  board?.update(game.board(),selected,selected&&preferences.hints?legalMoves(game,selected).map(m=>m.to):[],history);
  if(!done)clearResult();
- else if(playing)presentResult({title:heading,reason:detail,online:!!online,animating:()=>board?.isAnimating(),
+ else if(playing)presentResult({title:heading,reason:detail,online:!!online,competition:online?.competition,ratingChange:online?.ratingChange,animating:()=>board?.isAnimating(),
    victory:heading!=='Draw'&&(!online||online.result===(online.myColor==='w'?'1-0':'0-1'))&&!(isBot()&&heading==='Black wins')});
 }
 for(const side of ['white','black'])$(side+'-clock-box').onclick=()=>{
@@ -327,11 +328,11 @@ function resumeGame(id,publicMatch=false){
   const url=new URL(location.href);url.hash='game='+encodeURIComponent(id);history.replaceState(null,'',url);
   enterGame('friend',{publicMatch});
 }
-const publicSearch=createPublicSearch({onMatch:id=>resumeGame(id,true)});
-function startOnline(preset){
+const publicSearch=createPublicSearch({onMatch:(id,competition)=>resumeGame(id,competition)});
+function startOnline(preset,competition='casual'){
   if(!accountReady||playing)return;
-  if(!signedIn){pendingFriend=false;pendingOnline=preset;requestAuth();return;}
-  pendingOnline=null;publicSearch.start(preset);
+  if(!signedIn){pendingFriend=false;pendingOnline={preset,competition};requestAuth();return;}
+  pendingOnline=null;publicSearch.start(preset,competition);
 }
 const lobby=createLobby({
   onPlay:mode=>enterGame(mode),
@@ -383,7 +384,7 @@ function showLobby({keepLink=false}={}){
   lobby.setInvite(friend.hasLink());lobby.refresh();collection.refresh();window.scrollTo(0,0);$('lobby-title').focus({preventScroll:true});
 }
 function describeMatch(mode){
-  $('match-title').textContent=mode==='bot'?t('Computer match'):mode==='friend'?t(publicEntry?'Public online match':'Private friend match'):t('Local match');
+  $('match-title').textContent=mode==='bot'?t('Computer match'):mode==='friend'?t(publicEntry==='ranked'?'Ranked online match':publicEntry?'Public online match':'Private friend match'):t('Local match');
   $('match-mode-label').textContent=mode==='bot'?t('TRAINING / ROYAL ARENA'):mode==='friend'?t('ONLINE / ROYAL ARENA'):t('LOCAL / ROYAL ARENA');
 }
 function enterGame(mode,{publicMatch=false}={}){
@@ -454,8 +455,8 @@ $('again').onclick=()=>{
  clearResult();
  if(!isFriend()){reset();return;}
  const previous=friend.snapshot();
- if(previous?.competition==='casual'){
-   const preset=previous.timeControl;showLobby();$('public-time-control').value=preset;startOnline(preset);return;
+ if(['casual','ranked'].includes(previous?.competition)){
+   const preset=previous.timeControl,competition=previous.competition;showLobby();$('public-time-control').value=preset;$('public-competition').value=competition;startOnline(preset,competition);return;
  }
  $('friend-time-control').value=previous.timeControl||'untimed';
  $('friend-clock-mode').value=previous.clockMode||'manual';
@@ -478,7 +479,7 @@ window.addEventListener('arena:account',e=>{
   const restored=publicSearch.setAccount(e.detail,!playing&&!friend.hasLink()&&!pendingFriend&&!pendingOnline);
   if(!signedIn&&wasSignedIn&&isFriend()){showLobby();return;}
   if(signedIn&&!playing&&!restored){
-    if(pendingOnline){const preset=pendingOnline;pendingOnline=null;queueMicrotask(()=>startOnline(preset));}
+    if(pendingOnline){const {preset,competition}=pendingOnline;pendingOnline=null;queueMicrotask(()=>startOnline(preset,competition));}
     else if(pendingFriend||friend.hasLink())enterGame('friend');
   }
 });
