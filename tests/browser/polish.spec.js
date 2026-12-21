@@ -98,36 +98,46 @@ test('short audio cues release promptly and zero volume starts no more oscillato
   expect(await page.evaluate(()=>window.stops.length)).toBe(count);
 });
 
-test('animated roots remain playable after castling, en passant and capture promotions',async({page})=>{
+// Independent games keep software-rendered Chromium from spending the entire
+// test budget on 26 moves and hundreds of individual keyboard events.
+// All moves, special-rule assertions, rebuild checks and capture checks remain.
+const specialLines=[
+  ['castling','e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1 d7d6 f1e1',0,0],
+  ['en passant','e2e4 a7a6 e4e5 d7d5 e5d6 c7d6',1,1],
+  ['capture promotions','a2a4 h7h5 a4a5 h5h4 a5a6 h4h3 a6b7 h3g2 b7a8q g2h1q a8b8',3,2]
+];
+for(const [name,sequence,black,white] of specialLines){
+ test('animated roots remain playable after '+name,async({page})=>{
+  // Scope the extra software-rendering budget to these real-GLB sequences.
+  test.setTimeout(180000);
   await page.setViewportSize({width:900,height:640});
   const scene=await start(page,{speed:'fast',quality:'low',mute:true});
-  const lines=[
-    ['e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1 d7d6 f1e1',0,0],
-    ['e2e4 a7a6 e4e5 d7d5 e5d6 c7d6',1,1],
-    ['a2a4 h7h5 a4a5 h5h4 a5a6 h4h3 a6b7 h3g2 b7a8q g2h1q a8b8',3,2]
-  ];
-  for(const [sequence,black,white] of lines){
-    if(sequence!==lines[0][0]){
-      page.once('dialog',dialog=>dialog.accept());
-      await page.click('#new-game');
+  const initial=await scene.getAttribute('data-piece-rebuilds');
+  expect(initial).toBeTruthy();
+  let cursor='e2';
+  for(const move of sequence.split(' ')){
+   await test.step(move,async()=>{
+    await scene.focus();
+    for(const dest of [move.slice(0,2),move.slice(2,4)]){
+     const dx=dest.charCodeAt(0)-cursor.charCodeAt(0),dy=dest[1]-cursor[1];
+     for(let i=0;i<Math.abs(dx);i++)await page.keyboard.press(dx>0?'ArrowRight':'ArrowLeft');
+     for(let i=0;i<Math.abs(dy);i++)await page.keyboard.press(dy>0?'ArrowUp':'ArrowDown');
+     cursor=dest;await page.keyboard.press('Enter');
     }
-    const initial=await scene.getAttribute('data-piece-rebuilds');
-    expect(initial).toBeTruthy();
-    let cursor='e2';
-    for(const move of sequence.split(' ')){
-      await scene.focus();
-      for(const dest of [move.slice(0,2),move.slice(2,4)]){
-        const dx=dest.charCodeAt(0)-cursor.charCodeAt(0),dy=dest[1]-cursor[1];
-        for(let i=0;i<Math.abs(dx);i++)await page.keyboard.press(dx>0?'ArrowRight':'ArrowLeft');
-        for(let i=0;i<Math.abs(dy);i++)await page.keyboard.press(dy>0?'ArrowUp':'ArrowDown');
-        cursor=dest;await page.keyboard.press('Enter');
-      }
-      if(move[4])await page.click('#promotion [value=q]');
-      await expect(scene).toHaveAttribute('data-last-move',move.slice(0,4));
-      await expect(scene).toHaveAttribute('data-motion','idle');
-    }
-    await expect(scene).toHaveAttribute('data-piece-rebuilds',initial);
-    await expect(scene).toHaveAttribute('data-captured-black',String(black));
-    await expect(scene).toHaveAttribute('data-captured-white',String(white));
+    if(move[4])await page.click('#promotion [value=q]');
+    await expect(scene).toHaveAttribute('data-last-move',move.slice(0,4));
+    await expect(scene).toHaveAttribute('data-motion','idle');
+   });
   }
-});
+  await expect(scene).toHaveAttribute('data-piece-rebuilds',initial);
+  await expect(scene).toHaveAttribute('data-captured-black',String(black));
+  await expect(scene).toHaveAttribute('data-captured-white',String(white));
+  // Preserve coverage of restarting a played game and clearing both trays.
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#new-game');
+  await expect(page.locator('#count')).toHaveText('0');
+  await expect(scene).toHaveAttribute('data-captured-black','0');
+  await expect(scene).toHaveAttribute('data-captured-white','0');
+  await expect(scene).toHaveAttribute('data-motion','idle');
+ });
+}
