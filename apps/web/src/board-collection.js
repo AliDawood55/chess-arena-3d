@@ -114,8 +114,11 @@ export function setupBoardCollection({onTheme,onAuth}){
  }
  function open(){if(!dialog.open){dialog.showModal();refresh();}}
  $('board-collection-open').addEventListener('click',open);
- $('reward-toast-view').addEventListener('click',()=>{toast.hidden=true;open();});
- $('reward-toast-dismiss').addEventListener('click',()=>{toast.hidden=true;});
+ let fromToast=false;
+ function notificationFocus(){(document.body.classList.contains('playing')?$('match-menu'):$('board-collection-open')).focus({preventScroll:true});}
+ $('reward-toast-view').addEventListener('click',()=>{toast.hidden=true;fromToast=true;open();});
+ $('reward-toast-dismiss').addEventListener('click',()=>{toast.hidden=true;notificationFocus();});
+ dialog.addEventListener('close',()=>{if(fromToast){fromToast=false;notificationFocus();}});
  previewSelect.addEventListener('change',()=>{previewId=previewSelect.value;paintPreview(data?.boards||[DEFAULT_BOARD]);});
  $('collection-preview-equip').addEventListener('click',()=>equip(previewId));
  $('board-collection-sign-in').addEventListener('click',()=>{dialog.close();onAuth();});

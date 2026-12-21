@@ -292,7 +292,7 @@ button.collection-card:disabled{opacity:1;cursor:default}
 #board-level-meter{display:block;width:min(100%,360px);height:9px;accent-color:#966a31}
 #board-level-label{margin-top:4px;font-size:.78rem}
 .collection-preview{display:grid;grid-template-columns:minmax(120px,240px) minmax(0,1fr);align-items:center;gap:22px;margin:16px 0;padding:16px;border:1px solid var(--line);border-radius:16px;background:#fffaf3}
-.collection-preview-board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1;border:5px solid var(--board-frame);border-radius:6px;overflow:hidden;container-type:inline-size;box-shadow:0 6px 16px #76502526}
+.collection-preview-board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1;border:5px solid var(--board-frame);border-radius:6px;overflow:hidden;container-type:inline-size;box-shadow:0 6px 16px #76502526}
 .collection-preview-square{display:grid;place-items:center;min-width:0;min-height:0}
 .preview-light{background:var(--board-light)}
 .preview-dark{background:var(--board-dark)}
