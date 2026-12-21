@@ -25,3 +25,6 @@ Migration 005 adds a defaulted `users.selected_board_level` column and `cosmetic
 
 ## Private clock upgrade
 Migration 006 adds a preset, two balances and an active-turn timestamp. Existing rooms stay untimed. Verify database time synchronization and monotonic operational behavior across failover; large wall-clock adjustments can affect timed games. Expiry is lazy on authorized room access, not a background process. Test under network delay and reconnects before exposing timed modes to the public; ranked timing and anti-abuse infrastructure remain future work.
+
+## Distributed staging and migration 007
+See [distributed systems](distributed-systems.md) for the isolated Docker Compose stack. Apply 007_shared_presence.sql before running updated APIs. Configure per-replica pool and admission limits, explicitly trust only the actual gateway, and schedule bounded maintenance. Readiness checks presence and clock schema along with sessions. Public production still needs TLS, secrets, redundant infrastructure, independent review, a tested primary/standby strategy and realistic capacity testing. Avoid forwarding an untrusted client IP or exposing staging upstream diagnostics.
