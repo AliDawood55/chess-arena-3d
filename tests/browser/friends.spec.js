@@ -138,6 +138,8 @@ test('two accounts join via private link, see the same move, reconnect and resig
 
 test('lost invitation response recovers the same committed match without a second seat claim',async({browser})=>{
   const a=await browser.newContext(),b=await browser.newContext();
+  const engineRequests=[];
+  for(const context of [a,b])context.on('request',r=>{if(r.url().includes('/engine/stockfish-'))engineRequests.push(r.url());});
   try{
     for(const context of [a,b])await context.addInitScript(()=>localStorage.setItem('arena.preferences.v1',JSON.stringify({view:'2d'})));
     const aName=await register(a),bName=await register(b);
@@ -170,6 +172,7 @@ test('lost invitation response recovers the same committed match without a secon
     await expect(right.locator('#friend-message')).toHaveText('');
     await right.reload();await expect(right.locator('#status')).toHaveText('White to move');
     await expect(right.locator('#flat-scene')).toHaveAttribute('data-orientation','b');
+    expect(engineRequests).toHaveLength(0);
   }finally{await a.close();await b.close();}
 });
 

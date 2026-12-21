@@ -1,6 +1,21 @@
 {
-  "name": "@arena/web", "version": "0.1.0", "private": true, "type": "module",
-  "scripts": {"dev": "vite", "build": "vite build", "preview": "vite preview"},
-  "dependencies": {"@arena/chess-core": "0.1.0", "three": "0.187.0"},
-  "devDependencies": {"vite": "8.4.4"}
+  "name": "@arena/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "engine:prepare": "node scripts/prepare-engine.mjs",
+    "predev": "npm run engine:prepare",
+    "dev": "vite",
+    "prebuild": "npm run engine:prepare",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@arena/chess-core": "0.1.0",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "vite": "8.4.4"
+  }
 }
