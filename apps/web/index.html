@@ -60,6 +60,11 @@
         <div id="lobby-recent" class="recent-list"></div>
       </section>
     </div>
+    <section class="lobby-panel board-collection-panel" aria-labelledby="board-collection-heading">
+      <span class="board-preview equipped-preview" id="board-equipped-preview" aria-hidden="true"></span>
+      <div class="board-collection-copy"><span class="eyebrow">LEVEL REWARDS</span><h2 id="board-collection-heading">Board collection</h2><p><strong id="board-equipped-name">Royal Ivory</strong> · equipped</p><p id="board-collection-summary" role="status">Sign in to unlock more boards.</p></div>
+      <button id="board-collection-open" class="subtle" type="button">View collection</button>
+    </section>
     <footer>CHESS ARENA &middot; ROYAL EDITION</footer>
   </section>
   <section id="match-screen" class="match-screen" aria-label="Chess match" hidden>
@@ -114,6 +119,14 @@
     </dialog>
   </section>
 </main>
+  <dialog id="board-collection" aria-labelledby="board-collection-title">
+    <div class="collection-header"><div><span class="eyebrow">YOUR REWARDS</span><h2 id="board-collection-title">Board collection</h2></div><form method="dialog"><button id="board-collection-close" class="subtle" aria-label="Close collection">Close</button></form></div>
+    <p id="board-collection-next" class="muted"></p>
+    <p id="board-collection-earning" class="muted"></p>
+    <p id="board-collection-status" role="status"></p>
+    <button id="board-collection-sign-in" type="button">Sign in to unlock boards</button>
+    <div id="board-collection-grid" class="collection-grid"></div>
+  </dialog>
   <dialog id="preferences" aria-labelledby="pref-title">
     <form method="dialog">
       <span class="eyebrow">ON THIS DEVICE</span>
@@ -162,7 +175,7 @@
     </div>
     <span class="eyebrow">ACHIEVEMENTS</span>
     <ul id="progress-badges" class="badge-list"></ul>
-    <p class="muted">Badges are cosmetic. Ranked XP and coins cannot be earned in casual games.</p>
+    <p class="muted">Eligible private games can earn cosmetic XP. Ranked rating and coins are separate.</p>
   </div>
   </section><form method="dialog"><button class="subtle">Close profile</button></form></dialog>
   <dialog aria-label="Leaderboard" id="leaderboard-dialog" class="auth-dialog leaderboard-dialog">

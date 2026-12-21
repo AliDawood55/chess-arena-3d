@@ -1,6 +1,7 @@
 import {preferences} from './preferences.js';
 import {planTransitions,boardKey} from './motion.js';
 import {cue} from './audio.js';
+import {boardStyle,DEFAULT_BOARD} from './board-themes.js';
 
 const files='abcdefgh',names={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
 const symbols={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'};
@@ -61,7 +62,7 @@ export function createFlatBoard(host,onSquare){
    markCursor(true);
   }else if(event.key==='Escape'&&last?.selected){event.preventDefault();onSquare(last.selected);}
  });
- build();host.dataset.orientation='w';host.dataset.motion='idle';
+ build();host.dataset.orientation='w';host.dataset.motion='idle';boardStyle(host,DEFAULT_BOARD);
  return {
   update(position,selected,legal,history=[]){
    const prior=last;last={board:position,selected,legal,history};
@@ -73,6 +74,7 @@ export function createFlatBoard(host,onSquare){
   },
   orient(side){const next=side==='b';if(next===black)return;black=next;cursor=black?'e7':'e2';host.dataset.orientation=side;build();},
   configure(name){if(name==='coordinates')paint();},
+  setTheme(board){boardStyle(host,board);},
   resetCamera(){cursor=black?'e7':'e2';markCursor();},
   resetMotion(){last=null;},
   isAnimating:()=>false

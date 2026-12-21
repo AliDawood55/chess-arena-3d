@@ -35,7 +35,7 @@ export class Progression {
     const plies=await client.query<{n:number}>('SELECT count(*)::int AS n FROM game_moves WHERE game_id=$1',[g.id]);
     if(plies.rows[0].n<cosmeticMinPlies)return;
     // Per-user locks in a stable order serialize the daily cap across all matches.
-    await client.query('SELECT id FROM users WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[ordered]);
+    await client.query('SELECT id FROM users WHERE id=ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE',[ordered]);
     for(const id of ordered){
       const opponent=id===g.white_id?g.black_id:g.white_id;
       await client.query(`INSERT INTO cosmetic_xp_events(game_id,user_id,opponent_id,xp)
