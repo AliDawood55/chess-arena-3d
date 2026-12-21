@@ -113,7 +113,7 @@ test('three independent replicas share authoritative state, admission budgets an
   assert.equal(state.version,3);assert.equal(state.moves.length,2);
   assert.deepEqual(await events.next(),{event:'changed',data:{version:3}});
   const eventMetrics=await scrape();
-  const sent=Number(eventMetrics.match(/^arena_sse_changed_sent_total (\\d+)$/m)?.[1]);
+  const sent=Number(eventMetrics.match(/^arena_sse_changed_sent_total (\d+)$/m)?.[1]);
   assert.ok(sent>=2);assert.ok(!eventMetrics.includes(game.id));
   await events.close();
   const budgetKey='replica-test:'+randomUUID();
