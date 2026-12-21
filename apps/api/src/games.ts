@@ -67,6 +67,16 @@ export class Games {
     const moves=await this.moves(client,g.id);
     return {...summary(g,user),clock:g.clock_preset==='untimed'?null:readClock(g,at??await this.now(client)),initialFen:g.initial_fen,moves:moves.map(m=>({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{}),san:m.san}))};
   }
+  async players(user:string,id:string){
+    const {rows}=await this.db.pool.query<{white_name:string;white_avatar:string|null;black_name:string|null;black_avatar:string|null}>(`
+      SELECT w.username AS white_name,w.avatar_jpeg AS white_avatar,b.username AS black_name,b.avatar_jpeg AS black_avatar
+      FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id
+      WHERE g.id=$1 AND (g.white_id=$2 OR g.black_id=$2)
+    `,[validId(id),user]);
+    if(!rows[0])throw new NotFoundException('Game not found');
+    const row=rows[0];
+    return {white:{username:row.white_name,avatar:row.white_avatar},black:row.black_name?{username:row.black_name,avatar:row.black_avatar}:null};
+  }
   async list(user:string){
     const {rows}=await this.db.pool.query<GameRow>('SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.white_id=$1 OR g.black_id=$1 ORDER BY g.created_at DESC LIMIT 20',[user]);
     return rows.map(g=>summary(g,user));
@@ -232,6 +242,7 @@ export class GamesController {
   @Post('games') async create(@Req() req:Request,@Body() data:unknown){return this.games.create(await this.user(req,true),data??{});}
   @Post('invitations/redeem') @HttpCode(200)
   async redeem(@Req() req:Request,@Body() data:unknown){return this.games.redeem(await this.user(req,true),data);}
+  @Get('games/:id/players') async players(@Req() req:Request,@Param('id') id:string){return this.games.players(await this.user(req),id);}
   @Get('games/:id') async get(@Req() req:Request,@Param('id') id:string){return this.games.get(await this.user(req),id,req.get('X-Game-Version'));}
   @Post('games/:id/moves') @HttpCode(200)
   async move(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){return this.games.move(await this.user(req,true),id,data);}

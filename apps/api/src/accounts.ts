@@ -6,8 +6,9 @@ import { Database } from './database.js';
 import { SESSION_MS } from './config.js';
 import { consume } from './http.js';
 import {LocalAccountMail,type AccountMessage,type ChallengePurpose} from './account-mail.js';
+import {avatarPhoto} from './avatar.js';
 
-type UserRow = { id:string; username:string; email:string; password_hash:string; created_at:Date; verified_at:Date|null };
+type UserRow = { id:string; username:string; email:string; password_hash:string; created_at:Date; verified_at:Date|null; avatar_jpeg:string|null };
 type Fields = Record<string,unknown>;
 const options = { type:argon2.argon2id, memoryCost:19456, timeCost:2, parallelism:1 };
 const tokenPattern = /^[a-f0-9]{64}$/;
@@ -25,7 +26,7 @@ function validPassword(value:unknown): value is string {
   return typeof value==='string' && value.length>=12 && value.length<=256 && Buffer.byteLength(value,'utf8')<=1024;
 }
 function profile(row:UserRow) {
-  return {id:row.id,username:row.username,email:row.email,createdAt:row.created_at.toISOString(),emailVerified:!!row.verified_at};
+  return {id:row.id,username:row.username,email:row.email,createdAt:row.created_at.toISOString(),emailVerified:!!row.verified_at,avatar:row.avatar_jpeg};
 }
 
 @Injectable()
@@ -37,7 +38,7 @@ export class Accounts {
   constructor(private readonly db:Database) {}
   async ready(){
     try{
-      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t LIMIT 0');
+      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id,t.last_seen_at,u.avatar_jpeg FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t CROSS JOIN users u LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
   }
   limit(ip:string) {
@@ -249,9 +250,22 @@ export class Accounts {
   }
   async me(token:string|null) {
     if(!token||!tokenPattern.test(token))throw new UnauthorizedException('Sign in first');
-    const {rows}=await this.db.pool.query<UserRow>('SELECT u.id,u.email,u.username,u.created_at,u.verified_at FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()',[digest(token)]);
+    const {rows}=await this.db.pool.query<UserRow>('SELECT u.id,u.email,u.username,u.created_at,u.verified_at,u.avatar_jpeg FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()',[digest(token)]);
     if(!rows[0])throw new UnauthorizedException('Sign in first');
     return profile(rows[0]);
+  }
+  async changeAvatar(input:unknown,token:string|null){
+    const data=fields(input);
+    if(Object.keys(data).length!==1||!Object.hasOwn(data,'avatar'))throw new BadRequestException('Provide one profile photo');
+    const avatar=avatarPhoto(data.avatar);
+    const user=await this.me(token);
+    if(!await this.challengeBudget('avatar:'+user.id,8,60))throw new HttpException('Too many attempts. Try again later.',429);
+    return this.transaction(async client=>{
+      await this.lockUser(client,user.id);
+      await this.requireLockedSession(client,user.id,token);
+      const {rows}=await client.query<UserRow>('UPDATE users SET avatar_jpeg=$2 WHERE id=$1 RETURNING *',[user.id,avatar]);
+      return profile(rows[0]);
+    });
   }
   async logoutAll(token:string|null){
     const user=await this.me(token);
