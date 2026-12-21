@@ -2,6 +2,7 @@ import {preferences} from './preferences.js';
 import {planTransitions,boardKey} from './motion.js';
 import {cue} from './audio.js';
 import {boardStyle,DEFAULT_BOARD} from './board-themes.js';
+import {capturedPieces,markCaptured} from './captured-pieces.js';
 
 const files='abcdefgh',names={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
 const symbols={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'};
@@ -9,7 +10,19 @@ const clamp=n=>Math.max(0,Math.min(7,n));
 // This intentionally uses native buttons and immediate updates, without WebGL.
 export function createFlatBoard(host,onSquare){
  const grid=host.querySelector('#flat-grid'),cells=new Map();
- let black=false,cursor='e2',last=null;
+ let black=false,cursor='e2',last=null,captureKey='';
+ function paintCaptured(){
+  const inventory=capturedPieces(last?.history||[]),key=inventory.w.join('')+'|'+inventory.b.join('');
+  if(key===captureKey)return;captureKey=key;markCaptured(host,inventory);
+  for(const color of ['b','w']){
+   const tray=host.querySelector('[data-captured-color='+color+']');
+   tray.replaceChildren();
+   const label=document.createElement('span');label.className='flat-capture-label';label.textContent=(color==='w'?'White':'Black')+' · '+inventory[color].length;tray.append(label);
+   const rack=document.createElement('div');rack.className='flat-capture-pieces';
+   for(const type of inventory[color]){const glyph=document.createElement('span');glyph.className='flat-capture-glyph';glyph.textContent=symbols[type];glyph.setAttribute('aria-label',(color==='w'?'White ':'Black ')+names[type]);rack.append(glyph);}
+   tray.append(rack);
+  }
+ }
  function markCursor(focus=false){
   for(const [square,{button}] of cells)button.tabIndex=square===cursor?0:-1;
   if(focus)cells.get(cursor)?.button.focus({preventScroll:true});
@@ -29,7 +42,7 @@ export function createFlatBoard(host,onSquare){
    button.setAttribute('aria-label',square+', '+(p?(p.color==='w'?'White ':'Black ')+names[p.type]:'empty')+(selected?', selected':'')+(legal?', legal destination':''));
    coordinate.hidden=!preferences.coordinates;
   }
-  markCursor();
+  markCursor();paintCaptured();
  }
  function build(){
   const focused=grid.contains(document.activeElement);grid.replaceChildren();cells.clear();
@@ -76,7 +89,7 @@ export function createFlatBoard(host,onSquare){
   configure(name){if(name==='coordinates')paint();},
   setTheme(board){boardStyle(host,board?.unlocked?board:DEFAULT_BOARD);},
   resetCamera(){cursor=black?'e7':'e2';markCursor();},
-  resetMotion(){last=null;},
+  resetMotion(){last=null;paintCaptured();},
   isAnimating:()=>false
  };
 }

@@ -323,3 +323,26 @@ body.playing:not(.reward-result) #reward-toast{display:none}
 .clock-value.clock-low{color:#9b321d;border-color:#b6583f;background:#fae7df}
 #friend-time-options{display:grid;gap:6px}
 @media(max-width:680px){.turn:has(#match-clocks:not([hidden])){height:44px;padding:2px 7px;gap:1px}.clock-value{padding:2px 4px;min-width:57px}#match-clocks{font-size:.78rem;gap:4px}}
+
+/* Captured pieces remain beside the playing area, never inside its grid. */
+.capture-status{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.flat-playfield{display:grid;grid-template-columns:minmax(44px,1fr) auto minmax(44px,1fr);align-items:center;gap:8px;max-width:100%}
+.flat-capture-tray{background:#fff9edda;border:1px solid #c7a76c;border-radius:9px;padding:8px 4px;min-width:0;align-self:center;text-align:center}
+.flat-capture-label{display:block;font-size:.65rem;font-weight:700;color:#705534;white-space:nowrap;margin-bottom:5px}
+.flat-capture-pieces{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;min-height:28px}
+.flat-capture-glyph{font:clamp(14px,2.1vw,27px)/1.15 "Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",serif;color:#29221e}
+[data-captured-color=w] .flat-capture-glyph{color:#fffdf4;text-shadow:1px 0 #392c20,-1px 0 #392c20,0 1px #392c20,0 -1px #392c20}
+#flat-grid{width:min(65vw,calc(100dvh - 148px),780px)}
+@media(max-width:680px) and (orientation:portrait){
+ .flat-playfield{grid-template-columns:minmax(0,1fr);gap:4px}
+ .flat-capture-tray{display:flex;align-items:center;gap:6px;padding:3px 6px;min-height:26px;width:100%;box-sizing:border-box}
+ .flat-capture-label{margin:0}
+ .flat-capture-pieces{display:flex;flex-wrap:wrap;gap:2px;min-height:0}
+ .flat-capture-glyph{font-size:17px}
+ #flat-grid{width:min(calc(100vw - 24px),calc(100dvh - 230px),540px)}
+}
+@media(max-height:500px) and (orientation:landscape){
+ #flat-grid{width:min(calc(100vw - 235px),calc(100dvh - 110px))}
+ .flat-capture-tray{padding:3px}
+ .flat-capture-glyph{font-size:14px}
+}

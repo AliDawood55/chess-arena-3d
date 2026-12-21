@@ -58,7 +58,7 @@ function planStep(map,move){
   if(next.has(move.to))return null;
   next.set(move.to,{...moving,square:move.to,type:move.promotion||moving.type});
   const sound=move.san?.endsWith('#')?'mate':move.san?.endsWith('+')?'check':move.promotion?'promote':castle?'castle':captured?'capture':'land';
-  return {sound,move:{from:move.from,to:move.to,promotion:move.promotion},tracks,captured:captured?capturedSquare:null,
+  return {sound,move:{from:move.from,to:move.to,promotion:move.promotion},tracks,captured:captured?capturedSquare:null,capturePiece:captured?{color:captured.color,type:captured.type}:null,
     duration:castle?CASTLE_DURATION:Math.max(...tracks.map(t=>moveDuration(t.from,t.to))),next,after:[...next.values()]};
 }
 // Return [] for a repeated render, null for a discontinuity, or a validated

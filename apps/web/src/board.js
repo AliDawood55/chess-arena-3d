@@ -3,6 +3,7 @@ import {preferences} from './preferences.js';
 import {DEFAULT_BOARD,validBoard} from './board-themes.js';
 import {cue} from './audio.js';
 import { frameBoard } from './framing.js';
+import {capturedPieces,captureSlot,sampleCapture,markCaptured,TRAY_SCALE,TRAY_CENTER,TRAY_WIDTH,TRAY_LENGTH} from './captured-pieces.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -130,6 +131,26 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   theme=chosen;applyTheme();
  }
  const pieces=new THREE.Group();scene.add(pieces);
+ // Physical side trays are outside the legal board and never raycast targets.
+ const trays=new THREE.Group(),trayPieces=new THREE.Group();scene.add(trays);trays.add(trayPieces);
+ const trayBase=mat('#68543f',.12,.48),trayIvory=mat('#efe1c6',.08,.42),trayDark=mat('#574a40',.08,.42);
+ for(const side of [-1,1]){
+  const x=side*TRAY_CENTER;
+  trays.add(mesh(new THREE.BoxGeometry(TRAY_WIDTH,.45,TRAY_LENGTH),trayBase,x,-.17,0));
+  trays.add(mesh(new THREE.BoxGeometry(TRAY_WIDTH,.045,TRAY_LENGTH),gold,x,.061,0));
+  trays.add(mesh(new THREE.BoxGeometry(TRAY_WIDTH-.12,.028,TRAY_LENGTH-.12),side===1?trayDark:trayIvory,x,BOARD_Y-.014,0));
+ }
+ let visibleCaptures={w:[],b:[]};markCaptured(host,visibleCaptures);
+ function rebuildCaptured(){
+  trayPieces.clear();
+  for(const color of ['w','b'])visibleCaptures[color].forEach((type,index)=>{
+   const root=models[color+type].clone(),slot=captureSlot(color,index);
+   root.position.set(slot.x,slot.y,slot.z);root.scale.setScalar(TRAY_SCALE);
+   root.rotation.y=(color==='b'?Math.PI:0)-(black?Math.PI:0);
+   trayPieces.add(root);
+  });
+  markCaptured(host,visibleCaptures);
+ }
  // One instanced contact shadow per base. Keep it on the stone during jumps.
  const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
  const ctx=canvas.getContext('2d'),gradient=ctx.createRadialGradient(32,32,0,32,32,32);
@@ -145,7 +166,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  function updateContacts(){
   let i=0;
   for(const root of pieces.children){
-   if(i>=32||!root.scale.x)continue;
+   if(i>=32||!root.scale.x||Math.abs(root.position.x)>4||Math.abs(root.position.z)>4)continue;
    const {x,y,z}=root.position;
    const size=root.scale.x*Math.max(0,1-(y-BOARD_Y));
    contacts.setMatrixAt(i++,stamp.makeScale(size,1,size).setPosition(x,.101,z));
@@ -267,7 +288,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  let last=null,lastHighlight='',activeMotion=null,queue=[];
  host.dataset.motion='idle';
  function rebuildPieces(position){
-  pieces.clear();pieceRoots.clear();
+  pieces.clear();pieceRoots.clear();trayPieces.clear();
   for(const resource of fallbackResources)resource.dispose();
   fallbackResources.clear();
   for(const p of position.flat()){
@@ -276,6 +297,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
    root.position.set(x,BOARD_Y,z);if(p.color==='b')root.rotation.y=Math.PI;
    root.userData.square=p.square;pieces.add(root);pieceRoots.set(p.square,root);
   }
+  rebuildCaptured();
  }
  function highlight(selected,legal,force=false){
   const key=(selected||'')+';'+legal.join(',');
@@ -289,11 +311,11 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   activeMotion=null;queue=[];down=null;host.dataset.motion='idle';
  }
  function snap(position){
-  cancelMotion();rebuildPieces(position);requestFrame();
+  cancelMotion();visibleCaptures=capturedPieces(last?.history||[]);rebuildPieces(position);requestFrame();
  }
  function resetMotion(){
   cursor=black?'e7':'e2';
-  cancelMotion();last=null;lastHighlight='';
+  cancelMotion();last=null;lastHighlight='';visibleCaptures={w:[],b:[]};rebuildCaptured();requestFrame();
  }
  function startNext(){
   if(activeMotion||!queue.length)return;
@@ -304,7 +326,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   const duration=Math.round(step.duration*({normal:1,fast:.55,smooth:1.24}[preferences.speed]||1));
   const promoted=step.move.promotion?models[step.after.find(p=>p.square===step.move.to).color+step.move.promotion].clone():null;
   cue('move');
-  activeMotion={duration,promoted,step,tracks,captured,captureScale:captured?.scale.clone(),start:null};
+  activeMotion={duration,promoted,step,tracks,captured,start:null};
   down=null;host.dataset.motion='moving';requestFrame();
  }
  function advanceMotion(time){
@@ -325,12 +347,14 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
    }
   }
   if(active.captured){
-   // Remove the captured piece close to contact; do not mutate shared materials.
-   const fade=THREE.MathUtils.smoothstep(progress,.28,.58);
-   const scale=1-fade;
-   active.captured.scale.copy(active.captureScale).multiplyScalar(scale);
+   const color=active.step.capturePiece.color;
+   const point=sampleCapture(active.step.captured,color,visibleCaptures[color].length,progress,black);
+   active.captured.position.set(point.x,point.y,point.z);
+   active.captured.scale.setScalar(point.scale);
   }
   if(progress>=1){
+   const taken=active.step.capturePiece;
+   if(taken)visibleCaptures[taken.color].push(taken.type);
    rebuildPieces(active.step.after);activeMotion=null;
    cue(active.step.sound);
    host.dispatchEvent(new CustomEvent('arena:move-landed',{detail:{...active.step.move,duration:active.duration}}));
@@ -423,6 +447,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   cursor=side==='b'?'e7':'e2';
   black=side==='b';
   if(hallRoot)hallRoot.rotation.y=black?Math.PI:0;
+  trays.rotation.y=black?Math.PI:0;
   host.dataset.orientation=side;
   resize();
  }
