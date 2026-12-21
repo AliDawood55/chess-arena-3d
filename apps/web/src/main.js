@@ -93,6 +93,7 @@ function clearSelection(){
 const friend=createFriendMatch({
   isFriend,
   render:()=>render(),
+  onJoined:()=>{void ensureBoard();},
   resetBoard:()=>{board?.resetMotion();clearSelection();game=createGame();},
   applySnapshot:snapshot=>{
     const rebuilt=createGame(snapshot.initialFen);
@@ -309,7 +310,12 @@ function enterGame(mode){
   $('match-title').textContent=mode==='bot'?'Computer match':mode==='friend'?'Private friend match':'Local match';
   $('match-mode-label').textContent=mode==='bot'?'TRAINING / ROYAL ARENA':mode==='friend'?'ONLINE / ROYAL ARENA':'LOCAL / ROYAL ARENA';
   if(mode==='bot')$('difficulty').value=$('lobby-difficulty').value;
-  ensureBoard();board?.resetCamera();panel.close();syncPanel(false);
+  // Accepting an invitation is a network operation, not a graphics operation.
+  // Use the lightweight board until the room is confirmed, then load the
+  // preferred renderer. This also works when a second tab has a busy GPU.
+  if(isFriend()&&friend.hasInvitation())showFlat();
+  else ensureBoard();
+  board?.resetCamera();panel.close();syncPanel(false);
   if(isFriend()){friend.enter();cue('start');}else reset();
   window.scrollTo(0,0);$('turn-chip').focus({preventScroll:true});
 }

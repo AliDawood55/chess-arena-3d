@@ -75,3 +75,5 @@ Before starting local or training play, choose No clock (default), Manual or Aut
 Show legal moves is on by default. Disable it in preferences to hide destination hints on both boards. The 3D frame uses printed texture strips generated in Three.js. The 2D board prints ranks and files along its edges.
 
 After a result, review the board, download the PGN, return home, choose a new game or replay locally. For a private replay, create a fresh invitation with the previous time settings and share it with your friend. The crown animation respects reduced motion.
+
+Private invitation acceptance starts on the lightweight board before initializing the preferred 3D renderer. If the transport loses a redemption response or the service returns a transient 5xx, the client retries that same token once for the same signed-in player. The existing transactional idempotent redemption returns the already-claimed room. Authorization failures, conflicts and rate limits are not automatically retried. A failed snapshot application retains the invitation for explicit retry. The regression suite simulates a real successful database join followed by a lost HTTP response.

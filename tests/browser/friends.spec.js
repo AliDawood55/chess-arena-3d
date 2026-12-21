@@ -28,7 +28,13 @@ test('two accounts join via private link, see the same move, reconnect and resig
     const link=await left.locator('#invite-link').inputValue();expect(link).toMatch(/#invite=[a-f0-9]{64}$/);
     await expect(left.locator('#whatsapp-share')).toHaveAttribute('href',/^https:\/\/wa\.me\/\?text=/);
     await right.goto(link);await expect(right.locator('#account-name')).toHaveText(bName);
+    await expect(right.locator('#join-match')).toBeEnabled();
+    // Joining must not depend on downloading or constructing WebGL assets.
+    await expect(right.locator('#scene canvas')).toHaveCount(0);
+    const accepted=right.waitForResponse(r=>r.url().endsWith('/api/v1/invitations/redeem')&&r.request().method()==='POST'&&r.status()===200,{timeout:30000});
     await right.locator('#join-match').click();
+    const joined=await (await accepted).json();
+    expect(joined.state).toBe('active');expect(joined.myColor).toBe('b');
     await expect(right.locator('#status')).toHaveText('White to move');
     await expect(left.locator('#status')).toHaveText('White to move');
     await expect(left.locator('#friend-players')).toContainText(bName);
@@ -87,5 +93,42 @@ test('two accounts join via private link, see the same move, reconnect and resig
     await expect(left.locator('#lobby-recent .recent-match')).toHaveCount(1);
     await left.locator('#lobby-recent .recent-match').first().click();
     await expect(left.locator('#status')).toHaveText('White wins');
+  }finally{await a.close();await b.close();}
+});
+
+test('lost invitation response recovers the same committed match without a second seat claim',async({browser})=>{
+  const a=await browser.newContext(),b=await browser.newContext();
+  try{
+    for(const context of [a,b])await context.addInitScript(()=>localStorage.setItem('arena.preferences.v1',JSON.stringify({view:'2d'})));
+    const aName=await register(a),bName=await register(b);
+    const left=await a.newPage(),right=await b.newPage();
+    await left.goto(origin);await expect(left.locator('#account-name')).toHaveText(aName);
+    await left.locator('#play-friend').click();await left.locator('#create-match').click();
+    await expect(left.locator('#status')).toHaveText('Waiting for friend');
+    const link=await left.locator('#invite-link').inputValue();
+    let attempts=0,committed=null;
+    await right.route('**/api/v1/invitations/redeem',async route=>{
+      attempts++;
+      if(attempts!==1){await route.continue();return;}
+      // The real server processes the join. Simulate loss of only its reply.
+      const reply=await route.fetch();
+      expect(reply.status()).toBe(200);committed=await reply.json();
+      await reply.dispose();await route.abort('failed');
+    });
+    await right.goto(link);await expect(right.locator('#account-name')).toHaveText(bName);
+    await right.locator('#join-match').click();
+    await expect(right.locator('#status')).toHaveText('White to move',{timeout:30000});
+    await expect(left.locator('#status')).toHaveText('White to move');
+    expect(attempts).toBe(2);
+    expect(committed.state).toBe('active');expect(committed.version).toBe(1);
+    expect(new URL(right.url()).hash).toBe('#game='+committed.id);
+    expect(new URL(left.url()).hash).toBe('#game='+committed.id);
+    const current=await right.context().request.get(origin+'/api/v1/games/'+committed.id);
+    expect(current.status()).toBe(200);
+    const snapshot=await current.json();
+    expect(snapshot.version).toBe(1);expect(snapshot.myColor).toBe('b');expect(snapshot.moves).toHaveLength(0);
+    await expect(right.locator('#friend-message')).toHaveText('');
+    await right.reload();await expect(right.locator('#status')).toHaveText('White to move');
+    await expect(right.locator('#flat-scene')).toHaveAttribute('data-orientation','b');
   }finally{await a.close();await b.close();}
 });
