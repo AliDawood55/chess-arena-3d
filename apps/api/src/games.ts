@@ -28,7 +28,7 @@ function version(input:unknown):number {
   if(typeof input!=='number'||!Number.isInteger(input)||input<0||input>2147483646)throw new BadRequestException('Invalid expectedVersion');
   return input;
 }
-function color(g:GameRow,user:string){return g.white_id===user?'w':g.black_id===user?'b':null;}
+function color(g:GameRow,user:string):'w'|'b'|null{return g.white_id===user?'w':g.black_id===user?'b':null;}
 function member(g:GameRow,user:string){if(!color(g,user))throw new NotFoundException('Game not found');}
 function summary(g:GameRow,user:string){
   return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:g.rated,timeControl:g.clock_preset};
