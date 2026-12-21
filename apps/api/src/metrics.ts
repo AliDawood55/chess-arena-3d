@@ -20,6 +20,7 @@ const routes:ReadonlyArray<readonly [string,RegExp]>=[
  ['logout',/^POST \/api\/v1\/auth\/logout(?:-all)?\/?$/],
  ['profile',/^GET \/api\/v1\/me\/?$/],
  ['profile_avatar',/^POST \/api\/v1\/me\/avatar\/?$/i],
+ ['fair_play_report',/^POST \/api\/v1\/games\/[a-f0-9-]{36}\/report\/?$/i],
  ['game_players',/^GET \/api\/v1\/games\/[a-f0-9-]{36}\/players\/?$/i],
  ['progression',/^(?:GET|POST) \/api\/v1\/(?:me\/progression|leaderboard|me\/boards)\/?$/],
  ['matchmaking_join',/^POST \/api\/v1\/matchmaking\/join\/?$/i],

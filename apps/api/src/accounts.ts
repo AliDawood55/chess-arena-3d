@@ -38,7 +38,7 @@ export class Accounts {
   constructor(private readonly db:Database) {}
   async ready(){
     try{
-      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id,t.last_seen_at,t.competition,g.ranked_white_start,g.ranked_black_start,u.avatar_jpeg FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t CROSS JOIN users u LIMIT 0');
+      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id,t.last_seen_at,t.competition,g.ranked_white_start,g.ranked_black_start,u.avatar_jpeg,u.ranked_restricted_until,r.reporter_id,f.kind,a.action FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t CROSS JOIN users u CROSS JOIN fair_play_reports r CROSS JOIN fair_play_signals f CROSS JOIN fair_play_audit a LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
   }
   limit(ip:string) {

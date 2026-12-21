@@ -74,7 +74,9 @@ export class Matchmaking {
  private async requireRanked(client:PoolClient,user:string,competition:Competition){
   if(competition!=='ranked')return;
   if(!this.settings.rankedEnabled)throw new ForbiddenException('Ranked matchmaking is not open yet.');
-  if(!(await client.query('SELECT 1 FROM users WHERE id=$1 AND verified_at IS NOT NULL',[user])).rowCount)throw new ForbiddenException('Verify your email to play ranked.');
+  const {rows}=await client.query<{verified:boolean;restricted:boolean}>("SELECT verified_at IS NOT NULL AS verified,COALESCE(ranked_restricted_until>clock_timestamp(),false) AS restricted FROM users WHERE id=$1",[user]);
+  if(!rows[0]?.verified)throw new ForbiddenException('Verify your email to play ranked.');
+  if(rows[0].restricted)throw new ForbiddenException('Ranked access is temporarily restricted.');
  }
  private async rating(client:PoolClient,user:string){
   const {rows}=await client.query<{rating:number}>('SELECT COALESCE(r.rating,1200)::int AS rating FROM users u LEFT JOIN ratings r ON r.user_id=u.id WHERE u.id=$1',[user]);
@@ -138,7 +140,7 @@ export class Matchmaking {
     LEFT JOIN ratings my_rating ON my_rating.user_id=$2
     WHERE t.clock_preset=$1 AND t.user_id<>$2 AND t.competition=$3 AND t.game_id IS NULL AND t.closed_reason IS NULL
     AND ($3='casual' OR (
-      u.verified_at IS NOT NULL
+      u.verified_at IS NOT NULL AND (u.ranked_restricted_until IS NULL OR u.ranked_restricted_until<=clock_timestamp())
       AND abs(COALESCE(r.rating,1200)::bigint-COALESCE(my_rating.rating,1200)::bigint)
        <= LEAST(400,100+50*GREATEST(0,floor(extract(epoch FROM clock_timestamp()-t.created_at)/15)),
                      100+50*GREATEST(0,floor(extract(epoch FROM clock_timestamp()-mine.created_at)/15)))

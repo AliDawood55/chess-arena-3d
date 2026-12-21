@@ -66,6 +66,13 @@ export class Progression {
     if(eligibility.rowCount!==2)return;
     const claimed=await client.query('INSERT INTO game_settlements(game_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING game_id',[gameId]);
     if(!claimed.rowCount)return;
+    // Record a narrowly defined review signal, not a cheating verdict.
+    // A legitimate disconnect or a beginner mistake may produce the same pattern.
+    if(['resign','timeout'].includes(g.reason||'')&&score!==0.5){
+      await client.query(`INSERT INTO fair_play_signals(game_id,user_id,kind)
+        SELECT $1,$2,'early_loss' WHERE (SELECT count(*) FROM game_moves WHERE game_id=$1)<=4
+        ON CONFLICT DO NOTHING`,[gameId,score===1?black:white]);
+    }
     for(const id of ordered)await client.query('INSERT INTO ratings(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING',[id]);
     const locked=await client.query<Rating>('SELECT user_id,rating,games_played FROM ratings WHERE user_id=ANY($1::uuid[]) ORDER BY user_id FOR UPDATE',[ordered]);
     const old=new Map(locked.rows.map(row=>[row.user_id,row.rating]));
@@ -81,7 +88,7 @@ export class Progression {
   }
   async profile(user:string){
     // Single statement snapshot: stats, rating, reward totals and badges share a database read snapshot.
-    const {rows}=await this.db.pool.query<{played:number;wins:number;losses:number;draws:number;rating:number;ranked:number;xp:number;ranked_xp:number;cosmetic_xp:number;coins:number;selected_board_level:number;verified:boolean;earned:{code:string;earnedAt:string}[]}>(`
+    const {rows}=await this.db.pool.query<{played:number;wins:number;losses:number;draws:number;rating:number;ranked:number;xp:number;ranked_xp:number;cosmetic_xp:number;coins:number;selected_board_level:number;verified:boolean;restricted:boolean;earned:{code:string;earnedAt:string}[]}>(`
       WITH finished AS (
         SELECT result,white_id FROM games
         WHERE state='finished' AND competition IN ('private','casual') AND NOT rated AND result IS NOT NULL AND (white_id=$1 OR black_id=$1)
@@ -97,14 +104,14 @@ export class Progression {
         SELECT COALESCE(sum(xp),0)::int AS cosmetic_xp FROM cosmetic_xp_events WHERE user_id=$1
       )
       SELECT stats.*,COALESCE(r.rating,1200)::int AS rating,COALESCE(r.games_played,0)::int AS ranked,
-        rewards.*,cosmetic.cosmetic_xp,(rewards.ranked_xp+cosmetic.cosmetic_xp)::int AS xp,u.selected_board_level,u.verified_at IS NOT NULL AS verified,
+        rewards.*,cosmetic.cosmetic_xp,(rewards.ranked_xp+cosmetic.cosmetic_xp)::int AS xp,u.selected_board_level,u.verified_at IS NOT NULL AS verified,COALESCE(u.ranked_restricted_until>clock_timestamp(),false) AS restricted,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('code',code,'earnedAt',earned_at) ORDER BY earned_at,code) FROM user_achievements WHERE user_id=$1),'[]'::jsonb) AS earned
       FROM stats CROSS JOIN rewards CROSS JOIN cosmetic JOIN users u ON u.id=$1 LEFT JOIN ratings r ON r.user_id=$1
     `,[user]);
     const s=rows[0];const earned=new Map(s.earned.map(a=>[a.code,a.earnedAt]));
     return {
       casual:{played:s.played,wins:s.wins,losses:s.losses,draws:s.draws},
-      ranked:{rating:s.rating,gamesPlayed:s.ranked,provisional:s.ranked<10,enabled:this.settings.rankedEnabled,eligible:this.settings.rankedEnabled&&s.verified},
+      ranked:{rating:s.rating,gamesPlayed:s.ranked,provisional:s.ranked<10,enabled:this.settings.rankedEnabled,eligible:this.settings.rankedEnabled&&s.verified&&!s.restricted,restricted:s.restricted},
       rewards:{xp:s.xp,rankedXp:s.ranked_xp,cosmeticXp:s.cosmetic_xp,coins:s.coins,level:levelFromXp(s.xp),xpIntoLevel:s.xp%XP_PER_LEVEL,xpPerLevel:XP_PER_LEVEL},
       boardCollection:boardCollection(s.xp,s.cosmetic_xp,s.selected_board_level),
       achievements:badges.map(b=>({...b,earnedAt:earned.get(b.code)||null,unlocked:earned.has(b.code)}))
@@ -129,7 +136,7 @@ export class Progression {
         SELECT row_number() OVER(ORDER BY r.rating DESC,r.games_played DESC,r.user_id)::int AS rank,
           u.username,r.rating,r.games_played AS "gamesPlayed"
         FROM ratings r JOIN users u ON u.id=r.user_id
-        WHERE r.games_played>0 AND u.verified_at IS NOT NULL
+        WHERE r.games_played>0 AND u.verified_at IS NOT NULL AND (u.ranked_restricted_until IS NULL OR u.ranked_restricted_until<=clock_timestamp())
       ) SELECT * FROM ranked ORDER BY rank LIMIT $1 OFFSET $2
     `,[limit+1,offset]);
     return {players:rows.slice(0,limit),limit,offset,hasMore:rows.length>limit,rankedEnabled:this.settings.rankedEnabled};
