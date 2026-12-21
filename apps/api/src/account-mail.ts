@@ -22,7 +22,7 @@ export class LocalAccountMail {
   }
  }
  async directory(){
-  if(!this.configured)throw unavailable();
+  if(!this.configured||!['development','test'].includes(process.env.NODE_ENV||''))throw unavailable();
   try{
    const st=await lstat(this.configured);
    if(!st.isDirectory())throw Error('Expected private directory');

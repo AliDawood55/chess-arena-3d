@@ -217,8 +217,9 @@ export class Accounts {
     // does not establish identical timing or fully prevent enumeration.
     if(!user||!await this.challengeBudget('reset-user:'+user.id,3,3600))return;
     const message=await this.transaction(async client=>{
-      const locked=await this.lockUser(client,user.id);
-      if(locked.email!==email)return null;
+      const {rows}=await client.query<UserRow>('SELECT * FROM users WHERE id=$1 FOR UPDATE',[user.id]);
+      const locked=rows[0];
+      if(!locked||locked.email!==email)return null;
       return this.issueChallenge(client,locked,'reset_password');
     });
     if(message){
