@@ -126,3 +126,72 @@ test('bare-king timeout is a casual draw, and cancellation does not start a cloc
  const cancelled=await (await request('/games/'+game.id+'/resign',{method:'POST',session:a.cookie,body:{expectedVersion:0}})).json();
  assert.equal(cancelled.state,'finished');assert.equal(cancelled.reason,'cancelled');assert.equal(cancelled.clock.whiteMs,900000);assert.equal(cancelled.clock.running,null);
 });
+
+test('manual clocks keep the mover running, enforce membership and hand off once',async()=>{
+ const [a,b,c]=await Promise.all([player(),player(),player()]);
+ const create=body=>request('/games',{method:'POST',session:a.cookie,body});
+ assert.equal((await create({timeControl:'untimed',clockMode:'manual'})).status,400);
+ assert.equal((await create({timeControl:'5+0',clockMode:'client'})).status,400);
+ const response=await create({timeControl:'5+3',clockMode:'manual'});
+ assert.equal(response.status,201);
+ const {game,invitation}=await response.json(),id=game.id,path='/games/'+id;
+ const press=(p,expectedVersion,extra={})=>request(path+'/clock/press',{method:'POST',session:p?.cookie,body:{expectedVersion,...extra}});
+ const move=(p,from,to,expectedVersion,clientMoveId=randomUUID())=>request(path+'/moves',{method:'POST',session:p.cookie,body:{from,to,expectedVersion,clientMoveId}});
+ const read=async p=>(await (await request(path,{session:p.cookie})).json());
+ assert.equal(game.clockMode,'manual');assert.equal(game.awaitingClockPress,false);assert.equal(game.clock.running,null);
+ assert.equal((await press(a,0)).status,409);
+ const join=await request('/invitations/redeem',{method:'POST',session:b.cookie,body:{token:invitation.token}});
+ assert.equal(join.status,200);const initial=await join.json();
+ assert.equal(initial.clock.running,'w');assert.equal(initial.version,1);
+ assert.equal((await press(a,1)).status,409);
+ await pool.query("UPDATE games SET turn_started_at=clock_timestamp()-interval '20 seconds' WHERE id=$1",[id]);
+ const moveId=randomUUID(),played=await move(a,'e2','e4',1,moveId);
+ assert.equal(played.status,200);const pending=await played.json();
+ assert.equal(pending.version,2);assert.equal(pending.awaitingClockPress,true);assert.equal(pending.clock.running,'w');
+ assert.ok(pending.clock.whiteMs<=280000&&pending.clock.whiteMs>270000);assert.equal(pending.clock.blackMs,300000);
+ assert.equal(pending.fen.split(' ')[1],'b');
+ assert.equal((await press(null,2)).status,401);
+ assert.equal((await press(c,2)).status,404);
+ assert.equal((await press(b,2)).status,403);
+ assert.equal((await press(a,2,{whiteMs:999999})).status,400);
+ assert.equal((await move(b,'e7','e5',2)).status,409);
+ assert.equal((await move(a,'e4','e5',2)).status,409);
+ const retry=await (await move(a,'e2','e4',1,moveId)).json();
+ assert.equal(retry.version,2);assert.equal(retry.moves.length,1);
+ // Both sides see the pending state after a fresh read, including on reconnect.
+ assert.equal((await read(b)).awaitingClockPress,true);
+ await pool.query("UPDATE games SET turn_started_at=clock_timestamp()-interval '10 seconds' WHERE id=$1",[id]);
+ const presses=await Promise.all([press(a,2),press(a,2)]);
+ assert.deepEqual(presses.map(r=>r.status).sort(),[200,409]);
+ const switched=await read(b);
+ assert.equal(switched.version,3);assert.equal(switched.moves.length,1);assert.equal(switched.awaitingClockPress,false);
+ assert.equal(switched.clock.running,'b');assert.ok(switched.clock.whiteMs<=273000&&switched.clock.whiteMs>260000);
+ assert.equal((await press(b,3)).status,409);
+ const second=await (await move(b,'e7','e5',3)).json();
+ assert.equal(second.version,4);assert.equal(second.clock.running,'b');assert.equal(second.awaitingClockPress,true);
+ // A player who moved but did not press in time loses, despite FEN naming the opponent.
+ await pool.query("UPDATE games SET black_ms=1,turn_started_at=clock_timestamp()-interval '2 seconds' WHERE id=$1",[id]);
+ const [poll,late]=await Promise.all([request(path,{session:a.cookie}),press(b,4)]);
+ assert.equal(poll.status,200);assert.equal(late.status,200);
+ const end=await read(a);assert.equal(end.state,'finished');assert.equal(end.reason,'timeout');assert.equal(end.result,'1-0');
+ assert.equal(end.version,5);assert.equal(end.clock.blackMs,0);assert.equal(end.clock.running,null);assert.equal(end.awaitingClockPress,false);assert.equal(end.moves.length,2);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM cosmetic_xp_events WHERE game_id=$1',[id])).rows[0].n,0);
+});
+test('manual fixed-time game ends on checkmate without requiring a final press',async()=>{
+ const a=await player(),b=await player();
+ const created=await request('/games',{method:'POST',session:a.cookie,body:{timeControl:'10+0',clockMode:'manual'}});
+ assert.equal(created.status,201);const {game,invitation}=await created.json(),path='/games/'+game.id;
+ assert.equal(game.clock.initialMs,600000);assert.equal(game.clock.incrementMs,0);
+ let state=await (await request('/invitations/redeem',{method:'POST',session:b.cookie,body:{token:invitation.token}})).json();
+ const moves=[['f2','f3'],['e7','e5'],['g2','g4'],['d8','h4']];
+ for(let i=0;i<moves.length;i++){
+  const p=i%2?b:a,[from,to]=moves[i];
+  const r=await request(path+'/moves',{method:'POST',session:p.cookie,body:{from,to,expectedVersion:state.version,clientMoveId:randomUUID()}});
+  assert.equal(r.status,200);state=await r.json();
+  if(i===moves.length-1)break;
+  assert.equal(state.awaitingClockPress,true);
+  const pressed=await request(path+'/clock/press',{method:'POST',session:p.cookie,body:{expectedVersion:state.version}});
+  assert.equal(pressed.status,200);state=await pressed.json();
+ }
+ assert.equal(state.reason,'checkmate');assert.equal(state.result,'0-1');assert.equal(state.awaitingClockPress,false);assert.equal(state.clock.running,null);
+});

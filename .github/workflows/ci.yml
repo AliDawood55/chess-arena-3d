@@ -75,6 +75,8 @@ jobs:
             test-results/board-collection.png
             test-results/emerald-board.png
             test-results/timed-match.png
+            test-results/manual-clock.png
+            test-results/captured-trays.png
             test-results/dashboard-desktop.png
             test-results/dashboard-mobile.png
             test-results/dashboard-focus-match.png

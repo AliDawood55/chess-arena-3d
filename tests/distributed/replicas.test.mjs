@@ -104,6 +104,17 @@ test('three independent replicas share authoritative state, admission budgets an
   assert.equal(ended.status,200);assert.equal((await ended.json()).result,'1-0');
   const progress=await (await request(replicas[1],'/me/progression',{cookie:a.cookie})).json();
   assert.equal(progress.casual.wins,1);assert.equal(progress.rewards.xp,0);
+  // The handoff state is shared across surviving replicas as well.
+  const manual=await (await request(replicas[1],'/games',{cookie:a.cookie,body:{timeControl:'5+0',clockMode:'manual'}})).json();
+  const manualPath='/games/'+manual.game.id;
+  await request(replicas[2],'/invitations/redeem',{cookie:b.cookie,body:{token:manual.invitation.token}});
+  const pending=await (await request(replicas[1],manualPath+'/moves',{cookie:a.cookie,body:{from:'e2',to:'e4',expectedVersion:1,clientMoveId:randomUUID()}})).json();
+  assert.equal(pending.awaitingClockPress,true);assert.equal(pending.clock.running,'w');
+  assert.equal((await request(replicas[2],manualPath+'/moves',{cookie:b.cookie,body:{from:'e7',to:'e5',expectedVersion:2,clientMoveId:randomUUID()}})).status,409);
+  const presses=await Promise.all(replicas.slice(1).map(replica=>request(replica,manualPath+'/clock/press',{cookie:a.cookie,body:{expectedVersion:2}})));
+  assert.deepEqual(presses.map(r=>r.status).sort(),[200,409]);
+  const handoff=await (await request(replicas[2],manualPath,{cookie:b.cookie})).json();
+  assert.equal(handoff.awaitingClockPress,false);assert.equal(handoff.clock.running,'b');assert.equal(handoff.version,3);
   assert.equal((await request(replicas[1],'/auth/logout-all',{cookie:a.cookie,body:{}})).status,204);
   assert.equal((await request(replicas[2],'/me',{cookie:a.cookie})).status,401);
  }finally{

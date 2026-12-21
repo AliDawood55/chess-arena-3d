@@ -26,7 +26,7 @@ test('touch arena fits the viewport and keeps every square clear of the HUD',asy
       expect(x).toBeGreaterThan(0);expect(x).toBeLessThan(width);
       expect(y).toBeGreaterThan(0);expect(y).toBeLessThan(height);
     }
-    for(const control of await page.locator('.hud button,.turn,#match-menu').all()){
+    for(const control of await page.locator('.hud button:visible,.turn,#match-menu').all()){
       const rect=await control.boundingBox();
       expect(rect.height).toBeGreaterThanOrEqual(44);
       expect(rect.y+rect.height<points[0][1]||rect.y>points[1][1]||
