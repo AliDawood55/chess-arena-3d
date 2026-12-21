@@ -24,7 +24,7 @@ const clamp=t=>Math.max(0,Math.min(1,t));
 const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
 export function sampleCapture(square,color,index,progress,blackView=false){
  const [x,z]=squarePosition(square),end=captureSlot(color,index,blackView);
- const t=clamp(progress),lift=smooth((t-.18)/.30),travel=smooth((t-.48)/.34),drop=smooth((t-.82)/.18);
+ const t=clamp(progress),lift=smooth((t-.04)/.30),travel=smooth((t-.34)/.48),drop=smooth((t-.82)/.18);
  return {x:x+(end.x-x)*travel,z:z+(end.z-z)*travel,
   y:BOARD_Y+1.8*lift*(1-drop),scale:1+(TRAY_SCALE-1)*lift};
 }

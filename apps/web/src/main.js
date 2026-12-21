@@ -291,7 +291,7 @@ function reset(){
  cue('start');cancelBot();board?.resetMotion();botEngine='';clearSelection();game=createGame();render();}
 $('new-game').addEventListener('click',()=>{if(!isFriend()&&canDiscard('Start a new game?'))reset();});
 $('difficulty').addEventListener('change',()=>{if(replay)return;botEngine='';if(isBot()&&!timer?.read().waiting&&!timeout&&game.turn()==='b'&&!game.isGameOver())scheduleBot();else render();});
-$('camera').addEventListener('click',()=>{board?.resetCamera();panel.close();});
+$('camera').addEventListener('click',()=>{board?.resetCamera();panel.close('board');});
 $('export-pgn').addEventListener('click',()=>{
   if(!playing||$('export-pgn').disabled)return;
   try{
@@ -302,7 +302,14 @@ $('export-pgn').addEventListener('click',()=>{
     $('export-note').textContent=t('PGN export prepared.');
   }catch{$('export-note').textContent=t('Unable to export this position.');}
 });
-$('undo').addEventListener('click',()=>{if(pending||isFriend())return;leaveReplay();cancelBot();board?.resetMotion();botEngine='';timeout=null;game.undo();timer?.undo();if(isBot()&&game.turn()==='b'){game.undo();timer?.undo();}selected=null;render();});
+$('undo').addEventListener('click',event=>{
+  if(pending||isFriend())return;
+  leaveReplay();cancelBot();board?.resetMotion();botEngine='';timeout=null;
+  game.undo();timer?.undo();
+  if(isBot()&&game.turn()==='b'){game.undo();timer?.undo();}
+  selected=null;render();
+  if(event.detail===0)focusBoard();
+});
 const lobby=createLobby({
   onPlay:mode=>enterGame(mode),
   onResume:id=>{if(signedIn){const url=new URL(location.href);url.hash='game='+encodeURIComponent(id);history.replaceState(null,'',url);enterGame('friend');}},
@@ -325,7 +332,7 @@ function syncPanel(setup){
   else if(playing)$('turn-chip').focus();
 }
 menu.addEventListener('click',()=>{
-  panel.showModal();
+  panel.returnValue='';panel.showModal();
   menu.setAttribute('aria-expanded','true');
 });
 $('close-panel').addEventListener('click',()=>panel.close());
@@ -336,7 +343,9 @@ panel.addEventListener('click',event=>{
 });
 panel.addEventListener('close',()=>{
   menu.setAttribute('aria-expanded','false');
-  if(playing&&!panel.open&&!menu.hidden)menu.focus();
+  if(playing&&!panel.open&&!menu.hidden){
+    if(panel.returnValue==='board')focusBoard();else menu.focus();
+  }
 });
 function showLobby({keepLink=false}={}){
   leaveReplay();

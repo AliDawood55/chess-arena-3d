@@ -469,3 +469,23 @@ html[dir=rtl] .mode-card button span{display:inline-block;transform:scaleX(-1)}
   #match-screen:has(#match-clocks:not([hidden])) #flat-scene{padding-top:68px}
   #match-screen:has(#match-clocks:not([hidden])) #flat-grid{width:min(calc(100vw - 235px),calc(100dvh - 124px))}
 }
+
+/* Preserve the inlaid coordinates and focus outline on a threatened king. */
+#flat-grid .flat-square.flat-check{box-shadow:inset 0 0 0 clamp(3px,.85cqw,7px) #b43521,inset 0 0 24px #b4352180}
+#turn-chip:focus-visible{outline:2px solid #89632d;outline-offset:3px;border-radius:5px}
+#square-info:not(:empty){left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));max-width:calc(100% - 90px)}
+html[dir=rtl] #square-info{direction:rtl}
+#flat-grid,.hud button,#match-menu{touch-action:manipulation}
+@media(max-height:500px) and (orientation:landscape){
+ .hud button.clock-value.clock-press-ready{min-height:44px}
+ .hud .turn:has(#match-clocks:not([hidden])){top:0}
+ .hud button.clock-value{padding-inline:4px}
+ #match-screen:has(#match-clocks:not([hidden])) #flat-scene{padding-top:max(86px,calc(82px + env(safe-area-inset-top)))}
+ #match-screen:has(#match-clocks:not([hidden])) #flat-grid{width:min(calc(100vw - 235px),calc(100dvh - 144px))}
+}
+@media(max-width:680px) and (orientation:portrait){
+ #square-info:not(:empty){bottom:calc(62px + env(safe-area-inset-bottom))}
+}
+@supports (padding:max(1px,env(safe-area-inset-bottom))){
+ .reviewing #replay{padding-bottom:max(12px,env(safe-area-inset-bottom));padding-right:max(12px,env(safe-area-inset-right))}
+}

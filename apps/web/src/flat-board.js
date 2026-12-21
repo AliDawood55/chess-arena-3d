@@ -1,6 +1,6 @@
 import {language,t,pieceLabel,isolate} from './i18n.js';
 import {preferences} from './preferences.js';
-import {planTransitions,boardKey} from './motion.js';
+import {planTransitions,boardKey,checkedKing} from './motion.js';
 import {cue} from './audio.js';
 import {boardStyle,DEFAULT_BOARD} from './board-themes.js';
 import {capturedPieces,markCaptured} from './captured-pieces.js';
@@ -31,6 +31,7 @@ export function createFlatBoard(host,onSquare){
  function paint(){
   const map=new Map(last?.board.flat().filter(Boolean).map(p=>[p.square,p])||[]);
   const recent=last?.history.at(-1);
+  const checked=checkedKing(last?.board,recent);
   for(const [square,{button,glyph,coordinate}] of cells){
    const p=map.get(square),selected=last?.selected===square,legal=!!last?.legal.includes(square);
    glyph.textContent=p?symbols[p.type]:'';
@@ -38,9 +39,10 @@ export function createFlatBoard(host,onSquare){
    button.classList.toggle('flat-legal',legal);
    button.classList.toggle('flat-capture',legal&&!!p);
    button.classList.toggle('flat-selected',selected);
+   button.classList.toggle('flat-check',square===checked);
    button.classList.toggle('flat-last',!!recent&&(square===recent.from||square===recent.to));
    button.setAttribute('aria-pressed',String(selected));
-   button.setAttribute('aria-label',[isolate(square),pieceLabel(p?.color,names[p?.type]),selected&&t('selected'),legal&&t('legal destination')].filter(Boolean).join(language==='ar'?'، ':', '));
+   button.setAttribute('aria-label',[isolate(square),pieceLabel(p?.color,names[p?.type]),square===checked&&t(recent.san.endsWith('#')?'Checkmate':'Check'),selected&&t('selected'),legal&&t('legal destination')].filter(Boolean).join(language==='ar'?'، ':', '));
    coordinate.hidden=!preferences.coordinates;
   }
   markCursor();paintCaptured();

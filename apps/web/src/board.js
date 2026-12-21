@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BOARD_Y, MAX_CATCH_UP, boardKey, planTransitions, sampleMotion, squarePosition as pos } from './motion.js';
+import { BOARD_Y, checkedKing, MAX_CATCH_UP, boardKey, planTransitions, sampleMotion, squarePosition as pos } from './motion.js';
 const FILES='abcdefgh';
 const mesh=(geometry,material,x,y,z)=>{const m=new THREE.Mesh(geometry,material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;return m;};
 // Lightweight fallback used while the GLBs load or when the collection is unavailable.
@@ -71,7 +71,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
  let contactsDirty=true,contextLost=false;
  // Development-only counters measure work requested, not GPU timing/FPS.
- const metrics={frames:0,shadowUpdates:0,contactUpdates:0};
+ const metrics={frames:0,shadowUpdates:0,contactUpdates:0,rebuilds:0};
  function invalidateShadows(){renderer.shadowMap.needsUpdate=true;}
  function invalidateGeometry(){contactsDirty=true;invalidateShadows();}
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
@@ -189,6 +189,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  const materials={w:mat('#f2d7aa',.25,.32),b:mat('#30313b',.45,.29)};
  const models={};for(const color of ['w','b'])for(const type of ['p','r','n','b','q','k'])models[color+type]=makePiece(type,materials[color]);
  const selectedMat=mat('#f1bc45',.13,.45);
+ const originMat=mat('#cf9d55',.1,.5),destinationMat=mat('#efc374',.12,.45),checkMat=mat('#bf4834',.08,.5);
  // Keyboard and pointer input share the same legal-move handler.
  const names={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
  let cursor='e2';
@@ -198,7 +199,8 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   overlay.focus(focused?cursor:null);
   if(info){
    const piece=last?.board.flat().find(p=>p?.square===cursor);
-   const label=pieceLabel(piece?.color,names[piece?.type]);
+   const warning=!activeMotion&&last?.checked===cursor?t(last.history.at(-1).san.endsWith('#')?'Checkmate':'Check'):'';
+   const label=pieceLabel(piece?.color,names[piece?.type])+(warning?' · '+warning:'');
    const hint=last?.selected===cursor?' · '+t('selected'):last?.legal.includes(cursor)?' · '+t('legal move'):'';
    info.textContent=focused?isolate(cursor)+' · '+label+hint:'';
   }
@@ -221,6 +223,10 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   showCursor();
  });
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
+ // A drag that returns to its origin is still an orbit, not a tap.
+ renderer.domElement.addEventListener('pointermove',e=>{
+  if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)down=null;
+ });
  renderer.domElement.addEventListener('pointerdown',e=>{down=e.button===0&&e.isPrimary?[e.clientX,e.clientY,!!activeMotion]:null;});
  renderer.domElement.addEventListener('pointercancel',()=>{down=null;});
  renderer.domElement.addEventListener('pointerup',e=>{
@@ -268,10 +274,10 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   if(framePending||document.hidden||contextLost)return;
   framePending=true;
   requestAnimationFrame(time=>{
-   framePending=false;
-   if(document.hidden||contextLost||!host.clientWidth||!host.clientHeight)return;
+   if(document.hidden||contextLost||!host.clientWidth||!host.clientHeight){framePending=false;return;}
    const pressing=clock?.root.visible&&clock.advance(time);
-   advanceMotion(time);
+   // Landing highlights belong to this frame. Let damping schedule the next.
+   try{advanceMotion(time);}finally{framePending=false;}
    if(contactsDirty){
     updateContacts();contactsDirty=false;
     if(import.meta.env.DEV)metrics.contactUpdates++;
@@ -332,6 +338,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  let last=null,lastHighlight='',activeMotion=null,queue=[];
  host.dataset.motion='idle';
  function rebuildPieces(position){
+  if(import.meta.env.DEV)host.dataset.pieceRebuilds=String(++metrics.rebuilds);
   invalidateGeometry();
   pieces.clear();pieceRoots.clear();trayPieces.clear();
   for(const resource of fallbackResources)resource.dispose();
@@ -345,18 +352,27 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   rebuildCaptured();
  }
  function highlight(selected,legal,force=false){
-  const key=(selected||'')+';'+legal.join(',');
+  const move=activeMotion?null:last?.history.at(-1);
+  const checked=activeMotion?null:last?.checked;
+  const key=[selected,...legal,move?.from,move?.to,checked].join(';');
   if(!force&&key===lastHighlight)return;
   lastHighlight=key;
   overlay.highlight(legal,pieceRoots);
-  for(const [square,obj] of squares)obj.material=square===selected?selectedMat:baseMaterials.get(square);
+  for(const [square,obj] of squares){
+   obj.material=square===checked?checkMat:square===selected?selectedMat:
+     square===move?.to?destinationMat:square===move?.from?originMat:baseMaterials.get(square);
+  }
+  host.dataset.checked=checked||'';
+  host.dataset.lastMove=move?move.from+move.to:'';
   requestFrame();
  }
  function cancelMotion(){
   activeMotion=null;queue=[];down=null;host.dataset.motion='idle';
  }
  function snap(position){
-  cancelMotion();visibleCaptures=capturedPieces(last?.history||[]);rebuildPieces(position);requestFrame();
+  cancelMotion();visibleCaptures=capturedPieces(last?.history||[]);rebuildPieces(position);
+  if(last)highlight(last.selected,last.legal);
+  requestFrame();
  }
  function resetMotion(){
   cursor=black?'e7':'e2';
@@ -374,11 +390,42 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   activeMotion={duration,promoted,step,tracks,captured,start:null};
   down=null;host.dataset.motion='moving';requestFrame();
  }
+ // Keep the existing roots and shared GLB resources on a normal landing.
+ // A model swap during playback still needs a complete piece refresh.
+ function land(active){
+  const {step,captured,promoted}=active;
+  const taken=step.capturePiece;
+  if(taken)visibleCaptures[taken.color].push(taken.type);
+  if(fallbackResources.size){rebuildPieces(step.after);return;}
+  if(captured){
+   pieceRoots.delete(step.captured);
+   const slot=captureSlot(taken.color,visibleCaptures[taken.color].length-1);
+   captured.position.set(slot.x,slot.y,slot.z);
+   captured.rotation.y=(taken.color==='b'?Math.PI:0)-(black?Math.PI:0);
+   captured.scale.setScalar(TRAY_SCALE);
+   trayPieces.add(captured);
+   markCaptured(host,visibleCaptures);
+  }
+  for(const {track,root} of active.tracks){
+   const final=promoted||root;
+   if(promoted){pieces.remove(root);promoted.rotation.copy(root.rotation);}
+   pieceRoots.delete(track.from);
+   final.userData.square=track.to;
+   pieceRoots.set(track.to,final);
+  }
+ }
+ const shadowIntervalMs=12;
+ let lastShadow=-Infinity;
  function advanceMotion(time){
   const active=activeMotion;if(!active)return;
-  invalidateGeometry();
   if(active.start===null)active.start=time;
   const progress=Math.min(1,(time-active.start)/active.duration);
+  // Update contacts every frame. Reuse the directional map between
+  // high-refresh samples, always refreshing at takeoff and landing.
+  contactsDirty=true;
+  if(progress===0||progress===1||time-lastShadow>=shadowIntervalMs){
+   invalidateShadows();lastShadow=time;
+  }
   for(const {track,root} of active.tracks){
    const point=sampleMotion(track,progress);root.position.set(point.x,point.y,point.z);
   }
@@ -399,12 +446,15 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
    active.captured.scale.setScalar(point.scale);
   }
   if(progress>=1){
-   const taken=active.step.capturePiece;
-   if(taken)visibleCaptures[taken.color].push(taken.type);
-   rebuildPieces(active.step.after);activeMotion=null;
+   land(active);activeMotion=null;
    cue(active.step.sound);
    host.dispatchEvent(new CustomEvent('arena:move-landed',{detail:{...active.step.move,duration:active.duration}}));
-   if(queue.length)startNext();else host.dataset.motion='idle';
+   if(queue.length)startNext();
+   else{
+    host.dataset.motion='idle';
+    highlight(last.selected,last.legal);
+    if(document.activeElement===host)showCursor();
+   }
   }
  }
  let projectionChanged;
@@ -415,7 +465,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  }
  function update(position,selected,legal,history=[],review=false){
   const prior=last;
-  last={board:position,selected,legal,history};
+  last={board:position,selected,legal,history,checked:checkedKing(position,history.at(-1))};
   if(review){
    if(!prior||activeMotion||boardKey(prior.board)!==boardKey(position)||prior.history.length!==history.length)snap(position);
   }else if(!prior){snap(position);}
@@ -431,7 +481,12 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   highlight(selected,legal,!prior);
   if(document.activeElement===host)showCursor();
  }
- reducedMotion.addEventListener('change',()=>{if(reducedMotion.matches&&last)snap(last.board);});
+ function motionPreference(){
+  controls.enableDamping=!reducedMotion.matches;
+  if(reducedMotion.matches&&activeMotion&&last)snap(last.board);
+ }
+ motionPreference();
+ reducedMotion.addEventListener('change',motionPreference);
  async function loadRoyal(){
   const base=import.meta.env.BASE_URL+'models/royal/';
   try{
@@ -466,7 +521,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
     restoreOriginals(); // Never dispose the reusable theme materials during a GLB swap.
     for(const root of [fallbackBoard,...Object.values(models)]){
       root.traverse(obj=>{
-        if(obj.isMesh){fallbackResources.add(obj.geometry);if(obj.material!==selectedMat)fallbackResources.add(obj.material);}
+        if(obj.isMesh){fallbackResources.add(obj.geometry);fallbackResources.add(obj.material);}
       });
     }
     for(const k of keys)models[k]=map.get(k);
@@ -494,7 +549,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  }
  loadRoyal();
  function configure(name){
-  if(name==='speed'&&preferences.speed==='disabled'&&last)snap(last.board);
+  if(name==='speed'&&preferences.speed==='disabled'&&activeMotion&&last)snap(last.board);
   if(name==='quality')applyPreferences();
   if(name==='coordinates'){overlay.invalidate();requestFrame();}
  }
