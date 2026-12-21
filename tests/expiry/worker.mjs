@@ -89,6 +89,7 @@ try{
  assert.ok(origin);
  assert.equal((await pool.query('SELECT count(*)::int n FROM users')).rows[0].n,0);
  assert.equal((await pool.query("SELECT count(*)::int n FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE c.relname='games_active_clock_due_idx' AND i.indisvalid")).rows[0].n,1);
+ process.env.ARENA_RANKED_ENABLED='1';
  app=await startApp(0,'127.0.0.1');
  api='http://127.0.0.1:'+app.getHttpServer().address().port+'/api/v1';
  const [a,b,c,d]=await Promise.all([player(),player(),player(),player()]);
@@ -182,11 +183,27 @@ try{
  const stopped=await Promise.race([daemonExit,delay(15000,null,{ref:false})]);
  assert.deepEqual(stopped,{code:0,signal:null});
  daemon=null;
+ // Real ranked queue and standalone expiry: no browser or game poll is
+ // needed to create the terminal result and its exact two rating events.
+ const ra=await player(),rb=await player();
+ await pool.query('UPDATE users SET verified_at=clock_timestamp() WHERE id=ANY($1::uuid[])',[[ra.id,rb.id]]);
+ const ticket=(await request('/matchmaking/join',ra.cookie,{requestId:randomUUID(),timeControl:'3+2',competition:'ranked'})).data;
+ assert.equal(ticket.state,'waiting');
+ const paired=(await request('/matchmaking/join',rb.cookie,{requestId:randomUUID(),timeControl:'3+2',competition:'ranked'})).data;
+ assert.equal(paired.state,'matched');
+ await forceDue(paired.gameId,'w');
+ const rankedRuns=await Promise.all([sweep(),sweep()]);
+ assert.equal(rankedRuns.reduce((n,v)=>n+v.expired,0),1);
+ await finished(paired.gameId,1,'0-1','w');
+ const rated=await pool.query('SELECT previous_rating,new_rating FROM rating_events WHERE game_id=$1 ORDER BY new_rating',[paired.gameId]);
+ assert.deepEqual(rated.rows,[{previous_rating:1200,new_rating:1184},{previous_rating:1200,new_rating:1216}]);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM game_settlements WHERE game_id=$1',[paired.gameId])).rows[0].n,1);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM fair_play_signals WHERE game_id=$1',[paired.gameId])).rows[0].n,1);
  console.log('CLOCK_EXPIRY_SMOKE '+JSON.stringify({
   independentWorkers:2,manualAndAutomatic:true,bareKingDraw:true,
   nonRunningBalanceIgnored:true,lockedRowSkipped:true,latePressSerialized:true,
   eventDelivered:true,idempotent:true,invalidRowIsolated:true,batchLimit:16,
-  continuousWorker:true,gracefulShutdown:true,expiredWithoutBrowser:true
+  continuousWorker:true,gracefulShutdown:true,expiredWithoutBrowser:true,rankedSettlementExactlyOnce:true
  }));
 }finally{
  if(daemon){daemon.kill('SIGKILL');await daemonExit?.catch(()=>{});}
