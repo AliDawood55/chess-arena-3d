@@ -9,7 +9,8 @@
     "dev": "vite",
     "prebuild": "npm run engine:prepare",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "postbuild": "node scripts/compress-static.mjs"
   },
   "dependencies": {
     "@arena/chess-core": "0.1.0",

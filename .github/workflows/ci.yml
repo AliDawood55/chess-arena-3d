@@ -51,6 +51,10 @@ jobs:
       - run: npm run test:browser
       - name: Build isolated three-replica gateway
         run: docker compose -f compose.distributed.yaml up -d --build --scale api=3 --wait --wait-timeout 180
+      - name: Verify compressed static bytes, cache revalidation and CSP
+        env:
+          ARENA_DISPOSABLE_STACK: '1'
+        run: npm run test:static-gateway
       - name: Verify actual WASM engine through isolated NGINX gateway
         env:
           ARENA_DISPOSABLE_STACK: '1'

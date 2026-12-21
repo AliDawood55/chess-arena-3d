@@ -25,7 +25,8 @@
     "db:maintenance": "node --env-file-if-exists=.env apps/api/scripts/maintenance.mjs",
     "test:distributed": "node --test tests/distributed/replicas.test.mjs",
     "test:gateway": "node tests/distributed/gateway-smoke.mjs",
-    "test:engine-gateway": "node tests/distributed/engine-gateway.mjs"
+    "test:engine-gateway": "node tests/distributed/engine-gateway.mjs",
+    "test:static-gateway": "node tests/distributed/static-gateway.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.51.1"
