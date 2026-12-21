@@ -5,8 +5,11 @@ import {fileURLToPath} from 'node:url';
 import {gzipSync} from 'node:zlib';
 
 const dist=fileURLToPath(new URL('../dist/',import.meta.url));
-async function list(dir,pattern){
- const entries=await readdir(join(dist,dir),{withFileTypes:true});
+async function list(dir,pattern,optional=false){
+ const entries=await readdir(join(dist,dir),{withFileTypes:true}).catch(error=>{
+  if(optional&&error.code==='ENOENT')return []; // Preserve procedural-art builds.
+  throw error;
+ });
  return entries.filter(e=>e.isFile()&&pattern.test(e.name)).map(e=>join(dir,e.name)).sort();
 }
 // /assets is reserved for Vite's generated, content-hashed build outputs.
@@ -14,7 +17,7 @@ async function list(dir,pattern){
 const files=[
  'index.html',
  ...await list('assets',/\.(?:js|css)$/),
- ...await list('models/royal',/\.(?:glb|json)$/),
+ ...await list('models/royal',/\.(?:glb|json)$/,true),
  'engine/stockfish-19.0.2/stockfish-19-lite-single.js',
  'engine/stockfish-19.0.2/stockfish-19-lite-single.wasm'
 ];
