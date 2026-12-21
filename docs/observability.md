@@ -13,3 +13,7 @@ Metrics: fixed-route and status-class request counts, non-stream response-durati
 This is the exporter foundation, not a deployed Prometheus/Grafana service or capacity claim. Add an authenticated private scrape transport/collector and retention before deploying a monitoring dashboard across hosts. Compare pool waiting, response histograms, CPU/memory and event-loop delay under multi-room workloads before deciding on PgBouncer, Redis or additional replicas.
 
 Verification: API integration exercises the actual loopback HTTP listener, fixed labels, route/status counts, histogram accounting, authorization of the private listener and absence from the API. The Docker check reads all three actual container-local exporters and verifies no API ports are published and the gateway does not expose metrics. The full game/browser/SSE/WASM/static-delivery and failover suites remain required.
+
+## Optional collector and dashboard
+
+See [monitoring stack](monitoring-stack.md) for the separate private authenticated scrape transport, DNS discovery, provisioned dashboard and CI verification. The original loopback-only exporter is retained.

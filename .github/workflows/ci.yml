@@ -49,8 +49,12 @@ jobs:
         run: npm run test:distributed
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
-      - name: Build isolated three-replica gateway
-        run: docker compose -f compose.distributed.yaml up -d --build --scale api=3 --wait --wait-timeout 180
+      - name: Create disposable monitoring credentials outside the repository
+        run: |
+          secret_dir="$(node apps/api/scripts/monitoring-secrets.mjs "$RUNNER_TEMP")"
+          echo "ARENA_MONITORING_SECRET_DIR=$secret_dir" >> "$GITHUB_ENV"
+      - name: Build isolated three-replica gateway and private monitoring
+        run: docker compose -f compose.distributed.yaml -f compose.monitoring.yaml up -d --build --scale api=3 --wait --wait-timeout 180
       - name: Verify compressed static bytes, cache revalidation and CSP
         env:
           ARENA_DISPOSABLE_STACK: '1'
@@ -63,16 +67,32 @@ jobs:
         env:
           ARENA_DISPOSABLE_STACK: '1'
         run: npm run test:metrics-gateway
+      - name: Verify private monitoring and provisioned dashboard
+        env:
+          ARENA_DISPOSABLE_STACK: '1'
+        run: node tests/distributed/monitoring-gateway.mjs before
       - name: Verify gateway routing and replica failover
         env:
           ARENA_DISPOSABLE_STACK: '1'
         run: npm run test:gateway
+      - name: Verify monitoring discovery after replica failover
+        env:
+          ARENA_DISPOSABLE_STACK: '1'
+        run: node tests/distributed/monitoring-gateway.mjs after
       - name: Distributed stack diagnostics and cleanup
         if: always()
         run: |
-          docker compose -f compose.distributed.yaml ps -a
-          docker compose -f compose.distributed.yaml logs --tail=50 --no-color
-          docker compose -f compose.distributed.yaml down -v
+          if [ -n "$ARENA_MONITORING_SECRET_DIR" ]; then
+            docker compose -f compose.distributed.yaml -f compose.monitoring.yaml ps -a
+            docker compose -f compose.distributed.yaml -f compose.monitoring.yaml logs --tail=50 --no-color api gateway prometheus
+            docker compose -f compose.distributed.yaml -f compose.monitoring.yaml down -v
+            rm -f -- "$ARENA_MONITORING_SECRET_DIR/metrics-token" "$ARENA_MONITORING_SECRET_DIR/grafana-password"
+            rmdir -- "$ARENA_MONITORING_SECRET_DIR"
+          else
+            docker compose -f compose.distributed.yaml ps -a
+            docker compose -f compose.distributed.yaml logs --tail=50 --no-color
+            docker compose -f compose.distributed.yaml down -v
+          fi
       - name: Upload Blender project and integrated game preview
         if: always()
         uses: actions/upload-artifact@v4
