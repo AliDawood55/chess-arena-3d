@@ -53,7 +53,7 @@ function windowLight(){
  return beam;
 }
 
-export function createBoard(host,onSquare){
+export function createBoard(host,onSquare,onContextLost=()=>{}){
  let black=false,hallRoot;
  const overlay=annotations(host);
  host.dataset.orientation='w';
@@ -186,6 +186,7 @@ export function createBoard(host,onSquare){
   });
  }
  controls.addEventListener('change',()=>{overlay.invalidate();requestFrame();});
+ renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();onContextLost();});
  renderer.domElement.addEventListener('webglcontextrestored',requestFrame);
  const resize=()=>{
   const w=host.clientWidth,h=host.clientHeight;

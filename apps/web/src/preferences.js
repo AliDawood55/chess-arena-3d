@@ -1,5 +1,5 @@
 // Only device preferences are stored. Authentication stays in HttpOnly cookies.
-const defaults={speed:'normal',quality:'auto',volume:32,mute:false,coordinates:true};
+const defaults={view:'3d',speed:'normal',quality:'auto',volume:32,mute:false,coordinates:true};
 const key='arena.preferences.v1';
 export const preferences={...defaults};
 export function setupPreferences(changed){

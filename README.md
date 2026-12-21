@@ -46,3 +46,6 @@ Device preferences include coordinates, graphics quality, volume, mute and Norma
 ## Engineering review
 
 See the [engineering report](docs/engineering-report.md) for branch checkpoints. Read the [architecture](docs/architecture.md), [asset guide](assets/blender/ROYAL.md), [security audit](docs/security-audit.md), [measurements](docs/performance-report.md), [tests](docs/testing-report.md) and [release checklist](docs/deployment.md). Development defaults require changes before public deployment.
+
+## Classic 2D board and PGN export
+Choose Board view in Game preferences for an optional 2D board with keyboard, pointer and touch controls. If the 3D renderer fails or loses its WebGL context, the current match switches to 2D without resetting chess state. The 2D view shows legal destinations and the previous move, follows the player's color and uses instant moves rather than the 3D animations. Returning to 3D is available when the renderer is healthy; reload after a WebGL failure to retry. The game-mode, account and server authorization rules remain the same. History and settings can download the current match as PGN, including a server-confirmed result for a private game. Export does not include account identifiers, player names, invitation links or session data. This is not a certification of screen reader compatibility or mobile hardware performance.

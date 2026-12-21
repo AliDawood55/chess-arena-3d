@@ -5,22 +5,55 @@ import {unlock,adjustVolume,cue} from './audio.js';
 import { createFriendMatch } from './friend.js';
 import { findBotMove } from './bot.js';
 import { createLobby } from './lobby.js';
+import {createFlatBoard} from './flat-board.js';
+import {preferences} from './preferences.js';
+import {exportMatchPgn} from './pgn.js';
 const $=id=>document.getElementById(id);
-let game=createGame(),selected=null,pending=null,botJob=null,botEngine='',board,boardAttempted=false;
+let game=createGame(),selected=null,pending=null,botJob=null,botEngine='',board,board3d,board2d,boardLoading=null,boardUnavailable=false;
 let playing=false,matchMode='local',signedIn=false,accountReady=false,pendingFriend=false;
 const isBot=()=>playing&&matchMode==='bot';
 const isFriend=()=>playing&&matchMode==='friend';
+function activateBoard(next,flat){
+  if(board!==next){board?.resetMotion();next.resetMotion();board=next;}
+  $('scene').hidden=flat;$('flat-scene').hidden=!flat;
+  $('match-screen').dataset.view=flat?'2d':'3d';
+  $('camera').textContent=flat?'Reset board focus':'Reset view';
+  $('flat-note').hidden=!boardUnavailable;
+  $('flat-note').textContent=boardUnavailable?'3D unavailable. You can continue in 2D.':'';
+  $('renderer-note').hidden=!boardUnavailable;
+  $('renderer-note').textContent=boardUnavailable?'3D unavailable in this tab. Reload to try again; online games can be resumed.':'';
+  $('loading').hidden=flat||$('scene').dataset.assets!=='loading';
+  $('square-info').textContent='';
+  if(playing)render();
+}
+function showFlat(){
+  board2d??=createFlatBoard($('flat-scene'),selectSquare);
+  activateBoard(board2d,true);
+}
+function unavailable(){
+  boardUnavailable=true;
+  if(playing)showFlat();
+}
 async function ensureBoard(){
-  if(boardAttempted)return;boardAttempted=true;
-  try{
-    const {createBoard}=await import('./board.js');
-    board=createBoard($('scene'),selectSquare);
-    if(playing)render();
-  }
-  catch(error){$('loading').hidden=true;$('scene').textContent='WebGL is unavailable on this device. Enable hardware acceleration or use another browser.';$('scene').classList.add('error');$('asset-status').textContent='3D RENDERER UNAVAILABLE';console.error(error);}
+  if(!playing)return;
+  if(preferences.view==='2d'||boardUnavailable){showFlat();return;}
+  if(board3d){activateBoard(board3d,false);return;}
+  if(boardLoading)return boardLoading;
+  boardLoading=(async()=>{
+    try{
+      const {createBoard}=await import('./board.js');
+      if(!playing||preferences.view==='2d'||boardUnavailable)return;
+      $('flat-scene').hidden=true;$('scene').hidden=false;$('loading').hidden=false;
+      board3d=createBoard($('scene'),selectSquare,unavailable);
+      activateBoard(board3d,false);
+    }catch(error){console.warn('3D board unavailable; using 2D',error);unavailable();}
+    finally{boardLoading=null;}
+  })();
+  return boardLoading;
 }
 setupPreferences(name=>{
-  board?.configure(name);
+  if(name==='view'){if(playing)ensureBoard();}
+  else {board3d?.configure(name);board2d?.configure(name);}
   adjustVolume();
   if(name==='mute'||name==='volume'){unlock();if(name==='mute')cue('select');}
 });
@@ -72,6 +105,7 @@ function render(){
  $('white-turn').hidden=!(active&&game.turn()==='w');$('black-turn').hidden=!(active&&game.turn()==='b');
  $('bot-engine').hidden=!isBot();$('bot-engine').textContent=botJob?'Computer is thinking…':botEngine||'Advanced play uses the strongest available opponent.';
  const moves=game.history();$('moves').replaceChildren();for(let i=0;i<moves.length;i+=2){const li=document.createElement('li');li.textContent=moves[i]+'   '+(moves[i+1]||'');$('moves').append(li);}$('moves').scrollTop=$('moves').scrollHeight;$('count').textContent=String(moves.length);
+ $('export-pgn').disabled=!(moves.length||(online?.state==='finished'&&online.result));
  $('undo').disabled=isFriend()||!moves.length||!!pending;$('new-game').disabled=isFriend();$('difficulty').disabled=!isBot();$('difficulty-controls').hidden=!isBot();$('local-actions').hidden=isFriend();
  friend.renderControls();
  const setup=isFriend()&&(!online||online.state==='waiting');
@@ -125,6 +159,16 @@ function reset(){cue('start');cancelBot();board?.resetMotion();botEngine='';clea
 $('new-game').addEventListener('click',()=>{if(!isFriend()&&canDiscard('Start a new game?'))reset();});
 $('difficulty').addEventListener('change',()=>{botEngine='';if(isBot()&&game.turn()==='b'&&!game.isGameOver())scheduleBot();else render();});
 $('camera').addEventListener('click',()=>{board?.resetCamera();panel.close();});
+$('export-pgn').addEventListener('click',()=>{
+  if(!playing||$('export-pgn').disabled)return;
+  try{
+    const text=exportMatchPgn(game,{mode:matchMode,online:isFriend()?friend.snapshot():null});
+    const url=URL.createObjectURL(new Blob([text],{type:'application/x-chess-pgn;charset=utf-8'}));
+    const link=document.createElement('a');link.href=url;link.download='chess-arena-match.pgn';document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    $('export-note').textContent='PGN export prepared.';
+  }catch{$('export-note').textContent='Unable to export this position.';}
+});
 $('undo').addEventListener('click',()=>{if(pending||isFriend())return;cancelBot();board?.resetMotion();botEngine='';game.undo();if(isBot()&&game.turn()==='b')game.undo();selected=null;render();});
 const lobby=createLobby({
   onPlay:mode=>enterGame(mode),
@@ -138,6 +182,7 @@ function canDiscard(question){
 }
 const panel=$('match-panel'),menu=$('match-menu');
 function syncPanel(setup){
+  $('flat-scene').inert=setup;
   if(setup===panel.classList.contains('setup'))return;
   if(panel.open)panel.close();
   panel.classList.toggle('setup',setup);
@@ -174,7 +219,7 @@ function enterGame(mode){
     if(!accountReady)return;
     pendingFriend=true;requestAuth();return;
   }
-  pendingFriend=false;cancelBot();botEngine='';
+  pendingFriend=false;cancelBot();botEngine='';$('export-note').textContent='';
   if(mode!=='friend')friend.leave();
   playing=true;matchMode=mode;$('network').hidden=true;
   $('dashboard').hidden=true;$('match-screen').hidden=false;document.body.classList.add('playing');
