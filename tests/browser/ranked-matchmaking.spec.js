@@ -49,6 +49,12 @@ test('verified players enter the same ranked game, see Elo and receive authorita
   await expect(pb.locator('#result-rating')).toContainText('1184');
   await expect(pb.locator('#result-rating')).toContainText('-16');
   await pa.screenshot({path:'test-results/ranked-result.png'});
+  await expect(pa.locator('#fair-play-report')).toBeVisible();
+  await pa.locator('#fair-play-reason').selectOption('rating_manipulation');
+  await pa.locator('#fair-play-send').click();
+  await expect(pa.locator('#fair-play-status')).toHaveText('Report received for private review.');
+  await expect(pa.locator('#fair-play-send')).toBeDisabled();
+  expect((await pool.query('SELECT count(*)::int n FROM fair_play_reports WHERE game_id=$1',[hash.slice(6)])).rows[0].n).toBe(1);
  }finally{
   await Promise.all(contexts.map(c=>c.close()));
   if(ids.length){await pool.query('DELETE FROM games WHERE white_id=ANY($1::uuid[]) OR black_id=ANY($1::uuid[])',[ids]);await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[ids]);}

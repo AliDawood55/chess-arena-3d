@@ -1,0 +1,56 @@
+name: Final queue performance and security profile
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  queue-profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        pool: [2, 6]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: arena
+          POSTGRES_PASSWORD: arena_final_ci_only
+          POSTGRES_DB: arena
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arena -d arena"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://arena:arena_final_ci_only@127.0.0.1:5432/arena
+      APP_ORIGIN: http://127.0.0.1:5173
+      NODE_ENV: test
+      ARENA_DISPOSABLE_FINAL_REVIEW: '1'
+      ARENA_LOAD_POOL_SIZE: ${{ matrix.pool }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run db:migrate
+      - run: npm run build --workspace=@arena/api
+      - name: Profile real casual and ranked matching with security assertions
+        run: |
+          export ARENA_FINAL_REPORT="$RUNNER_TEMP/final-queue-$ARENA_LOAD_POOL_SIZE.json"
+          node tests/load/final-queue-profile.mjs
+          {
+            echo "### Final queue profile (pool $ARENA_LOAD_POOL_SIZE)"
+            echo '~~~json'
+            cat "$ARENA_FINAL_REPORT"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: final-queue-pool-${{ matrix.pool }}
+          path: ${{ runner.temp }}/final-queue-${{ matrix.pool }}.json
+          if-no-files-found: error
+          retention-days: 14
