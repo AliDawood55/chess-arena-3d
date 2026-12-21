@@ -1,0 +1,91 @@
+# Local distributed staging only. Separate project, network and database volume.
+# No API or database port is published. HTTP gateway binds loopback only.
+name: arena-distributed
+x-api: &api-image
+  image: arena-distributed-api:local
+  build:
+    context: .
+    dockerfile: Dockerfile
+    target: api
+x-env: &api-env
+  DATABASE_URL: postgresql://arena:arena_distributed_dev_only@postgres:5432/arena
+  NODE_ENV: development
+  APP_ORIGIN: http://127.0.0.1:8080
+  API_HOST: 0.0.0.0
+  PORT: '3000'
+  API_POOL_MAX: '6'
+  API_MAX_INFLIGHT: '64'
+  SHARED_RATE_LIMITS: '1'
+  TRUST_PROXY_IP: 172.30.42.10
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: arena
+      POSTGRES_PASSWORD: arena_distributed_dev_only
+      POSTGRES_DB: arena
+    volumes:
+      - distributed_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arena -d arena"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+    restart: unless-stopped
+  migrate:
+    <<: *api-image
+    environment: *api-env
+    command: ["node", "apps/api/scripts/migrate.mjs"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+    restart: "no"
+  api:
+    <<: *api-image
+    environment: *api-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/ready',{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+    networks: [backend]
+    restart: unless-stopped
+    stop_grace_period: 25s
+    mem_limit: 384m
+    cpus: 1.0
+  gateway:
+    image: arena-distributed-gateway:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: gateway
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      backend:
+        ipv4_address: 172.30.42.10
+      frontend: {}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "4", "-O", "/dev/null", "http://127.0.0.1/api/v1/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+networks:
+  backend:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.42.0/24
+  frontend: {}
+volumes:
+  distributed_pg:
