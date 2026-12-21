@@ -25,6 +25,7 @@ function activateBoard(next,flat){
   next.setTheme(currentTheme);
   $('scene').hidden=flat;$('flat-scene').hidden=!flat;
   $('match-screen').dataset.view=flat?'2d':'3d';
+  $('match-screen').dataset.rendererState=flat&&boardUnavailable?'fallback':'ready';
   $('camera').textContent=flat?'Reset board focus':'Reset view';
   $('flat-note').hidden=!boardUnavailable;
   $('flat-note').textContent=boardUnavailable?'3D unavailable. You can continue in 2D.':'';
@@ -44,16 +45,21 @@ function unavailable(){
 }
 async function ensureBoard(){
   if(!playing)return;
-  if(preferences.view==='2d'||boardUnavailable){showFlat();return;}
+  if(preferences.view==='2d'||boardUnavailable||(isFriend()&&!friend.snapshot())){showFlat();return;}
   if(board3d){activateBoard(board3d,false);return;}
   if(boardLoading)return boardLoading;
+  // Keep the existing flat board playable while the lazy module downloads.
+  // Do not mark a renderer ready merely because the game snapshot arrived.
+  $('match-screen').dataset.rendererState='loading';
   boardLoading=(async()=>{
     try{
       const {createBoard}=await import('./board.js');
-      if(!playing||preferences.view==='2d'||boardUnavailable)return;
-      $('flat-scene').hidden=true;$('scene').hidden=false;$('loading').hidden=false;
+      if(!playing||preferences.view==='2d'||boardUnavailable||(isFriend()&&!friend.snapshot()))return;
+      // The scene needs real dimensions during initialization. Keep the flat
+      // board above it until the constructor returns successfully.
+      $('scene').hidden=false;$('loading').hidden=!$('flat-scene').hidden;
       board3d=createBoard($('scene'),selectSquare,unavailable);
-      activateBoard(board3d,false);
+      if(!boardUnavailable)activateBoard(board3d,false);
     }catch(error){console.warn('3D board unavailable; using 2D',error);unavailable();}
     finally{boardLoading=null;}
   })();
@@ -93,7 +99,13 @@ function clearSelection(){
 const friend=createFriendMatch({
   isFriend,
   render:()=>render(),
-  onJoined:()=>{void ensureBoard();},
+  onRoomReady:id=>{
+    // Apply the authenticated room and paint it first. A slow or unavailable
+    // graphics driver must not prevent joining or resuming a saved match.
+    requestAnimationFrame(()=>{
+      if(isFriend()&&friend.snapshot()?.id===id)void ensureBoard();
+    });
+  },
   resetBoard:()=>{board?.resetMotion();clearSelection();game=createGame();},
   applySnapshot:snapshot=>{
     const rebuilt=createGame(snapshot.initialFen);
@@ -310,13 +322,12 @@ function enterGame(mode){
   $('match-title').textContent=mode==='bot'?'Computer match':mode==='friend'?'Private friend match':'Local match';
   $('match-mode-label').textContent=mode==='bot'?'TRAINING / ROYAL ARENA':mode==='friend'?'ONLINE / ROYAL ARENA':'LOCAL / ROYAL ARENA';
   if(mode==='bot')$('difficulty').value=$('lobby-difficulty').value;
-  // Accepting an invitation is a network operation, not a graphics operation.
-  // Use the lightweight board until the room is confirmed, then load the
-  // preferred renderer. This also works when a second tab has a busy GPU.
-  if(isFriend()&&friend.hasInvitation())showFlat();
-  else ensureBoard();
-  board?.resetCamera();panel.close();syncPanel(false);
-  if(isFriend()){friend.enter();cue('start');}else reset();
+  panel.close();syncPanel(false);
+  if(isFriend()){
+    friend.enter();showFlat();board3d?.resetCamera();cue('start');
+  }else{
+    ensureBoard();board?.resetCamera();reset();
+  }
   window.scrollTo(0,0);$('turn-chip').focus({preventScroll:true});
 }
 $('back-lobby').addEventListener('click',()=>{

@@ -17,7 +17,7 @@ async function moveWhite(page){
   await page.mouse.click(from.x,from.y);await page.mouse.click(to.x,to.y);
 }
 test('two accounts join via private link, see the same move, reconnect and resign',async({browser})=>{
-  test.setTimeout(180000);
+  test.setTimeout(240000);
   const a=await browser.newContext({viewport:{width:1280,height:900}}),b=await browser.newContext({viewport:{width:1280,height:900}});
   try{
     const aName=await register(a),bName=await register(b);
@@ -52,8 +52,38 @@ test('two accounts join via private link, see the same move, reconnect and resig
       await expect.poll(()=>page.evaluate(()=>window.landed),{timeout:30000}).toEqual([{from:'e2',to:'e4',duration:920}]);
       await expect(page.locator('#scene')).toHaveAttribute('data-motion','idle');
     }
-    await right.reload();await expect(right.locator('#status')).toHaveText('Black to move');await expect(right.locator('#moves')).toContainText('e4');
-    await expect(right.locator('#scene')).toHaveAttribute('data-motion','idle');
+    // Delay the lazy 3D module on reload. The saved board must be restored
+    // from PostgreSQL independently of the graphics pipeline.
+    let releaseModule,requestedModule=false;
+    const moduleGate=new Promise(resolve=>{releaseModule=resolve;});
+    const boardModule=/\/src\/board\.js(?:\?|$)/;
+    const holdModule=async route=>{requestedModule=true;await moduleGate;await route.continue();};
+    await right.route(boardModule,holdModule);
+    try{
+      await right.reload({waitUntil:'domcontentloaded'});
+      await expect(right.locator('#status')).toHaveText('Black to move');
+      await expect(right.locator('#moves')).toContainText('e4');
+      await expect(right.locator('#match-screen')).toHaveAttribute('data-view','2d');
+      await expect(right.locator('#flat-scene')).toBeVisible();
+      await expect(right.locator('#flat-scene')).toHaveAttribute('data-orientation','b');
+      await expect(right.locator('#flat-grid button[data-square=e4]')).toHaveAttribute('aria-label','e4, White pawn');
+      await expect(right.locator('#flat-grid button[data-square=e2]')).toHaveAttribute('aria-label','e2, empty');
+      await expect(right.locator('#scene canvas')).toHaveCount(0);
+      await expect.poll(()=>requestedModule,{timeout:30000}).toBe(true);
+    }finally{releaseModule();await right.unroute(boardModule,holdModule);}
+    // The initial part of this test still requires real 3D in both browsers.
+    // After reload, a supported renderer may finish loading, or an actual
+    // unavailable WebGL context must explicitly fall back to a playable board.
+    await expect(right.locator('#match-screen')).toHaveAttribute('data-renderer-state',/^(ready|fallback)$/,{timeout:45000});
+    if(await right.locator('#match-screen').getAttribute('data-renderer-state')==='fallback'){
+      await expect(right.locator('#flat-note')).toContainText('3D unavailable');
+      await expect(right.locator('#flat-grid button[data-square=e4]')).toHaveAttribute('aria-label','e4, White pawn');
+    }else{
+      await expect(right.locator('#match-screen')).toHaveAttribute('data-view','3d');
+      await expect(right.locator('#scene canvas')).toBeVisible();
+      await expect(right.locator('#scene')).toHaveAttribute('data-motion','idle');
+      await expect(right.locator('#scene')).toHaveAttribute('data-orientation','b');
+    }
     for(const page of [left,right]){
       await expect(page.locator('#local-actions')).toBeHidden();
       await expect(page.locator('#match-panel')).toBeHidden();
@@ -130,5 +160,37 @@ test('lost invitation response recovers the same committed match without a secon
     await expect(right.locator('#friend-message')).toHaveText('');
     await right.reload();await expect(right.locator('#status')).toHaveText('White to move');
     await expect(right.locator('#flat-scene')).toHaveAttribute('data-orientation','b');
+  }finally{await a.close();await b.close();}
+});
+
+test('saved friend match remains playable when WebGL is unavailable on resume',async({browser})=>{
+  const a=await browser.newContext(),b=await browser.newContext();
+  try{
+    const aName=await register(a),bName=await register(b);
+    const created=await a.request.post(origin+'/api/v1/games',{headers:{Origin:origin},data:{}});
+    expect(created.status()).toBe(201);const {game,invitation}=await created.json();
+    const joined=await b.request.post(origin+'/api/v1/invitations/redeem',{headers:{Origin:origin},data:{token:invitation.token}});
+    expect(joined.status()).toBe(200);
+    const moved=await a.request.post(origin+'/api/v1/games/'+game.id+'/moves',{headers:{Origin:origin},data:{from:'e2',to:'e4',expectedVersion:1,clientMoveId:randomUUID()}});
+    expect(moved.status()).toBe(200);
+    const right=await b.newPage();
+    await right.addInitScript(()=>{
+      const original=HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext=function(type,...args){return /webgl/i.test(type)?null:original.call(this,type,...args);};
+    });
+    await right.goto(origin+'/#game='+game.id);
+    await expect(right.locator('#account-name')).toHaveText(bName);
+    await expect(right.locator('#status')).toHaveText('Black to move');
+    await expect(right.locator('#match-screen')).toHaveAttribute('data-renderer-state','fallback',{timeout:45000});
+    await expect(right.locator('#flat-note')).toContainText('3D unavailable');
+    await expect(right.locator('#flat-scene')).toHaveAttribute('data-orientation','b');
+    await expect(right.locator('#flat-grid button[data-square=e4]')).toHaveAttribute('aria-label','e4, White pawn');
+    await right.locator('#flat-grid button[data-square=e7]').click();
+    await right.locator('#flat-grid button[data-square=e5]').click();
+    await expect(right.locator('#status')).toHaveText('White to move');
+    const saved=await a.request.get(origin+'/api/v1/games/'+game.id);
+    expect(saved.status()).toBe(200);const snapshot=await saved.json();
+    expect(snapshot.moves.map(m=>m.san)).toEqual(['e4','e5']);
+    expect(snapshot.white).toBe(aName);expect(snapshot.black).toBe(bName);
   }finally{await a.close();await b.close();}
 });

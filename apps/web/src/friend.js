@@ -17,7 +17,7 @@ async function request(path,method='GET',data,version){
   return payload;
 }
 const errorText=e=>e instanceof Error?e.message:'Connection failed. Try again.';
-export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onJoined=()=>{}}){
+export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRoomReady=()=>{}}){
   let pollingFailures=0,state=null,roomId=null,invite=null,share=null,busy=false,generation=0,timer=null,message='',blocked=false,polling=false;
   let clockReceivedAt=0;
   function setHash(key,value){
@@ -32,8 +32,10 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onJo
       }
       return;
     }
+    const first=state?.id!==next.id;
     applySnapshot(next);state=next;roomId=next.id;clockReceivedAt=performance.now();
     if(next.state!=='waiting')share=null;
+    if(first)onRoomReady(next.id);
   }
   function openRoom(next,link=null){
     // Preserve the invitation and previous room until the snapshot has been
@@ -103,7 +105,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onJo
         if(epoch!==generation||invite!==token||!isFriend())return;
         next=await request('/invitations/redeem','POST',{token});
       }
-      return ()=>{openRoom(next);onJoined();};
+      return ()=>openRoom(next);
     });
   });
   $('copy-link').addEventListener('click',async()=>{
@@ -136,7 +138,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onJo
     else{generation++;clearTimer();busy=false;blocked=true;state=null;share=null;resetBoard();message='Sign in to create, join or resume a friend match.';render();}
   });
   return {
-    hasLink:()=>!!(readLink().invite||readLink().game),hasInvitation:()=>!!readLink().invite,
+    hasLink:()=>!!(readLink().invite||readLink().game),
     snapshot:()=>state,clock:()=>estimateClock(state?.clock,performance.now()-clockReceivedAt),connection:()=>blocked?'Sign in again':pollingFailures?'Reconnecting…':'',enter,leave,
     canMove:turn=>!!(isFriend()&&state?.state==='active'&&state.myColor===turn&&!state.awaitingClockPress&&!busy&&!blocked),
     canPressClock:side=>!!(isFriend()&&state?.state==='active'&&state.clockMode==='manual'&&state.awaitingClockPress&&state.myColor===side&&state.clock?.running===side&&!busy&&!blocked),
