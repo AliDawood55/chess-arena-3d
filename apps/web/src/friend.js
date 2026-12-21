@@ -20,10 +20,44 @@ const errorText=e=>e instanceof Error?e.message:'Connection failed. Try again.';
 export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRoomReady=()=>{}}){
   let pollingFailures=0,state=null,roomId=null,invite=null,share=null,busy=false,generation=0,timer=null,message='',blocked=false,polling=false;
   let clockReceivedAt=0;
+  let stream=null,streamReady=false,streamRetryAt=0,handshake=null,refreshPending=false,pageSuspended=false;
   function setHash(key,value){
     const url=new URL(location.href);url.hash=key?key+'='+encodeURIComponent(value):'';history.replaceState(null,'',url);
   }
   function clearTimer(){clearTimeout(timer);timer=null;}
+  function stopStream(){
+    clearTimeout(handshake);handshake=null;
+    const previous=stream;stream=null;streamReady=false;
+    previous?.close();$('friend-controls').dataset.transport='polling';
+  }
+  function resetStream(){stopStream();streamRetryAt=0;refreshPending=false;delete $('friend-controls').dataset.eventVersion;}
+  function wake(){refreshPending=true;if(!busy&&!polling)schedule();}
+  function ensureStream(){
+    if(stream||!state||state.state==='finished'||pageSuspended||navigator.onLine===false||typeof EventSource!=='function'||performance.now()<streamRetryAt)return;
+    const id=roomId,epoch=generation;
+    const backoff=()=>{streamRetryAt=performance.now()+10000+Math.random()*2000;};
+    let source;
+    try{source=new EventSource('/api/v1/games/'+encodeURIComponent(id)+'/events');}catch{backoff();return;}
+    stream=source;
+    const current=()=>source===stream&&generation===epoch&&id===roomId&&isFriend()&&!blocked&&!pageSuspended;
+    const lost=()=>{if(!current())return;stopStream();backoff();wake();};
+    handshake=setTimeout(lost,8000);
+    source.addEventListener('ready',()=>{
+      if(!current())return;
+      clearTimeout(handshake);handshake=null;streamReady=true;
+      $('friend-controls').dataset.transport='events';wake();
+    });
+    source.addEventListener('changed',event=>{
+      if(!current()||!streamReady)return;
+      try{
+        const {version}=JSON.parse(event.data);
+        if(!Number.isInteger(version)||version<0||version>2147483647)return;
+        if(import.meta.env.DEV)$('friend-controls').dataset.eventVersion=String(version);
+        if(!state||version>state.version)wake();
+      }catch{/* Hints are optional; periodic snapshots remain authoritative. */}
+    });
+    source.onerror=lost;
+  }
   function setSnapshot(next){
     if(state&&state.id===next.id&&next.version<=state.version){
       if(next.version===state.version){
@@ -33,6 +67,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
       return;
     }
     const first=state?.id!==next.id;
+    if(first)resetStream();
     applySnapshot(next);state=next;roomId=next.id;clockReceivedAt=performance.now();
     if(next.state!=='waiting')share=null;
     if(first)onRoomReady(next.id);
@@ -44,11 +79,23 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     roomId=state.id;setHash('game',state.id);message='';blocked=false;
   }
   function schedule(){
-    clearTimer();if(isFriend()&&roomId&&!busy&&!blocked&&state?.state!=='finished')timer=setTimeout(sync,Math.min(15000,1500*2**pollingFailures)+Math.floor(Math.random()*350));
+    clearTimer();
+    if(!isFriend()||!roomId||blocked||state?.state==='finished'||pageSuspended){stopStream();return;}
+    if(busy||polling)return;
+    ensureStream();
+    // Notifications accelerate updates; periodic snapshots still refresh
+    // presence, detect lost events and finalize server-authoritative flags.
+    let delay=streamReady&&!pollingFailures?6000:Math.min(15000,1500*2**pollingFailures);
+    delay+=Math.floor(Math.random()*350);
+    if(!pollingFailures){
+      const clock=estimateClock(state?.clock,performance.now()-clockReceivedAt);
+      if(clock?.running)delay=Math.min(delay,Math.max(300,(clock.running==='w'?clock.whiteMs:clock.blackMs)+50));
+    }
+    timer=setTimeout(sync,refreshPending?0:delay);
   }
   async function sync(){
-    if(!isFriend()||!roomId||busy||polling||blocked)return;
-    const id=roomId,epoch=generation;polling=true;
+    if(!isFriend()||!roomId||busy||polling||blocked||pageSuspended)return;
+    const id=roomId,epoch=generation;refreshPending=false;polling=true;
     try{
       const next=await request('/games/'+encodeURIComponent(id),'GET',undefined,state?.version);
       if(epoch===generation&&id===roomId&&!busy&&isFriend()){
@@ -69,16 +116,19 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     catch(e){if(epoch===generation&&isFriend()){message=errorText(e);if(e.status===401)blocked=true;}}
     finally{if(epoch===generation&&isFriend()){busy=false;render();schedule();}}
   }
-  window.addEventListener('online',()=>{pollingFailures=0;clearTimer();sync();});
+  window.addEventListener('online',()=>{pollingFailures=0;streamRetryAt=0;wake();});
+  window.addEventListener('offline',()=>{stopStream();schedule();});
+  window.addEventListener('pagehide',()=>{pageSuspended=true;clearTimer();stopStream();});
+  window.addEventListener('pageshow',()=>{if(pageSuspended){pageSuspended=false;streamRetryAt=0;wake();}});
   function enter(){
     pollingFailures=0;
-    generation++;clearTimer();state=null;share=null;busy=false;blocked=false;message='';resetBoard();
+    generation++;clearTimer();resetStream();state=null;share=null;busy=false;blocked=false;message='';resetBoard();
     const link=readLink();invite=link.invite;roomId=link.game;
     if(invite)message='You received a private invitation. Sign in, then accept it.';
     render();if(roomId)sync();
   }
   function leave(){
-    generation++;clearTimer();state=null;roomId=null;invite=null;share=null;busy=false;blocked=false;message='';
+    generation++;clearTimer();resetStream();state=null;roomId=null;invite=null;share=null;busy=false;blocked=false;message='';
     if(readLink().game||readLink().invite)setHash(null);
   }
   $('create-match').addEventListener('click',()=>action(async()=>{
@@ -135,7 +185,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   window.addEventListener('arena:account',e=>{
     if(!isFriend())return;
     if(e.detail.signedIn){blocked=false;message=invite?'Invitation ready. Accept to join.':'';render();if(roomId)sync();}
-    else{generation++;clearTimer();busy=false;blocked=true;state=null;share=null;resetBoard();message='Sign in to create, join or resume a friend match.';render();}
+    else{generation++;clearTimer();resetStream();busy=false;blocked=true;state=null;share=null;resetBoard();message='Sign in to create, join or resume a friend match.';render();}
   });
   return {
     hasLink:()=>!!(readLink().invite||readLink().game),

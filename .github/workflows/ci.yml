@@ -89,6 +89,8 @@ jobs:
             test-results/emerald-board.png
             test-results/timed-match.png
             test-results/manual-clock.png
+            test-results/physical-clock.png
+            test-results/physical-clock-mobile.png
             test-results/captured-trays.png
             test-results/dashboard-desktop.png
             test-results/dashboard-mobile.png

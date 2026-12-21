@@ -83,3 +83,7 @@ Friend rooms (new invitations and saved matches) establish authenticated state o
 ### Hybrid local AI (Stockfish WASM)
 
 Medium and Hard use the pinned self-hosted Stockfish.js Lite engine when available; Easy and fallback remain JavaScript. Hard can also use configured native Stockfish on the API. Build/dev prepares verified engine assets and corresponding source automatically (first preparation needs upstream HTTPS access). See [WASM engine notes](docs/wasm-engine.md) for security policy, resource limits, license/source and validation.
+
+### Live private matches
+
+Private rooms use authenticated PostgreSQL commit notifications over Server-Sent Events when available. Notifications trigger the same authoritative HTTP snapshot API; periodic reconciliation and polling fallback remain. See [real-time events](docs/realtime-events.md) for resource limits, security and deployment notes. Migration 010 is required.
