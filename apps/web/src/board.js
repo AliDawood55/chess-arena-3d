@@ -1,5 +1,6 @@
 import {annotations} from './annotations.js';
 import {preferences} from './preferences.js';
+import {DEFAULT_BOARD,validBoard} from './board-themes.js';
 import {cue} from './audio.js';
 import { frameBoard } from './framing.js';
 import * as THREE from 'three';
@@ -74,11 +75,60 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  const mat=(color,metalness=.12,roughness=.42)=>new THREE.MeshStandardMaterial({color,metalness,roughness});
  const dark=mat('#24242b'),light=mat('#c6a980'),rim=mat('#211e23',.15),gold=mat('#b78b46',.65,.32),floor=mat('#f5e2c9',.05,.75);
  const fallbackBoard=new THREE.Group();scene.add(fallbackBoard);
- fallbackBoard.add(mesh(new THREE.BoxGeometry(8.7,.33,8.7),rim,0,-.20,0),mesh(new THREE.BoxGeometry(8.43,.045,8.43),gold,0,-.015,0));
+ const fallbackPlinth=mesh(new THREE.BoxGeometry(8.7,.33,8.7),rim,0,-.20,0),fallbackTrim=mesh(new THREE.BoxGeometry(8.43,.045,8.43),gold,0,-.015,0);
+ fallbackBoard.add(fallbackPlinth,fallbackTrim);
  fallbackBoard.add(mesh(new THREE.BoxGeometry(80,.12,80),floor,0,-.85,0));
  const squares=new Map(),baseMaterials=new Map(),targets=[];
  const geom=new THREE.BoxGeometry(.993,.09,.993);
  for(let r=1;r<=8;r++)for(let f=0;f<8;f++){const square=FILES[f]+r;const [x,z]=pos(square);const obj=mesh(geom,((f+r)%2===0?light:dark),x,.055,z);obj.userData.square=square;squares.set(square,obj);baseMaterials.set(square,obj.material);targets.push(obj);fallbackBoard.add(obj);}
+ const originalSquares=new Map(baseMaterials),frameMaterials=new Map([[fallbackPlinth,{original:rim,trim:false}],[fallbackTrim,{original:gold,trim:true}]]);
+ const skinLight=mat('#ffffff',.06,.4),skinDark=mat('#ffffff',.06,.4),skinFrame=mat('#ffffff',.52,.35);
+ let theme=DEFAULT_BOARD;host.dataset.boardTheme=theme.id;
+ const grains=new Map();
+ function grain(finish){
+  if(grains.has(finish))return grains.get(finish);
+  // A tiny deterministic greyscale material texture, not a new asset download.
+  const c=document.createElement('canvas');c.width=c.height=128;const ctx=c.getContext('2d');
+  const image=ctx.createImageData(128,128);
+  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+   const noise=Math.sin(x*.71+y*1.43+Math.sin(x*.19-y*.31)*3);
+   const wave=finish==='wood'?Math.sin(y*.56+Math.sin(x*.042)*1.2):
+     finish==='marble'?Math.sin((x+y)*.09+Math.sin(y*.13)*2):noise;
+   const tone=Math.round(244+(finish==='wood'?7:finish==='marble'?5:3)*wave+2*noise);
+   const i=(y*128+x)*4;image.data[i]=image.data[i+1]=image.data[i+2]=tone;image.data[i+3]=255;
+  }
+  ctx.putImageData(image,0,0);
+  const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;
+  grains.set(finish,texture);return texture;
+ }
+ function restoreOriginals(){
+  for(const [square,obj] of squares)obj.material=originalSquares.get(square);
+  for(const [obj,info] of frameMaterials)obj.material=info.original;
+ }
+ function applyTheme(){
+  const original=theme.id===DEFAULT_BOARD.id;
+  if(!original){
+   const texture=grain(theme.finish);
+   for(const [material,color] of [[skinLight,theme.light],[skinDark,theme.dark]]){
+    material.color.set(color);material.roughness=theme.roughness;
+    if(material.map!==texture){material.map=texture;material.needsUpdate=true;}
+   }
+   skinFrame.color.set(theme.frame);
+  }
+  for(const [square,obj] of squares){
+   const lightSquare=(FILES.indexOf(square[0])+Number(square[1]))%2===0;
+   const material=original?originalSquares.get(square):lightSquare?skinLight:skinDark;
+   baseMaterials.set(square,material);obj.material=material;
+  }
+  for(const [obj,info] of frameMaterials)obj.material=original?info.original:info.trim?skinFrame:skinDark;
+  host.dataset.boardTheme=theme.id;
+  if(last)highlight(last.selected,last.legal,true);else requestFrame();
+ }
+ function setTheme(next){
+  const chosen=validBoard(next)&&next.unlocked?next:DEFAULT_BOARD;
+  if(theme.id===chosen.id)return;
+  theme=chosen;applyTheme();
+ }
  const pieces=new THREE.Group();scene.add(pieces);
  // One instanced contact shadow per base. Keep it on the stone during jumps.
  const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
@@ -335,6 +385,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
       const center=new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3()),[x,z]=pos(name);
       if(Math.abs(center.x-x)>.025||Math.abs(center.z-z)>.025||Math.abs(center.y-.055)>.025)throw Error('Square coordinate mismatch: '+name);
     }
+    restoreOriginals(); // Never dispose the reusable theme materials during a GLB swap.
     for(const root of [fallbackBoard,...Object.values(models)]){
       root.traverse(obj=>{
         if(obj.isMesh){fallbackResources.add(obj.geometry);if(obj.material!==selectedMat)fallbackResources.add(obj.material);}
@@ -352,8 +403,10 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
       }
     });
     scene.remove(fallbackBoard);fallbackBoard.clear();scene.add(artBoard,hall);
-    squares.clear();baseMaterials.clear();targets.length=0;
-    for(const [name,obj] of artSquares){squares.set(name,obj);baseMaterials.set(name,obj.material);targets.push(obj);}
+    squares.clear();baseMaterials.clear();originalSquares.clear();frameMaterials.clear();targets.length=0;
+    for(const [name,obj] of artSquares){squares.set(name,obj);baseMaterials.set(name,obj.material);originalSquares.set(name,obj.material);targets.push(obj);}
+    artBoard.traverse(obj=>{if(obj.isMesh&&!obj.userData.square)frameMaterials.set(obj,{original:obj.material,trim:/gilt|lip/i.test(obj.name)});});
+    applyTheme();
     if(last){if(!activeMotion)rebuildPieces(last.board);highlight(last.selected,last.legal,true);requestFrame();}
     showAssets('royal','ROYAL ARENA / BLENDER GLB');
   }catch{
@@ -373,6 +426,6 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   host.dataset.orientation=side;
   resize();
  }
- return {resetCamera:()=>controls.reset(),configure,orient,update,resetMotion,isAnimating:()=>!!activeMotion};
+ return {resetCamera:()=>controls.reset(),configure,orient,update,resetMotion,setTheme,isAnimating:()=>!!activeMotion};
 
 }

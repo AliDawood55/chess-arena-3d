@@ -5,6 +5,7 @@ import pg from 'pg';
 import {Chess} from 'chess.js';
 import {startApp} from '../dist/app.js';
 import {calculateElo,matchReward} from '../dist/progression.js';
+import {boardCatalog,boardCollection} from '../dist/boards.js';
 let app,base,pool;
 const origin=process.env.APP_ORIGIN||'http://localhost:5173',players=[];
 const request=(path,{method='GET',body,session}={})=>fetch(base+path,{method,headers:{...(method!=='GET'?{Origin:origin}:{}),...(body?{'Content-Type':'application/json'}:{}),...(session?{Cookie:session}:{})},...(body?{body:JSON.stringify(body)}:{})});
@@ -77,4 +78,86 @@ test('trusted ranked fixtures settle exactly once; unverified players receive no
   assert.equal((await request('/games/'+denied.id+'/resign',{method:'POST',session:unverified.cookie,body:{expectedVersion:0}})).status,200);
   assert.equal((await progress(a)).ranked.gamesPlayed,1);
   assert.equal((await progress(unverified)).rewards.xp,0);
+});
+
+test('every catalog level has a distinct design and precise unlock threshold',()=>{
+ assert.equal(boardCatalog.length,10);
+ assert.equal(new Set(boardCatalog.map(b=>b.id)).size,10);
+ assert.equal(new Set(boardCatalog.map(b=>b.light+b.dark+b.frame)).size,10);
+ for(const board of boardCatalog){
+  const threshold=(board.level-1)*100;
+  const unlocked=boardCollection(threshold,0,board.level);
+  assert.equal(unlocked.level,board.level);assert.equal(unlocked.selectedId,board.id);
+  assert.equal(unlocked.boards.filter(b=>b.unlocked).length,board.level);
+  if(threshold>0){
+   const locked=boardCollection(threshold-1,0,board.level);
+   assert.equal(locked.nextUnlock.id,board.id);assert.equal(locked.nextUnlock.xpNeeded,1);
+   assert.equal(locked.selectedId,'royal-ivory');
+  }
+ }
+});
+test('board collection is account-owned; server refuses locked boards and client-supplied levels',async()=>{
+ const a=await player(),b=await player();
+ const select=(p,body)=>request('/me/boards',{method:'POST',session:p?.cookie,body});
+ const collection=async p=>(await (await request('/me/boards',{session:p.cookie})).json());
+ assert.equal((await request('/me/boards')).status,401);
+ assert.equal((await select(null,{boardId:'royal-ivory'})).status,401);
+ assert.equal((await select(a,{boardId:'emerald-palace'})).status,403);
+ assert.equal((await select(a,{boardId:'golden-crown',level:10,xp:10000})).status,400);
+ assert.equal((await select(a,{boardId:'not-a-board'})).status,400);
+ assert.equal((await collection(a)).boards.filter(x=>x.unlocked).length,1);
+ // Isolated database fixture: seed previously trusted ranked XP at exact thresholds.
+ const id=randomUUID(),fen=new Chess().fen();
+ await pool.query("INSERT INTO games(id,white_id,black_id,state,initial_fen,current_fen,competition,rated,result,reason,ended_at) VALUES($1,$2,$3,'finished',$4,$4,'ranked',true,'1-0','resign',now())",[id,a.id,b.id,fen]);
+ await pool.query('INSERT INTO game_settlements(game_id) VALUES($1)',[id]);
+ await pool.query('INSERT INTO reward_events(game_id,user_id,xp,coins) VALUES($1,$2,599,0)',[id,a.id]);
+ assert.equal((await select(a,{boardId:'emerald-palace'})).status,403);
+ await pool.query('UPDATE reward_events SET xp=600 WHERE game_id=$1 AND user_id=$2',[id,a.id]);
+ const emerald=await select(a,{boardId:'emerald-palace'});assert.equal(emerald.status,200);
+ assert.equal((await emerald.json()).selectedId,'emerald-palace');
+ assert.equal((await select(b,{boardId:'emerald-palace'})).status,403);
+ assert.equal((await collection(b)).selectedId,'royal-ivory');
+ assert.equal((await select(a,{boardId:'golden-crown'})).status,403);
+ await pool.query('UPDATE reward_events SET xp=900 WHERE game_id=$1 AND user_id=$2',[id,a.id]);
+ assert.equal((await select(a,{boardId:'golden-crown'})).status,200);
+ assert.equal((await collection(a)).selectedId,'golden-crown');
+ assert.equal((await progress(a)).rewards.level,10);
+ assert.equal((await select(a,{boardId:'sandstone'})).status,200);
+ assert.equal((await collection(a)).selectedId,'sandstone');
+ const foreign=await fetch(base+'/me/boards',{method:'POST',headers:{Origin:'https://untrusted.example',Cookie:a.cookie,'Content-Type':'application/json'},body:JSON.stringify({boardId:'royal-ivory'})});
+ assert.equal(foreign.status,403);
+});
+async function completeLongGame(a,b){
+ // This is a real legal 18-ply checkmate submitted through the normal friend API.
+ const moves=['a3','a6','b3','b6','c3','c6','h3','h6','a4','a5','b4','b5','c4','c5','f3','e5','g4','Qh4#'];
+ const chess=new Chess();let g=await privateGame(a,b),last;
+ for(let i=0;i<moves.length;i++){
+  const m=chess.move(moves[i]);
+  last={from:m.from,to:m.to,expectedVersion:g.version,clientMoveId:randomUUID(),xp:999999};
+  const r=await request('/games/'+g.id+'/moves',{method:'POST',session:(i%2===0?a:b).cookie,body:last});
+  assert.equal(r.status,200,await r.clone().text());g=await r.json();
+ }
+ assert.ok(chess.isCheckmate());assert.equal(g.result,'0-1');
+ const retry=await request('/games/'+g.id+'/moves',{method:'POST',session:b.cookie,body:last});
+ assert.equal(retry.status,200);
+ return g;
+}
+test('real completed friend games earn capped cosmetic XP without ranked currency or duplicate awards',async()=>{
+ const a=await player(),b=await player(),c=await player(),d=await player(),e=await player();
+ const first=await completeLongGame(a,b);
+ assert.equal((await progress(a)).rewards.cosmeticXp,20);
+ assert.equal((await progress(b)).rewards.xp,20);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM cosmetic_xp_events WHERE game_id=$1',[first.id])).rows[0].n,2);
+ await completeLongGame(b,a); // same opponent, reversed colors
+ assert.equal((await progress(a)).rewards.cosmeticXp,20);
+ // Parallel matches against different players exercise the shared daily cap.
+ await Promise.all([completeLongGame(a,c),completeLongGame(a,d),completeLongGame(a,e)]);
+ const p=await progress(a);
+ assert.equal(p.rewards.cosmeticXp,60);assert.equal(p.rewards.xp,60);
+ assert.equal(p.rewards.coins,0);assert.equal(p.rewards.rankedXp,0);
+ assert.equal(p.ranked.rating,1200);assert.equal(p.ranked.gamesPlayed,0);
+ for(const other of [c,d,e])assert.equal((await progress(other)).rewards.cosmeticXp,20);
+ const unfinished=await privateGame(a,b);
+ assert.equal((await request('/games/'+unfinished.id+'/resign',{method:'POST',session:a.cookie,body:{expectedVersion:unfinished.version}})).status,200);
+ assert.equal((await progress(a)).rewards.cosmeticXp,60);
 });

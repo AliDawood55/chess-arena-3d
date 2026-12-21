@@ -8,13 +8,17 @@ import { createLobby } from './lobby.js';
 import {createFlatBoard} from './flat-board.js';
 import {preferences} from './preferences.js';
 import {exportMatchPgn} from './pgn.js';
+import {DEFAULT_BOARD} from './board-themes.js';
+import {setupBoardCollection} from './board-collection.js';
 const $=id=>document.getElementById(id);
 let game=createGame(),selected=null,pending=null,botJob=null,botEngine='',board,board3d,board2d,boardLoading=null,boardUnavailable=false;
 let playing=false,matchMode='local',signedIn=false,accountReady=false,pendingFriend=false;
+let currentTheme=DEFAULT_BOARD;
 const isBot=()=>playing&&matchMode==='bot';
 const isFriend=()=>playing&&matchMode==='friend';
 function activateBoard(next,flat){
   if(board!==next){board?.resetMotion();next.resetMotion();board=next;}
+  next.setTheme(currentTheme);
   $('scene').hidden=flat;$('flat-scene').hidden=!flat;
   $('match-screen').dataset.view=flat?'2d':'3d';
   $('camera').textContent=flat?'Reset board focus':'Reset view';
@@ -68,6 +72,9 @@ function network(){
 window.addEventListener('offline',network);
 window.addEventListener('online',network);
 const requestAuth=()=>window.dispatchEvent(new CustomEvent('arena:request-auth',{detail:{mode:'login'}}));
+const collection=setupBoardCollection({onAuth:requestAuth,onTheme:theme=>{
+ currentTheme=theme;board3d?.setTheme(theme);board2d?.setTheme(theme);
+}});
 function clearSelection(){
   selected=null;pending=null;if($('promotion').open)$('promotion').close('cancel');
 }
@@ -211,7 +218,7 @@ function showLobby({keepLink=false}={}){
   playing=false;pendingFriend=false;network();panel.close();syncPanel(false);
   $('match-screen').hidden=true;$('dashboard').hidden=false;document.body.classList.remove('playing');
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
-  lobby.setInvite(friend.hasLink());lobby.refresh();window.scrollTo(0,0);$('lobby-title').focus({preventScroll:true});
+  lobby.setInvite(friend.hasLink());lobby.refresh();collection.refresh();window.scrollTo(0,0);$('lobby-title').focus({preventScroll:true});
 }
 function enterGame(mode){
   if(!['local','bot','friend'].includes(mode))return;
@@ -247,7 +254,7 @@ document.addEventListener('fullscreenchange',()=>{
 $('account-dialog').addEventListener('close',()=>{if(!signedIn&&!friend.hasLink())pendingFriend=false;});
 window.addEventListener('arena:account',e=>{
   const wasSignedIn=signedIn;accountReady=true;signedIn=e.detail.signedIn;
-  lobby.setAccount(e.detail);
+  lobby.setAccount(e.detail);collection.setAccount(signedIn);
   if(!signedIn&&wasSignedIn&&isFriend()){showLobby();return;}
   if(signedIn&&!playing&&(pendingFriend||friend.hasLink()))enterGame('friend');
 });
