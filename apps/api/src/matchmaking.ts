@@ -87,7 +87,7 @@ export class Matchmaking {
   await this.budget(user,'join');
   return this.tx(async client=>{
    const hash=await this.lockRequester(client,user,token);
-   let own=await this.ticket(client,user,id);
+   const own=await this.ticket(client,user,id);
    if(own){
     if(own.clock_preset!==preset)throw new ConflictException('Request identifier already used with another time control');
     if(view(own).state!=='waiting')return view(own);
@@ -105,7 +105,6 @@ export class Matchmaking {
     if((await client.query("SELECT 1 FROM matchmaking_tickets WHERE user_id=$1 AND game_id IS NULL AND closed_reason IS NULL",[user])).rowCount)throw new ConflictException('Cancel the existing search first');
     if(!await this.canSeat(client,user))throw new ConflictException('Finish or cancel a match before searching');
     await client.query("INSERT INTO matchmaking_tickets(user_id,request_id,session_hash,clock_preset,created_at,expires_at) VALUES($1,$2,$3,$4,statement_timestamp(),statement_timestamp()+interval '2 minutes')",[user,id,hash,preset]);
-    own=await this.ticket(client,user,id);
    }
    if(!await this.canSeat(client,user))throw new ConflictException('Finish or cancel a match before searching');
    // FIFO among currently eligible, unlocked opponents with the same
@@ -128,7 +127,7 @@ export class Matchmaking {
    const live=await client.query("SELECT 1 FROM matchmaking_tickets WHERE ((user_id=$1 AND request_id=$2) OR (user_id=$3 AND request_id=$4)) AND expires_at>clock_timestamp() AND game_id IS NULL AND closed_reason IS NULL",[user,id,candidate.user_id,candidate.request_id]);
    if(live.rowCount!==2)return view((await this.ticket(client,user,id))!);
    const gameId=randomUUID(),fen=new Chess().fen(),[white,black]=randomInt(2)===0?[user,candidate.user_id]:[candidate.user_id,user];
-   await client.query("INSERT INTO games(id,white_id,black_id,state,initial_fen,current_fen,competition,rated,clock_preset,white_ms,black_ms,turn_started_at,clock_mode) VALUES($1,$2,$3,'active',$4,$4,'casual',false,$5,$6,$6,clock_timestamp(),'automatic')",[gameId,white,black,fen,preset,presetSettings(preset).initialMs]);
+   await client.query("INSERT INTO games(id,white_id,black_id,state,initial_fen,current_fen,competition,rated,clock_preset,white_ms,black_ms,turn_started_at,clock_mode) VALUES($1,$2,$3,'active',$4,$4,'casual',false,$5,$6,$6,clock_timestamp(),'automatic')",[gameId,white,black,fen,preset,presetSettings(preset)!.initialMs]);
    const matched=await client.query("UPDATE matchmaking_tickets SET game_id=$5 WHERE ((user_id=$1 AND request_id=$2) OR (user_id=$3 AND request_id=$4)) AND game_id IS NULL AND closed_reason IS NULL AND expires_at>clock_timestamp()",[user,id,candidate.user_id,candidate.request_id,gameId]);
    if(matched.rowCount!==2)throw new ConflictException('Search expired; retry to recover its status');
    return view((await this.ticket(client,user,id))!);
