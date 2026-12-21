@@ -14,7 +14,7 @@ const routes:ReadonlyArray<readonly [string,RegExp]>=[
  ['login',/^POST \/api\/v1\/auth\/login\/?$/],
  ['logout',/^POST \/api\/v1\/auth\/logout(?:-all)?\/?$/],
  ['profile',/^GET \/api\/v1\/me\/?$/],
- ['progression',/^(?:GET|POST) \/api\/v1\/(?:me\/progression|leaderboard|boards\/equip)\/?$/],
+ ['progression',/^(?:GET|POST) \/api\/v1\/(?:me\/progression|leaderboard|me\/boards)\/?$/],
  ['games_list',/^GET \/api\/v1\/games\/?$/],
  ['games_create',/^POST \/api\/v1\/games\/?$/],
  ['invitation_redeem',/^POST \/api\/v1\/invitations\/redeem\/?$/],

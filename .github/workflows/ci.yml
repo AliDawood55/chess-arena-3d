@@ -59,6 +59,10 @@ jobs:
         env:
           ARENA_DISPOSABLE_STACK: '1'
         run: npm run test:engine-gateway
+      - name: Verify private metrics on all three API containers
+        env:
+          ARENA_DISPOSABLE_STACK: '1'
+        run: npm run test:metrics-gateway
       - name: Verify gateway routing and replica failover
         env:
           ARENA_DISPOSABLE_STACK: '1'
