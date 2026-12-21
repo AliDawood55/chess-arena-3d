@@ -65,9 +65,16 @@ test('two accounts join via private link, see the same move, reconnect and resig
     await expect(left.locator('#moves')).toContainText('e5');
     await expect(left.locator('#turn-chip')).toHaveText('White to move');
     await right.locator('#match-menu').click();
-    right.on('dialog',d=>d.accept());await right.locator('#resign-match').click();
+    right.on('dialog',d=>d.accept());
+    // A server-confirmed terminal snapshot refreshes the reward collection even
+    // before returning to the lobby. Resignation must not invent earned XP.
+    const refreshed=Promise.all([left,right].map(page=>page.waitForResponse(r=>r.url().endsWith('/api/v1/me/boards')&&r.request().method()==='GET'&&r.status()===200,{timeout:30000})));
+    await right.locator('#resign-match').click();
     await expect(right.locator('#status')).toHaveText('White wins');
     await expect(left.locator('#status')).toHaveText('White wins');
+    for(const response of await refreshed)expect((await response.json()).xp).toBe(0);
+    await expect(left.locator('#reward-toast')).toBeHidden();
+    await expect(right.locator('#reward-toast')).toBeHidden();
     await left.locator('#back-lobby').click();
     await left.getByRole('button',{name:'My profile'}).click();
     await expect(left.locator('#progression-data')).toBeVisible();
