@@ -114,6 +114,7 @@ function clearSelection(){
 const playerCards=createPlayerCards(()=>{if(isFriend())render();});
 const friend=createFriendMatch({
   isFriend,
+  getPhoto:(side,name)=>playerCards.photo(side,name),
   render:()=>render(),
   onRoomReady:id=>{
     // Apply the authenticated room and paint it first. A slow or unavailable
@@ -482,6 +483,7 @@ window.addEventListener('arena:account',e=>{
   }
 });
 window.addEventListener('hashchange',()=>{
+  if(publicSearch.isActive()){history.replaceState(null,'',location.pathname+location.search);return;}
   if(!friend.hasLink()){lobby.setInvite(false);return;}
   if(playing&&!canDiscard('Open private match?')){
     history.replaceState(null,'',location.pathname+location.search);

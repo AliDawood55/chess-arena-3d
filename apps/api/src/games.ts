@@ -96,6 +96,18 @@ export class Games {
       return {game:await this.snapshot(client,await this.row(client,id,true),user),invitation:{token,expiresAt:expiresAt.toISOString()}};
     });
   }
+  async previewInvite(user:string,input:unknown){
+    const data=body(input),token=data.token;
+    if(Object.keys(data).length!==1||typeof token!=='string'||!tokenPattern.test(token))throw new BadRequestException('Invalid invitation');
+    const {rows}=await this.db.pool.query<{username:string;avatar:string|null;timeControl:string}>(`
+      SELECT u.username,u.avatar_jpeg AS avatar,g.clock_preset AS "timeControl"
+      FROM game_invites i JOIN games g ON g.id=i.game_id JOIN users u ON u.id=g.white_id
+      WHERE i.token_hash=$1 AND i.expires_at>clock_timestamp() AND i.redeemed_by IS NULL
+        AND g.state='waiting' AND g.black_id IS NULL AND g.white_id<>$2
+    `,[digest(token),user]);
+    if(!rows[0])throw new NotFoundException('Invitation unavailable');
+    return rows[0];
+  }
   async redeem(user:string,input:unknown){
     const token=body(input).token;
     if(typeof token!=='string'||!tokenPattern.test(token))throw new BadRequestException('Invalid invitation');
@@ -240,6 +252,8 @@ export class GamesController {
   }
   @Get('games') async list(@Req() req:Request){return this.games.list(await this.user(req));}
   @Post('games') async create(@Req() req:Request,@Body() data:unknown){return this.games.create(await this.user(req,true),data??{});}
+  @Post('invitations/preview') @HttpCode(200)
+  async previewInvite(@Req() req:Request,@Body() data:unknown){return this.games.previewInvite(await this.user(req,true),data);}
   @Post('invitations/redeem') @HttpCode(200)
   async redeem(@Req() req:Request,@Body() data:unknown){return this.games.redeem(await this.user(req,true),data);}
   @Get('games/:id/players') async players(@Req() req:Request,@Param('id') id:string){return this.games.players(await this.user(req),id);}

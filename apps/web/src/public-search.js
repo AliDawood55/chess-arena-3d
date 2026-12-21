@@ -84,7 +84,7 @@ export function createPublicSearch({onMatch}){
  dialog.addEventListener('cancel',event=>{event.preventDefault();cancel();});
  window.addEventListener('arena:language',paint);
  window.addEventListener('online',()=>{if(active&&!active.busy)schedule(active,0);});
- return {start,setAccount(next,allowRestore){
+ return {start,isActive:()=>!!active,setAccount(next,allowRestore){
   const previous=account;account=next;
   if(previous?.id&&previous.id!==next.id){stop();terminal=false;if(dialog.open)dialog.close();}
   paint();

@@ -508,5 +508,7 @@ export const arabic={
   "Sign in to resume your saved online matches.": "سجّل الدخول لاستئناف مبارياتك المحفوظة عبر الإنترنت.",
   "No online games yet. Find an opponent or invite a friend.": "لا توجد مباريات عبر الإنترنت بعد. ابحث عن خصم أو ادعُ صديقًا.",
   "PUBLIC ONLINE MATCH": "مباراة عامة عبر الإنترنت",
-  "Connecting to your match…": "جارٍ الاتصال بمباراتك…"
+  "Connecting to your match…": "جارٍ الاتصال بمباراتك…",
+  "Invited by": "دعوة من",
+  "Invitation from you": "دعوتك"
 };

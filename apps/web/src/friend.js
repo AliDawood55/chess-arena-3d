@@ -1,5 +1,6 @@
 import {t,errorKey,isolate} from './i18n.js';
 import {estimateClock} from './match-clock.js';
+import {paintAvatar} from './avatars.js';
 const $=id=>document.getElementById(id);
 const validId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validToken=/^[a-f0-9]{64}$/;
@@ -18,9 +19,9 @@ async function request(path,method='GET',data,version){
   return payload;
 }
 const errorText=e=>errorKey(e,'Connection failed. Try again.');
-export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRoomReady=()=>{}}){
+export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRoomReady=()=>{},getPhoto=()=>null}){
   let pollingFailures=0,state=null,roomId=null,invite=null,share=null,busy=false,generation=0,timer=null,message='',blocked=false,polling=false;
-  let clockReceivedAt=0;
+  let clockReceivedAt=0,invitationPreview=null,previewLoading=false;
   let stream=null,streamReady=false,streamRetryAt=0,handshake=null,refreshPending=false,pageSuspended=false;
   function setHash(key,value){
     const url=new URL(location.href);url.hash=key?key+'='+encodeURIComponent(value):'';history.replaceState(null,'',url);
@@ -121,15 +122,24 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   window.addEventListener('offline',()=>{stopStream();schedule();});
   window.addEventListener('pagehide',()=>{pageSuspended=true;clearTimer();stopStream();});
   window.addEventListener('pageshow',()=>{if(pageSuspended){pageSuspended=false;streamRetryAt=0;wake();}});
+  async function loadInvitationPreview(){
+    if(!invite||previewLoading||!isFriend())return;
+    const token=invite,epoch=generation;previewLoading=true;
+    try{
+      const card=await request('/invitations/preview','POST',{token});
+      if(epoch===generation&&invite===token&&isFriend()){invitationPreview=card;render();}
+    }catch{/* The explicit redemption route remains authoritative. */}
+    finally{if(epoch===generation)previewLoading=false;}
+  }
   function enter(){
     pollingFailures=0;
-    generation++;clearTimer();resetStream();state=null;share=null;busy=false;blocked=false;message='';resetBoard();
+    generation++;clearTimer();resetStream();state=null;share=null;busy=false;blocked=false;message='';invitationPreview=null;previewLoading=false;resetBoard();
     const link=readLink();invite=link.invite;roomId=link.game;
     if(invite)message='You received a private invitation. Sign in, then accept it.';
-    render();if(roomId)sync();
+    render();if(roomId)sync();else if(invite)void loadInvitationPreview();
   }
   function leave(){
-    generation++;clearTimer();resetStream();state=null;roomId=null;invite=null;share=null;busy=false;blocked=false;message='';
+    generation++;clearTimer();resetStream();state=null;roomId=null;invite=null;share=null;busy=false;blocked=false;message='';invitationPreview=null;previewLoading=false;
     if(readLink().game||readLink().invite)setHash(null);
   }
   $('create-match').addEventListener('click',()=>action(async()=>{
@@ -196,7 +206,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   });
   window.addEventListener('arena:account',e=>{
     if(!isFriend())return;
-    if(e.detail.signedIn){blocked=false;message=invite?'Invitation ready. Accept to join.':'';render();if(roomId)sync();}
+    if(e.detail.signedIn){blocked=false;message=invite?'Invitation ready. Accept to join.':'';render();if(roomId)sync();else if(invite)void loadInvitationPreview();}
     else{recent=[];describeMatches();generation++;clearTimer();resetStream();busy=false;blocked=true;state=null;share=null;resetBoard();message='Sign in to create, join or resume a friend match.';render();}
   });
   return {
@@ -223,6 +233,13 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     },
     renderControls(){
       $('friend-controls').hidden=!isFriend();if(!isFriend())return;
+      const sender=invite?invitationPreview:state?.state==='waiting'?{username:state.white,avatar:getPhoto('white',state.white)}:null;
+      $('invitation-player-card').hidden=!sender;
+      if(sender){
+        paintAvatar($('invitation-player-avatar'),sender.username,sender.avatar);
+        $('invitation-player-name').textContent=sender.username;
+        $('invitation-player-label').textContent=t(invite?'Invited by':'Invitation from you');
+      }
       $('friend-players').textContent=state?t('{0} (White) vs {1} (Black) · You: {2}',isolate(state.white),state.black?isolate(state.black):t('Waiting'),t(state.myColor==='w'?'White':'Black')):'';
       const publicMatch=state?.competition==='casual';
       $('friend-kind').textContent=t(publicMatch?'PUBLIC ONLINE MATCH':'PRIVATE FRIEND MATCH');

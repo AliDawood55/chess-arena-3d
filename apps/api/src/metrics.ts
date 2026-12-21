@@ -27,6 +27,7 @@ const routes:ReadonlyArray<readonly [string,RegExp]>=[
  ['matchmaking_status',/^GET \/api\/v1\/matchmaking\/[a-f0-9-]{36}\/?$/i],
  ['games_list',/^GET \/api\/v1\/games\/?$/],
  ['games_create',/^POST \/api\/v1\/games\/?$/],
+ ['invitation_preview',/^POST \/api\/v1\/invitations\/preview\/?$/i],
  ['invitation_redeem',/^POST \/api\/v1\/invitations\/redeem\/?$/],
  ['game_snapshot',/^GET \/api\/v1\/games\/[a-f0-9-]{36}\/?$/i],
  ['game_events',/^GET \/api\/v1\/games\/[a-f0-9-]{36}\/events\/?$/i],
