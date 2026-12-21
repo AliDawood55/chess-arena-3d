@@ -41,6 +41,7 @@ test('private timed match shows both clocks, resumes and resolves timeout on the
   await pool.query("UPDATE games SET black_ms=1,turn_started_at=clock_timestamp()-interval '2 seconds' WHERE id=$1",[id]);
   for(const page of [left,right]){
    await expect(page.locator('#turn-chip')).toHaveText('White wins · Time',{timeout:30000});
+   await expect(page.locator('#result-reason')).toContainText('Time expired');
    await expect(page.locator('#black-clock')).toHaveText('0:00');
    await expect(page.locator('#black-clock-box')).not.toHaveClass(/clock-running/);
    await expect(page.locator('#count')).toHaveText('1');
@@ -101,6 +102,7 @@ test('manual clocks require the player to press after moving and restore pending
   await pool.query("UPDATE games SET black_ms=1,turn_started_at=clock_timestamp()-interval '2 seconds' WHERE id=$1",[id]);
   for(const page of [left,right]){
    await expect(page.locator('#turn-chip')).toHaveText('White wins · Time',{timeout:30000});
+   await expect(page.locator('#result-reason')).toContainText('Time expired');
    await expect(page.locator('#black-clock')).toHaveText('0:00');
    await expect(page.locator('#black-clock-box')).toBeDisabled();
   }

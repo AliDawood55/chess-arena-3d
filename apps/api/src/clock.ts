@@ -5,6 +5,7 @@ import {Chess} from 'chess.js';
 // No client timestamp, time balance or increment is accepted.
 const presets={
  untimed:null,
+ '3+0':{initialMs:180000,incrementMs:0},
  '3+2':{initialMs:180000,incrementMs:2000},
  '5+0':{initialMs:300000,incrementMs:0},
  '10+0':{initialMs:600000,incrementMs:0},

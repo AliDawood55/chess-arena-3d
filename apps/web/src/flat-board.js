@@ -57,7 +57,12 @@ export function createFlatBoard(host,onSquare){
     button.type='button';button.dataset.square=square;
     button.className='flat-square '+((files.indexOf(file)+rank)%2===0?'flat-light':'flat-dark');
     glyph.className='flat-glyph';glyph.setAttribute('aria-hidden','true');
-    coordinate.className='flat-coordinate';coordinate.setAttribute('aria-hidden','true');coordinate.textContent=square;
+    coordinate.className='flat-coordinate';coordinate.setAttribute('aria-hidden','true');
+    if(file===columns[0])coordinate.textContent=rank;
+    if(rank===order[7]){
+     const letter=document.createElement('span');
+     letter.className='flat-file';letter.textContent=file;coordinate.append(letter);
+    }
     button.append(glyph,coordinate);cell.append(button);row.append(cell);cells.set(square,{button,glyph,coordinate});
     button.addEventListener('focus',()=>{cursor=square;markCursor();});
     button.addEventListener('click',()=>{cursor=square;markCursor();onSquare(square);});

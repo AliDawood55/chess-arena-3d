@@ -9,13 +9,15 @@ function readLink(){
 }
 async function request(path,method='GET',data,version){
   const response=await fetch('/api/v1'+path,{method,credentials:'same-origin',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json',...(version!=null?{'X-Game-Version':String(version)}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
-  if(!response.headers.get('content-type')?.includes('application/json'))throw new Error('Game service unavailable');
+  if(!response.headers.get('content-type')?.includes('application/json')){
+    const error=new Error('Game service unavailable');error.status=response.ok?undefined:response.status;throw error;
+  }
   const payload=await response.json();
   if(!response.ok){const e=new Error(response.status===401?'Sign in or create an account to play with friends.':response.status>=500?'Game service unavailable. Try again.':typeof payload.message==='string'?payload.message:'Request failed');e.status=response.status;throw e;}
   return payload;
 }
 const errorText=e=>e instanceof Error?e.message:'Connection failed. Try again.';
-export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
+export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRoomReady=()=>{}}){
   let pollingFailures=0,state=null,roomId=null,invite=null,share=null,busy=false,generation=0,timer=null,message='',blocked=false,polling=false;
   let clockReceivedAt=0;
   function setHash(key,value){
@@ -30,11 +32,16 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
       }
       return;
     }
+    const first=state?.id!==next.id;
     applySnapshot(next);state=next;roomId=next.id;clockReceivedAt=performance.now();
     if(next.state!=='waiting')share=null;
+    if(first)onRoomReady(next.id);
   }
   function openRoom(next,link=null){
-    state=null;share=link;invite=null;roomId=next.id;setSnapshot(next);setHash('game',next.id);message='';blocked=false;
+    // Preserve the invitation and previous room until the snapshot has been
+    // validated and applied. A failed local update must not consume the link.
+    setSnapshot(next);share=state?.state==='waiting'?link:null;invite=null;
+    roomId=state.id;setHash('game',state.id);message='';blocked=false;
   }
   function schedule(){
     clearTimer();if(isFriend()&&roomId&&!busy&&!blocked&&state?.state!=='finished')timer=setTimeout(sync,Math.min(15000,1500*2**pollingFailures)+Math.floor(Math.random()*350));
@@ -81,9 +88,26 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot}){
     return ()=>openRoom(result.game,url.toString());
   }));
   $('friend-time-control').addEventListener('change',render);
-  $('join-match').addEventListener('click',()=>{if(!invite)return;const token=invite;action(async()=>{
-    const next=await request('/invitations/redeem','POST',{token});return ()=>openRoom(next);
-  });});
+  $('join-match').addEventListener('click',()=>{
+    if(!invite)return;
+    const token=invite,epoch=generation;
+    action(async()=>{
+      let next;
+      try{next=await request('/invitations/redeem','POST',{token});}
+      catch(error){
+        // Redemption is already idempotent for the same authenticated player
+        // and token. A response can be lost after the database has committed.
+        // Do not retry authorization, invalid/used invitations or rate limits.
+        if(error.status!==undefined&&error.status<500)throw error;
+        if(epoch!==generation||invite!==token||!isFriend())return;
+        message='Connection interrupted. Retrying invitation…';render();
+        await new Promise(resolve=>setTimeout(resolve,250));
+        if(epoch!==generation||invite!==token||!isFriend())return;
+        next=await request('/invitations/redeem','POST',{token});
+      }
+      return ()=>openRoom(next);
+    });
+  });
   $('copy-link').addEventListener('click',async()=>{
     if(!share)return;
     try{await navigator.clipboard.writeText(share);message='Invitation copied.';}

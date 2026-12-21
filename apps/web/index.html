@@ -26,6 +26,11 @@
       <div><strong>Your friend has invited you.</strong><p class="muted">Sign in to accept the private match or open a saved game. The invitation is not redeemed automatically.</p></div><button id="invite-enter" type="button">Open invitation</button>
     </section>
     <div class="section-heading"><div><span class="eyebrow">PLAY</span><h2 id="mode-heading" tabindex="-1">Choose a match</h2></div><span class="section-note"></span></div>
+    <div class="time-setup">
+      <label>Local &amp; AI clock <select id="local-mode"><option value="off">No clock</option><option value="manual">Manual clock</option><option value="automatic">Automatic clock</option></select></label>
+      <label id="local-preset-wrap" hidden>Time per side <select id="local-preset"><option>3+0</option><option selected>5+0</option><option>10+0</option><option>15+10</option></select></label>
+      <span id="clock-help">Set private match clocks when you create an invitation.</span>
+    </div>
     <section class="mode-grid" aria-label="Game modes">
       <article class="mode-card mode-ai">
         <div class="mode-card-top"><span class="mode-icon" aria-hidden="true">&#9822;</span><span class="mode-label">TRAINING</span></div>
@@ -82,7 +87,8 @@
       <div class="turn">
         <svg viewBox="0 0 24 24"><path d="M2 6l5 4 5-8 5 8 5-4-3 13H5zM5 16h14"/></svg>
         <span id="turn-chip" role="status" tabindex="-1">White to move</span>
-        <div id="match-clocks" role="group" aria-label="Match clocks" hidden><button class="clock-value" id="white-clock-box" type="button" aria-label="White chess clock" disabled><span>W</span> <span id="white-clock" role="timer" aria-label="White time">—</span><span class="clock-press-label" hidden>PRESS</span></button><button class="clock-value" id="black-clock-box" type="button" aria-label="Black chess clock" disabled><span>B</span> <span id="black-clock" role="timer" aria-label="Black time">—</span><span class="clock-press-label" hidden>PRESS</span></button></div>
+        <div id="seats" hidden><span id="seat-w"></span><span id="seat-b"></span></div>
+        <div id="match-clocks" role="group" aria-label="Match clocks" hidden><button class="clock-value" id="white-clock-box" type="button" aria-label="White chess clock" disabled><span id="white-seat">White</span> <span id="white-clock" role="timer" aria-label="White time">—</span><span class="clock-press-label" hidden>PRESS</span></button><button class="clock-value" id="black-clock-box" type="button" aria-label="Black chess clock" disabled><span id="black-seat">Black</span> <span id="black-clock" role="timer" aria-label="Black time">—</span><span class="clock-press-label" hidden>PRESS</span></button></div>
       </div>
       <div id="local-actions">
         <button id="undo" aria-label="Undo" title="Undo">
@@ -108,7 +114,7 @@
         <section id="friend-controls" class="friend-controls" hidden>
           <span class="eyebrow">PRIVATE FRIEND MATCH</span><p class="muted">Signed-in players only. Casual games, no ranking points.</p>
           <p id="friend-players" class="muted" aria-live="polite"></p>
-          <div id="friend-time-options"><label for="friend-time-control">Time control</label><select id="friend-time-control"><option value="untimed">Untimed — relaxed play</option><option value="3+2">Blitz · 3 min + 2 sec</option><option value="5+0">Blitz · 5 min, no increment</option><option value="5+3">Blitz · 5 min + 3 sec</option><option value="10+0">Rapid · 10 min, no increment</option><option value="10+5">Rapid · 10 min + 5 sec</option><option value="15+0">Rapid · 15 min, no increment</option><option value="15+10">Rapid · 15 min + 10 sec</option></select><div id="friend-clock-mode-options" hidden><label for="friend-clock-mode">Clock operation</label><select id="friend-clock-mode"><option value="manual" selected>Manual — move, then press your clock</option><option value="automatic">Automatic — switch after each move</option></select><p class="muted">In manual mode your clock keeps running after your move until you press it. Your opponent cannot move before the handoff. Losing all time ends the game, subject to the casual insufficient-material draw rule.</p></div><p class="muted">The first clock starts when your friend joins. Clocks run during disconnections and animations; for faster play choose 2D or disable motion.</p></div>
+          <div id="friend-time-options"><label for="friend-time-control">Time control</label><select id="friend-time-control"><option value="untimed">No clock</option><option value="3+0">Blitz · 3 min, no increment</option><option value="3+2">Blitz · 3 min + 2 sec</option><option value="5+0">Blitz · 5 min, no increment</option><option value="5+3">Blitz · 5 min + 3 sec</option><option value="10+0">Rapid · 10 min, no increment</option><option value="10+5">Rapid · 10 min + 5 sec</option><option value="15+0">Rapid · 15 min, no increment</option><option value="15+10">Rapid · 15 min + 10 sec</option></select><div id="friend-clock-mode-options" hidden><label for="friend-clock-mode">Clock operation</label><select id="friend-clock-mode"><option value="manual" selected>Manual — move, then press your clock</option><option value="automatic">Automatic — switch after each move</option></select><p class="muted">In manual mode your clock keeps running after your move until you press it. Your opponent cannot move before the handoff. Losing all time ends the game, subject to the casual insufficient-material draw rule.</p></div><p class="muted">The first clock starts when your friend joins. Clocks run during disconnections and animations; for faster play choose 2D or disable motion.</p></div>
           <p id="friend-clock-summary" class="muted" hidden></p>
           <button id="create-match" type="button">Create private match</button><button id="join-match" type="button" hidden>Accept invitation</button>
           <div id="share-match" class="friend-share" hidden><label for="invite-link">Invitation link · expires in 30 min</label><input id="invite-link" readonly/><button id="copy-link" class="subtle" type="button">Copy invitation</button><a id="whatsapp-share" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a><p class="muted">Both players need access to the same game server. Localhost links only work on this computer.</p></div>
@@ -133,6 +139,15 @@
     <section class="collection-preview" aria-labelledby="collection-preview-title"><div id="collection-preview-board" class="collection-preview-board" aria-hidden="true"></div><div class="collection-preview-copy"><span class="eyebrow">DESIGN PREVIEW</span><h3 id="collection-preview-title">Royal Ivory</h3><label for="collection-preview-select">Preview any design</label><select id="collection-preview-select"></select><p id="collection-preview-description" class="muted"></p><p id="collection-preview-state"></p><p class="muted">Illustrative 2D preview. Your equipped board and current match stay unchanged until you equip an unlocked design.</p><button id="collection-preview-equip" type="button" class="subtle" disabled>Equip board</button></div></section>
     <div id="board-collection-grid" class="collection-grid"></div>
   </dialog>
+  <dialog id="result-dialog" aria-labelledby="result-title" aria-describedby="result-reason">
+    <div class="result-crown" aria-hidden="true">♛</div>
+    <h2 id="result-title"></h2><p id="result-reason"></p>
+    <button id="again">Play again</button>
+    <button id="choose-new" class="subtle">New game</button>
+    <button id="result-home" class="subtle">Dashboard</button>
+    <button id="review" class="subtle">Review board</button>
+    <button id="result-pgn" class="subtle">Download PGN</button>
+  </dialog>
   <dialog id="preferences" aria-labelledby="pref-title">
     <form method="dialog">
       <span class="eyebrow">ON THIS DEVICE</span>
@@ -142,6 +157,7 @@
       <label>Movement<select name="speed"><option value="normal">Normal</option><option value="smooth">Smooth</option><option value="fast">Fast</option><option value="disabled">Off</option></select></label>
       <p>Reduced motion on your device takes priority.</p>
       <label>Graphics<select name="quality"><option value="auto">Automatic</option><option value="low">Battery saver</option><option value="high">High detail</option></select></label>
+      <label><input type="checkbox" name="hints" checked> Show legal moves</label>
       <label><input type="checkbox" name="coordinates" checked> Show coordinates</label>
       <label><input type="checkbox" name="mute"> Mute game sounds</label>
       <label>Volume<input type="range" name="volume" min="0" max="100" value="32"></label>

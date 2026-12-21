@@ -1,4 +1,4 @@
-import {annotations} from './annotations.js';
+import {annotations,inscriptions} from './annotations.js';
 import {preferences} from './preferences.js';
 import {DEFAULT_BOARD,validBoard} from './board-themes.js';
 import {cue} from './audio.js';
@@ -57,7 +57,7 @@ function windowLight(){
 
 export function createBoard(host,onSquare,onContextLost=()=>{}){
  let black=false,hallRoot;
- const overlay=annotations(host);
+ const overlay=annotations(host),print=inscriptions();
  host.dataset.orientation='w';
  const fallbackResources=new Set();
  const scene=new THREE.Scene();scene.background=new THREE.Color('#fff1db');scene.fog=new THREE.Fog('#fff1db',23,55);
@@ -75,7 +75,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  const fill=new THREE.DirectionalLight(0xe2eeff,.8);fill.position.set(7,5,-4);scene.add(fill);
  const mat=(color,metalness=.12,roughness=.42)=>new THREE.MeshStandardMaterial({color,metalness,roughness});
  const dark=mat('#24242b'),light=mat('#c6a980'),rim=mat('#211e23',.15),gold=mat('#b78b46',.65,.32),floor=mat('#f5e2c9',.05,.75);
- const fallbackBoard=new THREE.Group();scene.add(fallbackBoard);
+ const fallbackBoard=new THREE.Group();scene.add(fallbackBoard,print.group);
  const fallbackPlinth=mesh(new THREE.BoxGeometry(8.7,.33,8.7),rim,0,-.20,0),fallbackTrim=mesh(new THREE.BoxGeometry(8.43,.045,8.43),gold,0,-.015,0);
  fallbackBoard.add(fallbackPlinth,fallbackTrim);
  fallbackBoard.add(mesh(new THREE.BoxGeometry(80,.12,80),floor,0,-.85,0));
@@ -251,7 +251,8 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
    advanceMotion(time);
    updateContacts();
    controls.update();
-   overlay.draw(camera,preferences.coordinates,black);
+   print.update(preferences.coordinates,black);
+   overlay.draw(camera);
    renderer.render(scene,camera);
    if(activeMotion)requestFrame();
   });

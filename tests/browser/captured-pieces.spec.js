@@ -1,10 +1,18 @@
 import {test,expect} from '@playwright/test';
 test('captured GLB pieces land in side trays, survive renderer changes and clear on undo/restart',async({page})=>{
  test.setTimeout(120000);
- await page.setViewportSize({width:1440,height:960});
+ // Keep full motion and real models, but avoid high-resolution shadow passes
+ // on the software renderer. The royal-art test covers the default quality.
+ await page.setViewportSize({width:960,height:640});
+ await page.addInitScript(()=>localStorage.setItem('arena.preferences.v1',JSON.stringify({quality:'low'})));
  await page.goto('/');await page.locator('#play-local').click();
  const scene=page.locator('#scene');
  await expect(scene).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
+ await scene.evaluate(host=>{
+  host.addEventListener('arena:move-landed',({detail})=>{
+   host.dataset.lastLanding=detail.from+detail.to;
+  });
+ });
  let cursor='e2';
  async function move(from,to,count){
   await scene.focus();
@@ -15,6 +23,7 @@ test('captured GLB pieces land in side trays, survive renderer changes and clear
    cursor=dest;await page.keyboard.press('Enter');
   }
   await expect(page.locator('#count')).toHaveText(String(count));
+  await expect(scene).toHaveAttribute('data-last-landing',from+to);
   await expect(scene).toHaveAttribute('data-motion','idle');
  }
  await move('e2','e4',1);await move('d7','d5',2);await move('e4','d5',3);
