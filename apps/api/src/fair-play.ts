@@ -1,3 +1,4 @@
+import type {TransactionGuard} from './mobile-proof.js';
 import {BadRequestException,Body,ConflictException,Controller,ForbiddenException,HttpCode,HttpException,Injectable,NotFoundException,Param,Post,Req} from '@nestjs/common';
 import {randomUUID} from 'node:crypto';
 import type {Request} from 'express';
@@ -10,7 +11,7 @@ const reasons=['engine_assistance','rating_manipulation','other_fair_play'] as c
 @Injectable()
 export class FairPlay{
  constructor(private readonly db:Database){}
- async report(user:string,id:string,input:unknown){
+ async report(user:string,id:string,input:unknown,guard?:TransactionGuard){
   if(!uuid.test(id)||!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==1)throw new BadRequestException('Invalid fair-play report');
   const reason=(input as {reason?:unknown}).reason;
   if(typeof reason!=='string'||!reasons.includes(reason as typeof reasons[number]))throw new BadRequestException('Invalid fair-play reason');
@@ -24,12 +25,12 @@ export class FairPlay{
    const g=rows[0];
    if(!g||!g.black_id)throw new NotFoundException('Game not found');
    const existing=await client.query('SELECT 1 FROM fair_play_reports WHERE game_id=$1 AND reporter_id=$2',[id,user]);
-   if(existing.rowCount){await client.query('COMMIT');return {accepted:true};}
+   if(existing.rowCount){if(guard)await guard(client);await client.query('COMMIT');return {accepted:true};}
    if(g.state!=='finished'||!g.recent)throw new ConflictException('Report a completed match within 30 days.');
    const budget=await client.query<{n:number}>("SELECT count(*)::int n FROM fair_play_reports WHERE reporter_id=$1 AND created_at>clock_timestamp()-interval '24 hours'",[user]);
    if(budget.rows[0].n>=5)throw new HttpException('Daily report limit reached.',429);
    await client.query('INSERT INTO fair_play_reports(id,game_id,reporter_id,subject_id,reason) VALUES($1,$2,$3,$4,$5)',[randomUUID(),id,user,g.white_id===user?g.black_id:g.white_id,reason]);
-   await client.query('COMMIT');
+   if(guard)await guard(client);await client.query('COMMIT');
    return {accepted:true};
   }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
  }

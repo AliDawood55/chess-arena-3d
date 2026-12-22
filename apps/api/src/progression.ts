@@ -1,3 +1,4 @@
+import type {TransactionGuard} from './mobile-proof.js';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Injectable, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import type { PoolClient } from 'pg';
@@ -118,16 +119,20 @@ export class Progression {
     };
   }
   async boards(user:string){return (await this.profile(user)).boardCollection;}
-  async selectBoard(user:string,input:unknown){
+  async selectBoard(user:string,input:unknown,guard?:TransactionGuard){
     if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==1)throw new BadRequestException('Select a board ID');
     const id=(input as {boardId?:unknown}).boardId;
     const board=boardCatalog.find(b=>b.id===id);
     if(!board)throw new BadRequestException('Unknown board');
     // The session identifies the owner. No client-supplied XP or level is trusted.
-    const saved=await this.db.pool.query(`UPDATE users SET selected_board_level=$2 WHERE id=$1
+    const save=(client:PoolClient|Database['pool'])=>client.query(`UPDATE users SET selected_board_level=$2 WHERE id=$1
       AND COALESCE((SELECT sum(xp) FROM reward_events WHERE user_id=$1),0)
           +COALESCE((SELECT sum(xp) FROM cosmetic_xp_events WHERE user_id=$1),0)>=$3 RETURNING id`,[user,board.level,(board.level-1)*XP_PER_LEVEL]);
-    if(!saved.rowCount)throw new ForbiddenException('Reach the required level to unlock this board');
+    if(guard){
+      const client=await this.db.pool.connect();
+      try{await client.query('BEGIN');const saved=await save(client);if(!saved.rowCount)throw new ForbiddenException('Reach the required level to unlock this board');await guard(client);await client.query('COMMIT');}
+      catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+    }else if(!(await save(this.db.pool)).rowCount)throw new ForbiddenException('Reach the required level to unlock this board');
     return this.boards(user);
   }
   async leaderboard(limit:number,offset:number){
@@ -142,7 +147,7 @@ export class Progression {
     return {players:rows.slice(0,limit),limit,offset,hasMore:rows.length>limit,rankedEnabled:this.settings.rankedEnabled};
   }
 }
-function pageValue(value:unknown,fallback:number,min:number,max:number){
+export function pageValue(value:unknown,fallback:number,min:number,max:number){
   if(value===undefined)return fallback;
   if(typeof value!=='string'||!/^\d{1,5}$/.test(value))throw new BadRequestException('Invalid pagination');
   const n=Number(value);if(n<min||n>max)throw new BadRequestException('Invalid pagination');return n;
