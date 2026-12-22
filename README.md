@@ -91,3 +91,7 @@ Private rooms use authenticated PostgreSQL commit notifications over Server-Sent
 ### Private API metrics
 
 The distributed staging replicas expose local-only Prometheus-format metrics inside their containers (no published port). See [observability](docs/observability.md) for inspection, labels, limitations and deployment notes.
+
+### Database backups and restore drills
+
+The local distributed PostgreSQL 17 stack supports binary logical backups outside the repository and isolated restore verification without overwriting the source. See [database recovery](docs/database-recovery.md). The verifier for this revision includes account challenges and public matchmaking tickets through migration 013. This is not database high availability or automatic recovery.

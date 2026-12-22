@@ -1,0 +1,40 @@
+name: PostgreSQL backup and isolated restore
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: arena
+          POSTGRES_PASSWORD: arena_recovery_ci_only
+          POSTGRES_DB: arena
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arena -d arena"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://arena:arena_recovery_ci_only@127.0.0.1:5432/arena
+      APP_ORIGIN: http://127.0.0.1:5173
+      NODE_ENV: test
+      SHARED_RATE_LIMITS: '1'
+      ARENA_DISPOSABLE_RECOVERY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run db:migrate
+      - run: npm run build --workspace=@arena/api
+      - name: Verify real game backup and isolated restore
+        env:
+          RECOVERY_SOURCE_CONTAINER: ${{ job.services.postgres.id }}
+        run: node tests/recovery/backup-restore.mjs
