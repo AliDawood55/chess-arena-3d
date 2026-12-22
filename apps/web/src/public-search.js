@@ -14,7 +14,7 @@ async function request(action,record){
  if(data.requestId!==record.id||data.timeControl!==record.preset||data.competition!==record.competition||!['waiting','matched','cancelled','expired'].includes(data.state)||data.state==='matched'&&!uuid.test(data.gameId||''))throw Error('Invalid matchmaking response');
  return {data,remainingMs:searchRemainingMs(data.expiresAt,response.headers.get('date'))};
 }
-export function createPublicSearch({onMatch}){
+export function createPublicSearch({onMatch,onBlocked}){
  const dialog=$('online-search-dialog');
  let account=null,active=null,timer=null,displayTimer=null,lastPreset='5+3',lastCompetition='casual',message='',phase='connecting',terminal=false;
  // Generated nodes keep the visual branch free to redesign the existing markup.
@@ -96,6 +96,11 @@ export function createPublicSearch({onMatch}){
    if(error.status===401){finish('Sign in again to search.',false,outcome.phase);return;}
    if(error.status===403){finish(['Verify your email to play ranked.','Ranked access is temporarily restricted.'].includes(error.key)?error.key:'Ranked matchmaking is not open yet.',false,outcome.phase);return;}
    if(outcome.terminal){
+    if(outcome.phase==='activeMatch'&&onBlocked){
+     // The server still owns admission. Give the player actionable choices
+     // rather than an error dialog with only a close button.
+     stop();terminal=false;dialog.close();onBlocked();return;
+    }
     finish('Search unavailable. Check your connection or recent games.',outcome.retry,outcome.phase);return;
    }
    record.failures=Math.min(3,record.failures+1);

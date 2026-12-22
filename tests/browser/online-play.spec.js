@@ -44,7 +44,7 @@ test('real queue pairs two authenticated browsers automatically and shows each s
  // This scenario combines two real accounts, portraits, a negative queue
  // match, responsive layouts and a forced connection failure. Keep each
  // phase bounded separately; the server's 120s search lease is unchanged.
- test.setTimeout(270000);
+ test.setTimeout(360000);
  const left=await browser.newContext({viewport:{width:1280,height:900}}),right=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  try{
   const {pa,pb,aa,ba}=await test.step('Create two authenticated players and save their portraits',async()=>{
@@ -114,7 +114,7 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   await expect(pb.locator('#sheet-moves')).toContainText('e4');
   return {gamePath,move};
   },{timeout:60000});
-  await test.step('Recover authenticated snapshot after HTTP 503 and reload before resignation',async()=>{
+  await test.step('Recover authenticated snapshot after HTTP 503 and reload',async()=>{
   const gameURL=origin+gamePath;
   const failSnapshot=route=>route.fulfill({status:503,contentType:'application/json',body:'{}'});
   const failedRead=pa.waitForResponse(r=>r.url()===gameURL&&r.request().method()==='GET'&&r.status()===503,{timeout:30000});
@@ -131,10 +131,62 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   await pb.reload();
   await expect(pb.locator('#match-screen')).toBeVisible();
   await expect(pb.locator('#moves')).toContainText('e4');
-  const state=await move.json();
-  const end=await left.request.post(origin+gamePath+'/resign',{headers:{Origin:origin},data:{expectedVersion:state.version}});
-  expect(end.status()).toBe(200);
   },{timeout:65000});
+  await test.step('Return to lobby, resolve an existing match conflict, resume and explicitly resign',async()=>{
+   const state=await move.json(),gameId=gamePath.split('/').at(-1),gameURL=origin+gamePath;
+   const panel=pa.locator('#unfinished-matches'),row=panel.locator('[data-game-id="'+gameId+'"].unfinished-match');
+   // Navigating away or returning to the site never resigns the match.
+   await pa.locator('#back-lobby').click();
+   await expect(panel).toBeVisible();
+   await expect(row.getByRole('button',{name:'Resume match',exact:true})).toBeEnabled();
+   await pa.goto(origin);
+   await expect(panel).toBeVisible();
+   await expect(row).toContainText('Match in progress');
+   const leftState=await (await left.request.get(gameURL)).json();
+   expect(leftState.version).toBe(state.version);
+   await pb.locator('#back-lobby').click();
+   await expect(pb.locator('#unfinished-matches')).toBeVisible();
+   await expect(pb.getByRole('button',{name:'استئناف المباراة',exact:true})).toBeVisible();
+   await expect(pb.getByRole('button',{name:'إنهاء المباراة (استسلام)',exact:true})).toBeVisible();
+   expect(await pb.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+   // A new search cannot bypass an active match: a real 409 now leads
+   // straight to the actionable panel rather than a dead-end modal.
+   const conflict=pa.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/join')&&r.status()===409);
+   await pa.locator('#play-online').click();await conflict;
+   await expect(pa.locator('#online-search-dialog')).toBeHidden();
+   await expect(pa.locator('#unfinished-status')).toHaveText('Choose a match to resume or end.');
+   await expect(pa.locator('#unfinished-heading')).toBeFocused();
+   await row.getByRole('button',{name:'Resume match',exact:true}).click();
+   await expect(pa.locator('#match-screen')).toBeVisible();
+   await expect(pa.locator('#moves')).toContainText('e4');
+   expect(new URL(pa.url()).hash).toBe('#game='+gameId);
+   // Opponent resumes the same board too.
+   await pb.getByRole('button',{name:'استئناف المباراة',exact:true}).click();
+   await expect(pb.locator('#moves')).toContainText('e4');
+   await pa.locator('#back-lobby').click();
+   await expect(row).toBeVisible();
+   const endButton=row.getByRole('button',{name:'End match (resign)',exact:true});
+   pa.once('dialog',dialog=>dialog.dismiss());
+   await endButton.click();
+   expect((await (await left.request.get(gameURL)).json()).state).toBe('active');
+   // Only explicit confirmation sends the authorized versioned write.
+   pa.once('dialog',dialog=>dialog.accept());
+   const ended=pa.waitForResponse(r=>r.url()===gameURL+'/resign'&&r.request().method()==='POST'&&r.status()===200);
+   await endButton.click();
+   const final=await (await ended).json();
+   expect(final.state).toBe('finished');expect(final.reason).toBe('resign');
+   expect(final.result).toBe(leftState.myColor==='w'?'0-1':'1-0');
+   await expect(pa.locator('#unfinished-status')).toHaveText('The match has ended. Its result is saved.');
+   await expect(row).toHaveCount(0);
+   await expect(pb.locator('#result-dialog')).toBeVisible();
+   // The old match no longer occupies the player's public slot.
+   const next=pa.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/join')&&r.status()===200);
+   await pa.locator('#play-online').click();
+   expect((await (await next).json()).state).toBe('waiting');
+   await pa.locator('#search-cancel').click();
+   await expect(pa.locator('#online-search-dialog')).toHaveAttribute('data-search-phase','cancelled');
+   await pa.locator('#search-cancel').click();
+  },{timeout:85000});
  }finally{await Promise.all([left.close(),right.close()]);}
 });
 test('cancel search and reload do not silently create a replacement search',async({browser})=>{

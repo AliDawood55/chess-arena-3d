@@ -120,6 +120,35 @@ export class Games {
     const {rows}=await this.db.pool.query<GameRow>('SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.white_id=$1 OR g.black_id=$1 ORDER BY g.created_at DESC LIMIT 20',[user]);
     return rows.map(g=>summary(g,user));
   }
+  // A separate bounded list of actionable games, independent of the
+  // recent-history limit. Looking at the lobby must not advertise a
+  // player as present on a board or count as a move/clock press.
+  async listOpen(user:string){
+    const {rows}=await this.db.pool.query<GameRow&{observed_at:Date}>(`
+      SELECT g.*,w.username AS white_name,b.username AS black_name,statement_timestamp() AS observed_at
+      FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id
+      WHERE (g.white_id=$1 OR g.black_id=$1)
+        AND (g.state='active' OR (g.state='waiting' AND g.created_at>statement_timestamp()-interval '30 minutes'))
+      ORDER BY CASE WHEN g.state='active' AND g.competition IN ('casual','ranked') THEN 0
+                    WHEN g.state='active' THEN 1 ELSE 2 END,g.created_at DESC,g.id
+      LIMIT 20`,[user]);
+    const open=[];
+    for(const row of rows){
+      let game:GameRow=row;
+      const clock=readClock(row,row.observed_at);
+      if(clock?.running&&(clock.running==='w'?clock.whiteMs:clock.blackMs)<=0){
+        // Do not require a running expiry worker or an open match tab.
+        // Recheck under the same membership-scoped write lock used by
+        // resign/moves; settlement remains exactly once and atomic.
+        game=await this.tx(async client=>{
+          const current=await this.row(client,row.id,true,user);
+          return this.expire(client,current,await this.now(client));
+        });
+      }
+      if(game.state!=='finished')open.push(summary(game,user));
+    }
+    return open;
+  }
   private async reserveSeat(client:PoolClient,user:string){
       await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[user]);
       const {rows}=await client.query<{n:number}>("SELECT count(*)::int AS n FROM games WHERE (white_id=$1 OR black_id=$1) AND (state='active' OR (state='waiting' AND created_at>now()-interval '30 minutes'))",[user]);
@@ -290,6 +319,7 @@ export class GamesController {
     return (await this.accounts.me(token)).id;
   }
   @Get('games') async list(@Req() req:Request){return this.games.list(await this.user(req));}
+  @Get('games/open') async listOpen(@Req() req:Request){return this.games.listOpen(await this.user(req));}
   @Post('games') async create(@Req() req:Request,@Body() data:unknown){return this.games.create(await this.user(req,true),data??{});}
   @Post('invitations/preview') @HttpCode(200)
   async previewInvite(@Req() req:Request,@Body() data:unknown){return this.games.previewInvite(await this.user(req,true),data);}

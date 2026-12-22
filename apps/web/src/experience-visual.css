@@ -261,3 +261,19 @@ dialog.experience-journey-account{width:min(460px,calc(100vw - 24px));max-width:
 .experience-journey-account [role=status]{overflow-wrap:anywhere;line-height:1.5;color:var(--ink)}
 .experience-journey-account [role=status]:empty{display:none}
 #search-details>*{margin:0;min-width:0;overflow-wrap:anywhere}
+
+/* Unfinished match recovery: visible before the hero, without a blocking modal. */
+.unfinished-matches{border-inline-start:4px solid var(--accent);background:var(--paper);scroll-margin-top:16px}
+.unfinished-heading-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.unfinished-matches #unfinished-explanation{line-height:1.55;margin-block:0 12px}
+#unfinished-status{color:var(--accent);line-height:1.5;overflow-wrap:anywhere;margin-block:8px}
+#unfinished-match-list{display:grid;gap:10px}
+.unfinished-match{display:flex;align-items:center;justify-content:space-between;gap:14px;background:var(--wash);border:1px solid var(--line);border-radius:var(--small);padding:14px;min-width:0}
+.unfinished-match-copy{min-width:0;overflow-wrap:anywhere;flex:1 1 180px}
+.unfinished-match-copy strong{display:block;color:var(--ink)}
+.unfinished-match-copy p{margin:4px 0 0;font-size:.875rem;color:var(--muted)}
+.unfinished-match-actions{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.unfinished-match-actions button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.unfinished-match-actions .unfinished-end{color:var(--danger);border-color:var(--danger);background:var(--paper)}
+#unfinished-find{margin-block-start:8px}
+@media(max-width:700px){.unfinished-match{flex-direction:column;align-items:stretch}.unfinished-match-copy{flex:initial}.unfinished-match-actions button{flex:1 1 140px}.unfinished-heading-row button{max-width:100%}}

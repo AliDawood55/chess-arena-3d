@@ -12,6 +12,7 @@ import { createFriendMatch } from './friend.js';
 import { findBotMove } from './bot.js';
 import { createLobby } from './lobby.js';
 import {createPublicSearch} from './public-search.js';
+import {createMatchRecovery} from './match-recovery.js';
 import {createPlayerCards,paintAvatar,paintSeat,clearAvatar} from './avatars.js';
 import {createFlatBoard} from './flat-board.js';
 import {preferences} from './preferences.js';
@@ -337,7 +338,11 @@ function resumeGame(id,publicMatch=false){
   const url=new URL(location.href);url.hash='game='+encodeURIComponent(id);history.replaceState(null,'',url);
   enterGame('friend',{publicMatch});
 }
-const publicSearch=createPublicSearch({onMatch:(id,competition)=>resumeGame(id,competition)});
+const recovery=createMatchRecovery({onResume:resumeGame,canShow:()=>!playing,onChanged:()=>lobby.refresh({skipRecovery:true})});
+const publicSearch=createPublicSearch({
+ onMatch:(id,competition)=>resumeGame(id,competition),
+ onBlocked:()=>void recovery.reveal().then(()=>{if(!playing)lobby.refresh({skipRecovery:true});})
+});
 function startOnline(preset,competition='casual'){
   if(!accountReady||playing)return;
   if(!signedIn){pendingFriend=false;pendingOnline={preset,competition};requestAuth();return;}
@@ -348,7 +353,8 @@ const lobby=createLobby({
   onResume:id=>resumeGame(id),
   onInvite:()=>enterGame('friend'),
   onAuth:requestAuth,
-  onOnline:startOnline
+  onOnline:startOnline,
+  onRefreshOpen:()=>recovery.refresh()
 });
 function canDiscard(question){
   return !!timeout||isFriend()||!game.history().length||game.isGameOver()||
@@ -410,7 +416,7 @@ function enterGame(mode,{publicMatch=false}={}){
   }
   clearResult();timer=null;timeout=null;pendingFriend=false;pendingOnline=null;publicEntry=publicMatch;cancelBot();botEngine='';$('export-note').textContent='';
   if(mode!=='friend')friend.leave();
-  playing=true;matchMode=mode;$('network').hidden=true;
+  playing=true;recovery.suspend();matchMode=mode;$('network').hidden=true;
   $('dashboard').hidden=true;$('match-screen').hidden=false;document.body.classList.add('playing');
   describeMatch(mode);
   if(mode==='bot')$('difficulty').value=$('lobby-difficulty').value;
@@ -491,7 +497,7 @@ function describeFullscreen(){
 $('account-dialog').addEventListener('close',()=>{if(!signedIn){pendingOnline=null;if(!friend.hasLink())pendingFriend=false;}});
 window.addEventListener('arena:account',e=>{
   const wasSignedIn=signedIn;accountReady=true;signedIn=e.detail.signedIn;
-  lobby.setAccount(e.detail);collection.setAccount(signedIn);
+  recovery.setAccount(e.detail);lobby.setAccount(e.detail);collection.setAccount(signedIn);
   const restored=publicSearch.setAccount(e.detail,!playing&&!friend.hasLink()&&!pendingFriend&&!pendingOnline);
   if(!signedIn&&wasSignedIn&&isFriend()){showLobby();return;}
   if(signedIn&&!playing&&!restored){

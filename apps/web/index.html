@@ -17,6 +17,16 @@
     </section>
   </header>
   <section id="dashboard" class="dashboard" aria-labelledby="lobby-title">
+    <section id="unfinished-matches" class="lobby-panel unfinished-matches" aria-labelledby="unfinished-heading" hidden>
+      <div class="section-heading compact unfinished-heading-row">
+        <div><span class="eyebrow" id="unfinished-kicker"></span><h2 id="unfinished-heading" tabindex="-1"></h2></div>
+        <button id="unfinished-refresh" class="subtle" type="button"></button>
+      </div>
+      <p id="unfinished-explanation" class="muted"></p>
+      <p id="unfinished-status" role="status" aria-live="polite"></p>
+      <div id="unfinished-match-list"></div>
+      <button id="unfinished-find" type="button" hidden></button>
+    </section>
     <div class="lobby-hero">
       <div class="hero-copy">
         <div class="hero-kicker"><span></span> STAUNTON COLLECTION</div>

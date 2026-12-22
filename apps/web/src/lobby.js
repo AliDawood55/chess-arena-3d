@@ -8,7 +8,7 @@ async function get(path){
  if(!res.ok||!res.headers.get('content-type')?.includes('application/json'))throw Error('Unavailable');
  return res.json();
 }
-export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline}){
+export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline,onRefreshOpen}){
  let signedIn=false,generation=0,player,records;
  const timeSelect=$('public-time-control'),competitionSelect=$('public-competition');
  const timeHint=document.createElement('p');timeHint.id='public-time-hint';timeHint.className='mode-meta';
@@ -52,10 +52,13 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline}){
    }
    $('lobby-stats-message').textContent=t('Loading your progress…');$('lobby-recent-message').textContent=t('Loading recent games…');
  }
- async function refresh(){
+ async function refresh({skipRecovery=false}={}){
    const current=++generation;clear();records=null;
    describeTime();describeLoading();
    if(!signedIn)return;
+   // Reconcile elapsed saved clocks before loading history and progression.
+   if(!skipRecovery)await onRefreshOpen();
+   if(current!==generation||!signedIn)return;
    const [progress,matches]=await Promise.allSettled([get('/me/progression'),get('/games')]);
    if(current!==generation||!signedIn)return;
    records=[progress,matches];

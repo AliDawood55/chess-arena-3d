@@ -63,6 +63,17 @@ test('two APIs match once, preserve request IDs, authorize access, and play a re
  assert.equal((await pool.query('SELECT count(*)::int n FROM game_invites WHERE game_id=$1',[ma.gameId])).rows[0].n,0);
  const path='/games/'+ma.gameId;
  assert.equal((await request(0,path,{player:outsider})).status,404);
+ assert.equal((await request(0,'/games/open')).status,401);
+ assert.deepEqual((await request(1,'/games/open',{player:outsider})).data,[]);
+ for(const [i,p] of [[0,a],[1,b]]){
+  const open=await request(i,'/games/open',{player:p});
+  assert.equal(open.status,200);
+  assert.deepEqual(open.data.map(g=>g.id),[ma.gameId]);
+  assert.equal(open.data[0].state,'active');
+  assert.equal(open.data[0].competition,'casual');
+ }
+ // Listing matches is not a board presence heartbeat.
+ assert.equal((await pool.query('SELECT count(*)::int n FROM game_presence WHERE game_id=$1',[ma.gameId])).rows[0].n,0);
  const ga=(await request(0,path,{player:a})).data,gb=(await request(1,path,{player:b})).data;
  assert.equal(ga.state,'active');assert.equal(ga.competition,'casual');assert.equal(ga.rated,false);
  assert.equal(ga.clockMode,'automatic');assert.equal(ga.clock.initialMs,300000);assert.equal(ga.clock.incrementMs,3000);
@@ -73,6 +84,8 @@ test('two APIs match once, preserve request IDs, authorize access, and play a re
  assert.equal(moved.status,200);assert.equal(moved.data.moves[0].san,'e4');assert.equal(moved.data.clock.running,'b');
  const end=await request(1,path+'/resign',{player:black,body:{expectedVersion:moved.data.version}});
  assert.equal(end.status,200);assert.equal(end.data.state,'finished');
+ assert.deepEqual((await request(0,'/games/open',{player:a})).data,[]);
+ assert.deepEqual((await request(1,'/games/open',{player:b})).data,[]);
  const p=(await request(0,'/me/progression',{player:white})).data;
  assert.deepEqual(p.casual,{played:1,wins:1,losses:0,draws:0});
  assert.equal(p.ranked.gamesPlayed,0);assert.equal(p.ranked.enabled,false);assert.equal(p.rewards.xp,0);assert.equal(p.rewards.coins,0);
@@ -105,6 +118,17 @@ test('revoked originating sessions cannot match and a new login can search',{tim
  const next=randomUUID();
  const matched=check(await join(0,a,next),'matched');
  assert.equal(check(await status(1,b,tb),'matched').gameId,matched.gameId);
+ // An older unfinished game must be discoverable even after 20 newer
+ // completed records. Force its server clock to expire without a poll.
+ await pool.query("UPDATE games SET created_at=clock_timestamp()-interval '1 day' WHERE id=$1",[matched.gameId]);
+ await pool.query("INSERT INTO games(id,white_id,black_id,state,initial_fen,current_fen,result,reason,created_at,ended_at) SELECT gen_random_uuid(),white_id,black_id,'finished',initial_fen,initial_fen,'1-0','resign',clock_timestamp(),clock_timestamp() FROM games CROSS JOIN generate_series(1,21) WHERE id=$1",[matched.gameId]);
+ assert.equal((await request(1,'/games',{player:a})).data.some(g=>g.id===matched.gameId),false);
+ assert.deepEqual((await request(0,'/games/open',{player:a})).data.map(g=>g.id),[matched.gameId]);
+ await pool.query("UPDATE games SET white_ms=1,turn_started_at=clock_timestamp()-interval '2 seconds' WHERE id=$1",[matched.gameId]);
+ assert.deepEqual((await request(1,'/games/open',{player:a})).data,[]);
+ const expired=(await request(0,'/games/'+matched.gameId,{player:b})).data;
+ assert.equal(expired.state,'finished');assert.equal(expired.reason,'timeout');assert.equal(expired.result,'0-1');
+ check(await join(0,a,randomUUID()),'waiting');
 });
 
 test('cancel versus match has one atomic outcome, never a hidden resignation',{timeout:30000},async()=>{
@@ -130,6 +154,13 @@ test('shared private seat cap is rechecked before matching a waiting opponent',{
  }
  check(await join(1,b,tb),'waiting');
  assert.equal((await join(0,a,ta)).status,409);
+ const open=(await request(0,'/games/open',{player:a})).data;
+ assert.equal(open.length,5);assert.ok(open.every(g=>g.state==='waiting'));
+ await pool.query("UPDATE games SET created_at=clock_timestamp()-interval '31 minutes' WHERE id=$1",[open[0].id]);
+ assert.equal((await request(1,'/games/open',{player:a})).data.length,4);
+ const cancelRoom=await request(0,'/games/'+open[1].id+'/resign',{player:a,body:{expectedVersion:open[1].version}});
+ assert.equal(cancelRoom.status,200);assert.equal(cancelRoom.data.reason,'cancelled');
+ assert.equal((await request(1,'/games/open',{player:a})).data.length,3);
  assert.equal((await pool.query("SELECT count(*)::int n FROM games WHERE competition='casual' AND (white_id=$1 OR black_id=$1)",[a.id])).rows[0].n,0);
 });
 
