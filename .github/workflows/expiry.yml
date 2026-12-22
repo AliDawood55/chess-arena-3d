@@ -27,7 +27,7 @@ jobs:
       SHARED_RATE_LIMITS: '1'
       ARENA_DISPOSABLE_EXPIRY: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
