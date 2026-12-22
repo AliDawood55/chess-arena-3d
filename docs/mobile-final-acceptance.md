@@ -76,3 +76,27 @@ the older sdkmanager on the stable channel. Prefer the installed current
 manager and search the official preview-inclusive channel for the exact
 reviewed packages. Missing exact tools remain a visible failure. No
 release or production activation and no lower toolchain substitution.
+
+## Correct hosted toolchain identifiers
+
+Run 51192888074 reproduced the SDK package lookup failure and missing
+Xcode 27 on the generic macOS image. The official Ubuntu 24.04 hosted
+runner inventory lists the Android platform as android-37.0 and Build
+Tools 37.0.0. Use that exact SDK package ID (not android-37) and verify
+both the android.jar and aapt2 before Gradle. The Gradle compileSdk and
+Capacitor versions remain unchanged. Android 17 setup documentation
+specifies integer compileSdk 37.
+
+GitHub's standard runner reference lists xcode-27 as a free standard
+ARM64 runner for public repositories. Select that image for apple-app,
+retain the Xcode version verification, and compile the real unsigned
+app. Do not use the xlarge image, skip checks or change release gates.
+References:
+- https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md
+- https://developer.android.com/about/versions/17/setup-sdk
+- https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+- https://blog.github.com/changelog/2026-10-15-xcode-27-runner-image-generally-available/
+
+The preceding run passed assets/contract and Swift package tests, not
+native app builds. The corrected jobs must execute successfully before
+acceptance. No paid service, dependency downgrade, or release enablement.

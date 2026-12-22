@@ -59,7 +59,7 @@ jobs:
           retention-days: 3
   android:
     needs: assets-and-contract
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -107,10 +107,15 @@ jobs:
           set +o pipefail
           yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
           set -o pipefail
-          # Include official preview packages but never substitute a different SDK.
-          "$manager" --sdk_root="$sdk" --channel=3 "platforms;android-37" "build-tools;37.0.0"
-          test -f "$sdk/platforms/android-37/android.jar"
+          # Android 17 uses the major.minor package ID android-37.0.
+          # The integer compileSdk 37 remains unchanged in the Gradle source.
+          if [ ! -f "$sdk/platforms/android-37.0/android.jar" ] || [ ! -x "$sdk/build-tools/37.0.0/aapt2" ]; then
+            "$manager" --sdk_root="$sdk" "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+          test -f "$sdk/platforms/android-37.0/android.jar"
           test -x "$sdk/build-tools/37.0.0/aapt2"
+          cat "$sdk/platforms/android-37.0/source.properties"
+          "$sdk/build-tools/37.0.0/aapt2" version
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
       - run: npm ci --prefix mobile
@@ -154,7 +159,8 @@ jobs:
           swift test --package-path mobile/ios
   apple-app:
     needs: [assets-and-contract, apple-core]
-    runs-on: macos-latest
+    # Standard free ARM64 image for public repositories; not an xlarge runner.
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
