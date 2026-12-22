@@ -25,3 +25,6 @@ test-results/
 
 /apps/web/dist-native-bridge-test/
 /.native-backend-test/
+
+/.combined-pwa/
+/.combined-backend/

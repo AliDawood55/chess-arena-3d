@@ -217,3 +217,30 @@ TLS/Keychain/Keystore, actual WebView caller validation or device behavior.
 No branch/PR merge, shared database or staging access. Advance the pinned
 backend only after review and repeat the same test. All native device and
 production gates remain in effect.
+
+
+## Combined integration and response boundary
+
+The native adapter enforces exact operation-specific success status:
+201 for register/create, 202 with {accepted:true} for mail requests,
+204 only for the no-content account mutations, and 200 for other
+successful operations. Error responses must contain a bounded message.
+Known credential keys and opaque ma_/mr_ values are rejected, including
+nested strings and error text. Responses are reserialized after JSON
+validation, so overwritten duplicate JSON values cannot reach app
+callers via the original response bytes. This is defense in depth;
+credentials must be redacted before the OS bridge returns them.
+
+The Combined mobile integration workflow assembles the transport
+revision plus pinned PWA/renderer 475d84e and backend 721c735, all based
+on 2bdc7c8. It verifies the exact source revisions and disjoint paths,
+applies binary-capable patches only inside an ephemeral runner, and
+prints the combined Git tree ID. No commits or merges are published.
+It runs the real Blender asset, unit, TypeScript, builds, migrated API,
+replica, browser and gateway tests on the combined tree. The native
+contract uses its own new local PostgreSQL database, separate from other
+tests. It deliberately excludes Codex's mobile/** files; actual OS
+provider, device, signing, mail and approved domain gates are unchanged.
+Refresh pinned revisions after review; a path overlap fails the workflow
+instead of silently selecting one implementation. New workflow results
+must be verified before claiming combined acceptance.

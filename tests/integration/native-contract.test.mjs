@@ -9,7 +9,9 @@ import {createNativeTransport} from '../../apps/web/src/native-api-transport.js'
 if(process.env.ARENA_NATIVE_CONTRACT_TEST!=='1'||process.env.NODE_ENV!=='test')throw Error('Explicit isolated contract test required');
 const dbUrl=new URL(process.env.DATABASE_URL);
 if(dbUrl.protocol!=='postgresql:'||dbUrl.hostname!=='127.0.0.1'||dbUrl.port!=='5432'||dbUrl.pathname!=='/arena_native_contract')throw Error('Disposable local contract database required');
-const backend=new URL('../../.native-backend-test/',import.meta.url);
+const combined=process.env.ARENA_NATIVE_CONTRACT_COMBINED;
+if(combined!==undefined&&combined!=='1')throw Error('Invalid combined contract test mode');
+const backend=new URL(combined==='1'?'../../':'../../.native-backend-test/',import.meta.url);
 const {startApp}=await import(new URL('apps/api/dist/app.js',backend));
 const {Database}=await import(new URL('apps/api/dist/database.js',backend));
 const {createGameEventDecoder}=await import(new URL('apps/web/src/native-event-stream.js',backend));

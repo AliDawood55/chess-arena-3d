@@ -24,7 +24,7 @@ test('native exchange is not auto-selected or installable in web builds',()=>{
  assert.throws(()=>installNativeTestExchange({request(){},cancel(){}}),/denied/);
 });
 test('all native operations use fixed identifiers and preserve game version and request payload',async()=>{
- const x=fixture(r=>['auth.login','auth.register','account.me','account.avatar','auth.verifyConfirm'].includes(r.operation)?json(profile,r.operation==='auth.register'?201:200):['auth.logout','auth.logoutAll','auth.changePassword','auth.resetConfirm','auth.deleteAccount'].includes(r.operation)?{status:204,body:null}:json({ok:true}));
+ const x=fixture(r=>['auth.login','auth.register','account.me','account.avatar','auth.verifyConfirm'].includes(r.operation)?json(profile,r.operation==='auth.register'?201:200):['auth.logout','auth.logoutAll','auth.changePassword','auth.resetConfirm','auth.deleteAccount'].includes(r.operation)?{status:204,body:null}:['auth.resetRequest','auth.verifyRequest'].includes(r.operation)?json({accepted:true},202):json({ok:true},r.operation==='games.create'?201:200));
  const routes=[
   ['/auth/login',post({email:profile.email,password:'test-password-123'}),'auth.login'],
   ['/auth/register',post({username:profile.username,email:profile.email,password:'test-password-123'}),'auth.register'],
@@ -86,7 +86,7 @@ test('HTTP errors stay errors and credentials or malformed response envelopes ne
  for(const response of [json({...profile,accessToken:'secret'}),json({data:{refresh_token:'secret'}}),{status:302,body:'{}'},{status:204,body:'{}'},{status:200,body:'not JSON'},{status:200,body:'x'.repeat(2*1024*1024+1)},{status:200,body:'{}',headers:{Cookie:'bad'}}]){
   const x=fixture(()=>response);await assert.rejects(x.transport.request('/me'),/Native transport unavailable/);assert.equal(x.requests.length,1);
  }
- const x=fixture(()=>json({game:{id:gameId},invitation:{token:'a'.repeat(64)}}));
+ const x=fixture(()=>json({game:{id:gameId},invitation:{token:'a'.repeat(64)}},201));
  assert.equal((await (await x.transport.request('/games',post({}))).json()).invitation.token,'a'.repeat(64));
 });
 test('cancellation and deadlines discard late replies, cancel once, and never retry mutations',async()=>{
@@ -123,4 +123,36 @@ test('closing transport cancels in-flight requests and live streams without expo
  const p=x.transport.request('/me');x.transport.openEvents(gameId);await tick();x.transport.close();x.transport.close();
  await assert.rejects(p,{name:'AbortError'});assert.equal(x.cancelled.length,1);assert.equal(x.closed.length,1);
  assert.equal(x.transport.eventsSupported(),false);await assert.rejects(x.transport.request('/me'),/unavailable/);
+});
+
+test('operation-specific status contracts reject false success and preserve legitimate no-content responses',async()=>{
+ const cases=[
+  ['/me',{}, {status:204,body:null}],
+  ['/auth/delete-account',post({currentPassword:'test-password-123',confirm:'DELETE'}),json({ok:true})],
+  ['/auth/logout',{method:'POST'},json({ok:true},202)],
+  ['/auth/register',post({}),json(profile,200)],
+  ['/games',post({}),json({game:{id:gameId}},200)],
+  ['/auth/email/request',post({}),json({accepted:false},202)],
+  ['/auth/password/reset/request',post({}),json({accepted:true})]
+ ];
+ for(const [path,options,reply] of cases){
+  const x=fixture(()=>reply);
+  await assert.rejects(x.transport.request(path,options),/Native transport unavailable/);
+  assert.equal(x.requests.length,1);
+ }
+ const good=fixture(()=>({status:204,body:null}));
+ assert.equal((await good.transport.request('/auth/delete-account',post({currentPassword:'test-password-123',confirm:'DELETE'}))).status,204);
+});
+test('credential values under unrelated keys, in arrays and error text are rejected without logging',async()=>{
+ const access='ma_'+'a'.repeat(64),refresh='mr_'+'b'.repeat(64);
+ for(const reply of [json({message:'debug '+access},503),json({data:[{nested:refresh}]}),json({[access]:'x'}),json([refresh]),json({...profile,avatar:access})]){
+  const x=fixture(()=>reply);
+  const path=reply.status===503?'/me':'/me/progression';
+  await assert.rejects(x.transport.request(path),/Native transport unavailable/);
+ }
+ const duplicate=fixture(()=>({status:200,body:'{"note":"'+access+'","note":"safe"}'}));
+ const response=await duplicate.transport.request('/me/progression');
+ assert.equal(await response.text(),'{"note":"safe"}');
+ const error=fixture(()=>json({message:'Game changed; refresh snapshot',extra:'internal'},409));
+ assert.deepEqual(await (await error.transport.request('/games/'+gameId+'/moves',post({}))).json(),{message:'Game changed; refresh snapshot'});
 });

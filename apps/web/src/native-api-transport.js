@@ -22,6 +22,11 @@ const staticRoutes=new Map([
 const emptyBodies=new Set(['auth.logout','auth.logoutAll','auth.verifyRequest']);
 const profileOperations=new Set(['auth.login','auth.register','account.me','account.avatar','auth.verifyConfirm']);
 const statuses=new Set([200,201,202,204,400,401,403,404,405,409,413,415,429,500,502,503,504]);
+const noContent=new Set(['auth.logout','auth.logoutAll','auth.changePassword','auth.resetConfirm','auth.deleteAccount']);
+const created=new Set(['auth.register','games.create']);
+const accepted=new Set(['auth.resetRequest','auth.verifyRequest']);
+const successStatus=operation=>noContent.has(operation)?204:created.has(operation)?201:accepted.has(operation)?202:200;
+const credentialValue=/(?:ma_|mr_)[a-f0-9]{64}/i;
 const secretKeys=new Set(['accesstoken','refreshtoken','sessionid','accesshash','tokenhash','passwordhash','authorization','cookie','setcookie','password','currentpassword','newpassword']);
 const encoder=new TextEncoder();
 const responseLimit=2*1024*1024, requestLimit=16*1024;
@@ -94,10 +99,11 @@ function credentialFree(value){
  const pending=[value];
  while(pending.length){
   const next=pending.pop();
+  if(typeof next==='string'&&credentialValue.test(next))return false;
   if(next===null||typeof next!=='object')continue;
   for(const [key,item] of Object.entries(next)){
-   if(secretKeys.has(key.replace(/[_-]/g,'').toLowerCase()))return false;
-   if(item!==null&&typeof item==='object')pending.push(item);
+   if(secretKeys.has(key.replace(/[_-]/g,'').toLowerCase())||credentialValue.test(key))return false;
+   if(typeof item==='string'||item!==null&&typeof item==='object')pending.push(item);
   }
  }
  return true;
@@ -105,6 +111,7 @@ function credentialFree(value){
 function asResponse(reply,operation){
  if(!object(reply)||Object.keys(reply).sort().join(',')!=='body,status'||!statuses.has(reply.status))throw unavailable();
  const {status,body}=reply;
+ if(status<300&&status!==successStatus(operation))throw unavailable();
  if(status===204){
   if(body!==null)throw unavailable();
   return new Response(null,{status,headers:{'Cache-Control':'no-store'}});
@@ -114,8 +121,12 @@ function asResponse(reply,operation){
  try{data=JSON.parse(body);}catch{throw unavailable();}
  if(!credentialFree(data))throw unavailable();
  if(status<300&&profileOperations.has(operation)&&!cleanProfile(data))throw unavailable();
+ if(status===202&&(!object(data)||Object.keys(data).length!==1||data.accepted!==true))throw unavailable();
+ if(status>=400&&(!object(data)||typeof data.message!=='string'||data.message.length>512))throw unavailable();
+ // Re-serialize only the parsed, checked value. Never return the original
+ // bytes (duplicate JSON keys can conceal overwritten credential values).
  // No redirect/location header or arbitrary native metadata is surfaced.
- return new Response(body,{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
+ return new Response(JSON.stringify(status>=400?{message:data.message}:data),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
 }
 function cancelQuietly(fn){
  try{Promise.resolve(fn()).catch(()=>{});}catch{/* Native must enforce its own deadline. */}
