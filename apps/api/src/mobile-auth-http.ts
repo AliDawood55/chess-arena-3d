@@ -1,0 +1,45 @@
+import {HttpException} from '@nestjs/common';
+import type {Request,Response} from 'express';
+import {json} from 'express';
+import type {MobileSessions} from './mobile-sessions.js';
+import type {Accounts} from './accounts.js';
+import type {Database} from './database.js';
+import {consume} from './http.js';
+
+// Test-only native HTTP contract. Native networking, not WebView fetch.
+// Origin absence is not authentication; credentials are always required.
+const paths=new Set(['/api/v1/mobile/auth/login','/api/v1/mobile/auth/refresh','/api/v1/mobile/auth/logout']);
+const parse=json({limit:'16kb',inflate:false,strict:true});
+export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileSessions){
+ return async(req:Request,res:Response)=>{
+  if(!paths.has(req.path)||req.originalUrl!==req.path){res.status(404).json({message:'Not found'});return;}
+  if(req.method!=='POST'){res.set('Allow','POST').status(405).json({message:'Method not allowed'});return;}
+  if(req.headers.origin!==undefined||req.headers['sec-fetch-site']!==undefined||req.headers.cookie!==undefined||req.headers.authorization!==undefined){
+   res.status(403).json({message:'Native transport required'});return;
+  }
+  if(!req.is('application/json')){res.status(415).json({message:'JSON required'});return;}
+  const ip=req.ip||req.socket.remoteAddress||'unknown';
+  const login=req.path.endsWith('/login');
+  try{
+   if(!await consume(db,(login?'account:':'mobile-refresh:')+ip,login?20:60,login?900:60)){
+    res.status(429).json({message:'Too many requests'});return;
+   }
+  }catch{res.status(503).json({message:'Service temporarily unavailable'});return;}
+  parse(req,res,async(err?:{status?:number})=>{
+   if(err){res.status(err.status===413?413:err.status===415?415:400).json({message:'Invalid request body'});return;}
+   try{
+    if(login){accounts.limit(ip);res.status(200).json(await sessions.login(req.body));return;}
+    const body=req.body;
+    if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==1||!Object.hasOwn(body,'refreshToken')||
+       typeof body.refreshToken!=='string'||!/^mr_[a-f0-9]{64}$/.test(body.refreshToken)){
+     res.status(400).json({message:'Invalid refresh request'});return;
+    }
+    if(req.path.endsWith('/refresh')){res.status(200).json(await sessions.rotate(body.refreshToken));return;}
+    await sessions.revoke(body.refreshToken);res.status(204).end();
+   }catch(error){
+    const status=error instanceof HttpException?error.getStatus():500;
+    res.status(status).json({message:status===401?'Sign in again':status===429?'Too many requests':status===409?'Mobile session limit reached':status===400?'Invalid request': 'Service temporarily unavailable'});
+   }
+  });
+ };
+}

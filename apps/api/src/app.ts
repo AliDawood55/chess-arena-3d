@@ -1,4 +1,6 @@
 import {boundary} from './http.js';
+import {MobileSessions} from './mobile-sessions.js';
+import {nativeAuthHandler} from './mobile-auth-http.js';
 import 'reflect-metadata';
 import { Body, Controller, ForbiddenException, Get, HttpCode, Module, Post, Req, Res } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -82,15 +84,18 @@ class AccountController {
 @Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController,FairPlayController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking,FairPlay]})
 class AppModule {}
 
-export async function startApp(port=3000,host='127.0.0.1'){
+export async function startApp(port=3000,host='127.0.0.1',options:{testNativeAuth?:boolean}={}){
   const settings=config();
+  if(options.testNativeAuth&&(process.env.NODE_ENV!=='test'||host!=='127.0.0.1'))throw new Error('Native auth is restricted to loopback tests');
   const app=await NestFactory.create(AppModule,{bodyParser:false,logger:settings.production?false:['error','warn']});
   app.getHttpAdapter().getInstance().disable('x-powered-by');
   if(settings.proxyIp)app.getHttpAdapter().getInstance().set('trust proxy',settings.proxyIp);
   else if(process.env.TRUST_LOOPBACK_PROXY==='1')app.getHttpAdapter().getInstance().set('trust proxy','loopback');
   app.setGlobalPrefix('api/v1');
   const metrics=app.get(Metrics);
-  app.use(boundary(app.get(Database),metrics));
+  const db=app.get(Database),accounts=app.get(Accounts);
+  const native=options.testNativeAuth?nativeAuthHandler(db,accounts,new MobileSessions(db,accounts)):undefined;
+  app.use(boundary(db,metrics,native));
   const server=app.getHttpServer();
   server.headersTimeout=10000;server.requestTimeout=20000;server.keepAliveTimeout=5000;
   await app.listen(port,host);
