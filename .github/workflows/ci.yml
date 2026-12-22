@@ -42,7 +42,11 @@ jobs:
       - run: npm run check
       - run: npm run art:validate
       - run: npm test
+      - name: Build offline native distribution without preparing Stockfish
+        run: npm run build:native --workspace=@arena/web
       - run: npm run build
+      - name: Build native transport test distribution with web engine assets present
+        run: npm run build:native-test --workspace=@arena/web
       - run: npm run db:migrate
       - run: npm run test:api
       - name: Verify independent API replicas and measure bounded load

@@ -1,13 +1,11 @@
 // UCI adapter for the pinned, self-hosted single-threaded engine.
+import {UCI_MOVE,parseUci} from './uci.js';
+export {UCI_MOVE,parseUci};
+export const ENGINE_AVAILABLE=true;
 export const ENGINE_ROOT='/engine/stockfish-19.0.2/';
 export const ENGINE_WORKER=ENGINE_ROOT+'stockfish-19-lite-single.js';
 export const ENGINE_WASM=ENGINE_ROOT+'stockfish-19-lite-single.wasm';
 export const ENGINE_NAME='Stockfish WASM · 19 Lite';
-export const UCI_MOVE=/^[a-h][1-8][a-h][1-8][qrbn]?$/;
-export function parseUci(move){
- if(typeof move!=='string'||!UCI_MOVE.test(move))throw Error('Invalid engine move');
- return {from:move.slice(0,2),to:move.slice(2,4),...(move.length===5?{promotion:move[4]}:{})};
-}
 export function searchWasm(moves,difficulty,signal,budget=3500,workerFactory=()=>new Worker(ENGINE_WORKER),analysis){
  return new Promise((resolve,reject)=>{
   if(signal.aborted){reject(new DOMException('Aborted','AbortError'));return;}

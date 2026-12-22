@@ -1,5 +1,8 @@
 import {defineConfig} from 'vite';
 import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {join} from 'node:path';
+import {nativeMode,nativeOutput,nativeDistributionPlugin,webRoot} from './scripts/native-distribution.mjs';
 import {ENGINE_WORKER} from './src/wasm-engine.js';
 
 const proxy={'/api/v1':{target:'http://127.0.0.1:'+(process.env.ARENA_TEST_PORT||3000),changeOrigin:false}};
@@ -25,4 +28,18 @@ function engineHeaders(){
  return {name:'arena-engine-worker-csp',configureServer(server){server.middlewares.use(serve('./public/'));},
   configurePreviewServer(server){server.middlewares.use(serve('./dist/'));}};
 }
-export default defineConfig({plugins:[engineHeaders()],server:{proxy,headers},preview:{proxy,headers}});
+export default defineConfig(({mode,command})=>{
+ if(!nativeMode(mode))return {plugins:[engineHeaders()],server:{proxy,headers},preview:{proxy,headers}};
+ // Do not expose the web public/engine tree through a native-mode dev server.
+ if(command!=='build')throw Error('Native distributions require an explicit build');
+ return {
+  publicDir:false,
+  resolve:{alias:[
+   {find:'./wasm-engine.js',replacement:fileURLToPath(new URL('./src/wasm-engine-disabled.js',import.meta.url))},
+   // Once PWA is integrated, the bundled build still must not install a SW.
+   {find:'./pwa.js',replacement:fileURLToPath(new URL('./src/pwa-disabled.js',import.meta.url))}
+  ]},
+  plugins:[nativeDistributionPlugin(join(webRoot,'public'))],
+  build:{outDir:nativeOutput(mode),emptyOutDir:true,sourcemap:false}
+ };
+});

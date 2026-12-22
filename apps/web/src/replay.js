@@ -1,5 +1,6 @@
 import './replay.css';
 import {timeline,analyse} from './analysis.js';
+import {ENGINE_AVAILABLE} from './wasm-engine.js';
 import {t,isolate} from './i18n.js';
 
 function node(parent,tag,id,text){
@@ -63,7 +64,7 @@ export function startReplay({game,host,result,exit,download}){
     return button(list,null,number+(move.color==='w'?'. ':'… ')+move.san,()=>seek(index+1));
   });
   const engine=node(panel,'section','replay-engine');
-  engine.setAttribute('aria-label','Stockfish 19 Lite');
+  engine.setAttribute('aria-label',ENGINE_AVAILABLE?'Stockfish 19 Lite':t('Advanced analysis'));
   const run=button(engine,'analyse',null,request);
   const meter=node(engine,'div','evaluation-bar');
   meter.setAttribute('aria-hidden','true');meter.dir='ltr';
@@ -89,10 +90,12 @@ export function startReplay({game,host,result,exit,download}){
     controls.setAttribute('aria-label',t('Game review'));
     controls.setAttribute('role','group');
     run.textContent=search?t('Searching…'):t('Analyse position');
-    run.disabled=position.game.isGameOver();
+    run.disabled=!ENGINE_AVAILABLE||position.game.isGameOver();
+    run.hidden=!ENGINE_AVAILABLE;
+    engine.setAttribute('aria-label',ENGINE_AVAILABLE?'Stockfish 19 Lite':t('Advanced analysis'));
     meter.hidden=!answer;
     line.textContent='';
-    report.textContent=failed?t('Engine unavailable. Try again.'):run.disabled?t('Game over. Select an earlier move.'):'Stockfish 19 Lite';
+    report.textContent=!ENGINE_AVAILABLE?t('Advanced analysis is unavailable in this build.'):failed?t('Engine unavailable. Try again.'):run.disabled?t('Game over. Select an earlier move.'):'Stockfish 19 Lite';
     if(answer){
       const {kind,value,depth,best,variation}=answer;
       const score=kind==='mate'?t('Mate in {0}',Math.abs(value))+' · '+t(value>0?'White':'Black'):
@@ -132,6 +135,7 @@ export function startReplay({game,host,result,exit,download}){
     paint();
   }
   async function request(){
+    if(!ENGINE_AVAILABLE)return;
     stop();
     const controller=search=new AbortController();
     paint();

@@ -7,6 +7,7 @@ const API_PREFIX='/api/v1';
 // Vite's explicit build mode is the only selector. Remote web builds
 // never discover plugins or switch transports from URL/storage/globals.
 export const nativeTransportSelected=import.meta.env?.MODE==='native-test';
+const bundledOffline=import.meta.env?.MODE==='native-bundled';
 let nativeTransport=null;
 export function installNativeTestExchange(exchange){
  if(!nativeTransportSelected||nativeTransport)throw new Error('Native test transport installation denied');
@@ -51,6 +52,7 @@ export function apiFetch(path,{method='GET',headers,body,signal,timeoutMs=10000}
  const url=apiPath(path);
  if(!['GET','POST'].includes(method))throw new TypeError('Invalid API method');
  if(method==='GET'&&body!==undefined)throw new TypeError('GET cannot carry a body');
+ if(bundledOffline)return Promise.reject(new Error('Online services are unavailable in this bundled build.'));
  if(nativeTransportSelected){
   if(!nativeTransport)return Promise.reject(new Error('Native test transport unavailable'));
   return nativeTransport.request(path,{method,headers,body,signal,timeoutMs});
@@ -63,7 +65,7 @@ export function apiFetch(path,{method='GET',headers,body,signal,timeoutMs=10000}
  return fetch(url,{method,headers:safeHeaders,...(body===undefined?{}:{body}),signal:signal??requestDeadline(timeoutMs),credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store'});
 }
 
-export function gameEventsSupported(){return nativeTransportSelected?!!nativeTransport?.eventsSupported():typeof globalThis.EventSource==='function';}
+export function gameEventsSupported(){return !bundledOffline&&(nativeTransportSelected?!!nativeTransport?.eventsSupported():typeof globalThis.EventSource==='function');}
 export function openGameEvents(id){
  if(typeof id!=='string'||!gameIdPattern.test(id))throw new TypeError('Invalid game id');
  if(!gameEventsSupported())throw new Error('EventSource unavailable');
