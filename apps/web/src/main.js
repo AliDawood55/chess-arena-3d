@@ -13,6 +13,7 @@ import { findBotMove } from './bot.js';
 import { createLobby } from './lobby.js';
 import {createPublicSearch} from './public-search.js';
 import {createMatchRecovery} from './match-recovery.js';
+import {setupPwa} from './pwa.js';
 import {createPlayerCards,paintAvatar,paintSeat,clearAvatar} from './avatars.js';
 import {createFlatBoard} from './flat-board.js';
 import {preferences} from './preferences.js';
@@ -101,6 +102,7 @@ setupPreferences(name=>{
   if(name==='mute'||name==='volume'){unlock();if(name==='mute')cue('select');}
 });
 setPresentation(preferences.presentation);
+setupPwa();
 document.addEventListener('pointerdown',unlock,{passive:true});
 document.addEventListener('keydown',unlock);
 document.querySelector('[name=volume]').addEventListener('change',()=>cue('select'));
@@ -335,7 +337,13 @@ $('undo').addEventListener('click',event=>{
 });
 function resumeGame(id,publicMatch=false){
   if(!signedIn)return;
-  const url=new URL(location.href);url.hash='game='+encodeURIComponent(id);history.replaceState(null,'',url);
+  // The shared native controller keeps the verified WebView document URL
+  // unchanged. This fallback preserves the standalone web branch contract.
+  if(typeof friend.prepareResume==='function'){
+    if(!friend.prepareResume(id))return;
+  }else{
+    const url=new URL(location.href);url.hash='game='+encodeURIComponent(id);history.replaceState(null,'',url);
+  }
   enterGame('friend',{publicMatch});
 }
 const recovery=createMatchRecovery({onResume:resumeGame,canShow:()=>!playing,onChanged:()=>lobby.refresh({skipRecovery:true})});

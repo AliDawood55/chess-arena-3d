@@ -14,6 +14,12 @@ test('real Blender GLBs are loaded into the playable board, then a move changes 
   await expect(scene).toHaveAttribute('data-assets','royal',{timeout:45000});
   await expect(page.locator('#asset-status')).toHaveText('ROYAL ARENA / BLENDER GLB');
   expect(new Set(assets).size).toBe(14);
+  await expect.poll(async()=>JSON.parse(await scene.getAttribute('data-royal-profile')||'{}').royalFrameMs,{timeout:30000}).toBeGreaterThan(0);
+  const profile=JSON.parse(await scene.getAttribute('data-royal-profile'));
+  expect(profile.files).toBe(14);expect(profile.peakActive).toBeGreaterThan(0);expect(profile.peakActive).toBeLessThanOrEqual(3);
+  expect(profile.bytes).toBeGreaterThan(0);expect(profile.drawCalls).toBeGreaterThan(0);expect(profile.triangles).toBeGreaterThan(0);
+  for(const key of ['manifestMs','downloadMs','parseMs','environmentMs','validationMs','installMs','initialFrameMs','royalRenderCpuMs'])expect(profile[key]).toBeGreaterThanOrEqual(0);
+  console.log('ROYAL_RENDERER_PROFILE '+JSON.stringify(profile));
   await expect(page.locator('#status')).toHaveText('White to move');
   await page.waitForTimeout(250);
   await page.screenshot({path:'test-results/royal-preview.png',fullPage:true});
@@ -38,4 +44,18 @@ test('missing asset files preserve a playable procedural board',async({page})=>{
   await expect(page.locator('#scene')).toHaveAttribute('data-assets','fallback');
   await expect(page.locator('#scene canvas')).toBeVisible();
   await expect(page.locator('#status')).toHaveText('White to move');
+});
+
+test('a truncated GLB keeps the whole procedural fallback playable',async({page})=>{
+ test.skip(process.env.CI_ROYAL_REQUIRED!=='1','Requires generated Blender art.');
+ test.setTimeout(120000);
+ await page.route('**/models/royal/wp.glb',route=>route.fulfill({status:200,contentType:'model/gltf-binary',body:Buffer.alloc(20)}));
+ await page.goto('/');await page.locator('#play-local').click();
+ const scene=page.locator('#scene');
+ await expect(scene).toHaveAttribute('data-assets','fallback',{timeout:45000});
+ await expect(scene.locator('canvas')).toBeVisible();
+ await scene.focus();
+ for(const key of ['Enter','ArrowUp','ArrowUp','Enter'])await page.keyboard.press(key);
+ await expect(page.locator('#count')).toHaveText('1');
+ await expect(page.locator('#moves')).toContainText('e4');
 });

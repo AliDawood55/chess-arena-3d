@@ -2,6 +2,9 @@ import {t,pieceLabel,isolate} from './i18n.js';
 import {createPhysicalClock} from './physical-clock.js';
 import {annotations,inscriptions} from './annotations.js';
 import {preferences} from './preferences.js';
+import {graphicsProfile} from './mobile-quality.js';
+import {buildFallbackTemplates,loadRoyalAssets,disposeRoyalRoots} from './royal-assets.js';
+import {createTapTracker} from './tap-tracker.js';
 import {DEFAULT_BOARD,validBoard} from './board-themes.js';
 import {cue} from './audio.js';
 import { frameBoard } from './framing.js';
@@ -59,6 +62,9 @@ function windowLight(){
 
 export function createBoard(host,onSquare,onContextLost=()=>{}){
  let black=false,hallRoot,clock;
+ const startup=performance.now(),profileAssets=import.meta.env.DEV||import.meta.env.MODE==='renderer-profile';
+ const assetProfile={};let royalFrameRecorded=false;
+ const publishAssetProfile=()=>{if(profileAssets)host.dataset.royalProfile=JSON.stringify(assetProfile);};
  const overlay=annotations(host),print=inscriptions();
  host.dataset.orientation='w';
  const fallbackResources=new Set();
@@ -74,9 +80,17 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  const metrics={frames:0,shadowUpdates:0,contactUpdates:0,rebuilds:0};
  function invalidateShadows(){renderer.shadowMap.needsUpdate=true;}
  function invalidateGeometry(){contactsDirty=true;invalidateShadows();}
+ // Kick off the manifest before synchronous reflection generation and
+ // procedural scene setup. The bounded worker pool starts when JS yields.
+ host.dataset.assets='loading';
+ const royalBase=import.meta.env.BASE_URL+'models/royal/',royalLoader=new GLTFLoader();
+ const pendingRoyal=loadRoyalAssets({base:royalBase,parse:async(buffer,base)=>(await royalLoader.parseAsync(buffer,base)).scene});
+ void pendingRoyal.catch(()=>{}); // Observed again by loadRoyal below.
+ const environmentStart=performance.now();
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
  const reflection=pmrem.fromScene(studio,.04);scene.environment=reflection.texture;scene.environmentIntensity=.48;studio.dispose();pmrem.dispose();
- host.dataset.assets='loading';const assetStatus=document.getElementById('asset-status');
+ if(profileAssets){assetProfile.environmentMs=performance.now()-environmentStart;publishAssetProfile();}
+const assetStatus=document.getElementById('asset-status');
  const showAssets=(value,message)=>{host.dataset.assets=value;const loading=document.getElementById('loading');if(loading)loading.hidden=true;if(assetStatus)assetStatus.textContent=t(message);};
  const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.44,0);controls.enablePan=false;controls.enableDamping=true;controls.minDistance=8;controls.maxDistance=23;controls.maxPolarAngle=Math.PI/2.65;controls.update();controls.saveState();
  scene.add(new THREE.HemisphereLight(0xfff7ed,0xffd8ab,.69));
@@ -187,7 +201,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   contacts.count=i;contacts.instanceMatrix.needsUpdate=true;
  }
  const materials={w:mat('#f2d7aa',.25,.32),b:mat('#30313b',.45,.29)};
- const models={};for(const color of ['w','b'])for(const type of ['p','r','n','b','q','k'])models[color+type]=makePiece(type,materials[color]);
+ const models=buildFallbackTemplates(makePiece,materials);
  const selectedMat=mat('#f1bc45',.13,.45);
  const originMat=mat('#cf9d55',.1,.5),destinationMat=mat('#efc374',.12,.45),checkMat=mat('#bf4834',.08,.5);
  // Keyboard and pointer input share the same legal-move handler.
@@ -226,18 +240,15 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   }else if(!event.repeat)onSquare(cursor);
   showCursor();
  });
- const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
- // A drag that returns to its origin is still an orbit, not a tap.
- renderer.domElement.addEventListener('pointermove',e=>{
-  if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)down=null;
- });
- renderer.domElement.addEventListener('pointerdown',e=>{down=e.button===0&&e.isPrimary?[e.clientX,e.clientY,!!activeMotion]:null;});
- renderer.domElement.addEventListener('pointercancel',()=>{down=null;});
+ const ray=new THREE.Raycaster(),pointer=new THREE.Vector2(),tap=createTapTracker();
+ renderer.domElement.addEventListener('pointermove',e=>tap.move(e));
+ renderer.domElement.addEventListener('pointerdown',e=>tap.start(e,!!activeMotion));
+ renderer.domElement.addEventListener('pointercancel',e=>tap.cancel(e));
+ window.addEventListener('blur',()=>tap.reset());
  renderer.domElement.addEventListener('pointerup',e=>{
-  if(!down)return;
-  const distance=Math.hypot(e.clientX-down[0],e.clientY-down[1]),wasMoving=down[2];
-  down=null;
-  if(distance>6)return;
+  const hitTap=tap.end(e);
+  if(!hitTap)return;
+  const {wasMoving}=hitTap;
   const rect=renderer.domElement.getBoundingClientRect();
   pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);
   ray.setFromCamera(pointer,camera);
@@ -291,7 +302,17 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
    overlay.draw(camera);
    projectionChanged?.();
    if(import.meta.env.DEV&&renderer.shadowMap.enabled&&renderer.shadowMap.needsUpdate)metrics.shadowUpdates++;
+   const renderStart=profileAssets?performance.now():0;
    renderer.render(scene,camera);
+   if(profileAssets){
+    if(assetProfile.initialFrameMs===undefined)assetProfile.initialFrameMs=performance.now()-startup;
+    if(host.dataset.assets==='royal'&&!royalFrameRecorded){
+     royalFrameRecorded=true;assetProfile.royalFrameMs=performance.now()-startup;
+     assetProfile.royalRenderCpuMs=performance.now()-renderStart;
+     assetProfile.drawCalls=renderer.info.render.calls;assetProfile.triangles=renderer.info.render.triangles;
+    }
+    if(!royalFrameRecorded||assetProfile.royalFrameMs!==undefined&&host.dataset.royalProfile!==JSON.stringify(assetProfile))publishAssetProfile();
+   }
    if(import.meta.env.DEV){
     metrics.frames++;
     host.dataset.renderFrames=String(metrics.frames);
@@ -306,13 +327,24 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestFrame();});
  controls.addEventListener('change',()=>{overlay.invalidate();requestFrame();});
  renderer.domElement.addEventListener('webglcontextlost',event=>{
-  event.preventDefault();contextLost=true;onContextLost();
+  event.preventDefault();contextLost=true;tap.reset();onContextLost();
  });
  renderer.domElement.addEventListener('webglcontextrestored',()=>{
   contextLost=false;invalidateGeometry();requestFrame();
  });
  // Reframe on a clock/side change without reallocating the drawing buffer.
- const size=new THREE.Vector2();
+ const size=new THREE.Vector2(),coarsePointer=matchMedia('(pointer:coarse)');
+ function profile(w=host.clientWidth,h=host.clientHeight){
+  return graphicsProfile({quality:preferences.quality,coarse:coarsePointer.matches,memory:navigator.deviceMemory,cores:navigator.hardwareConcurrency,dpr:window.devicePixelRatio,width:w,height:h});
+ }
+ function applyResolution(w,h){
+  const quality=profile(w,h);
+  if(renderer.getPixelRatio()!==quality.ratio)renderer.setPixelRatio(quality.ratio);
+  host.dataset.graphicsProfile=quality.automaticLow?'auto-low':quality.low?'low':preferences.quality;
+  host.dataset.renderRatio=String(renderer.getPixelRatio());
+  host.dataset.graphicsShadows=String(quality.shadows);
+  return quality;
+ }
  const resize=()=>{
   const w=host.clientWidth,h=host.clientHeight;
   if(!w||!h)return;
@@ -322,24 +354,23 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   overlay.invalidate();
   controls.update();
   controls.saveState();
+  applyResolution(w,h);
   renderer.getSize(size);
   if(size.x!==w||size.y!==h)renderer.setSize(w,h,false);
   requestFrame();
  };
  new ResizeObserver(resize).observe(host);
  function applyPreferences(){
-  const low=preferences.quality==='low';
-  const cap=low?1:preferences.quality==='high'?2:matchMedia('(pointer:coarse)').matches?1.25:1.5;
-  const ratio=Math.min(devicePixelRatio,cap);
-  if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
-  renderer.shadowMap.enabled=!low;
-  daylight.visible=!low;
+  const quality=applyResolution(host.clientWidth,host.clientHeight);
+  renderer.shadowMap.enabled=quality.shadows;
+  daylight.visible=!quality.low;
   invalidateShadows();
   overlay.invalidate();
   requestFrame();
  }
  resize();
  applyPreferences();
+ coarsePointer.addEventListener('change',()=>{applyPreferences();resize();});
 
  // Keep the logical position separate from the meshes currently in motion.
  const pieceRoots=new Map(),reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -375,7 +406,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   requestFrame();
  }
  function cancelMotion(){
-  activeMotion=null;queue=[];down=null;host.dataset.motion='idle';
+  activeMotion=null;queue=[];tap.cancel();host.dataset.motion='idle';
  }
  function snap(position){
   cancelMotion();visibleCaptures=capturedPieces(last?.history||[]);rebuildPieces(position);
@@ -396,7 +427,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   const promoted=step.move.promotion?models[step.after.find(p=>p.square===step.move.to).color+step.move.promotion].clone():null;
   cue('move');
   activeMotion={duration,promoted,step,tracks,captured,start:null};
-  down=null;host.dataset.motion='moving';requestFrame();
+  tap.cancel();host.dataset.motion='moving';requestFrame();
  }
  // Keep the existing roots and shared GLB resources on a normal landing.
  // A model swap during playback still needs a complete piece refresh.
@@ -496,15 +527,12 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  motionPreference();
  reducedMotion.addEventListener('change',motionPreference);
  async function loadRoyal(){
-  const base=import.meta.env.BASE_URL+'models/royal/';
+  let staged,installing=false;
   try{
-    const response=await fetch(base+'manifest.json',{signal:AbortSignal.timeout(8000)});
-    if(!response.ok)throw Error('Asset manifest unavailable');
-    const manifest=await response.json();
-    const keys=Object.keys(models);
-    if(manifest.theme!=='royal'||manifest.pieces!==12||![...keys,'board','hall'].every(k=>manifest.files[k+'.glb']>0))throw Error('Invalid asset manifest');
-    const loader=new GLTFLoader();
-    const assets=await Promise.all([...keys,'board','hall'].map(async k=>[k,(await loader.loadAsync(base+k+'.glb')).scene]));
+    const {assets,stats}=await pendingRoyal;
+    staged=assets;
+    if(profileAssets)Object.assign(assetProfile,stats);
+    const validationStart=performance.now(),keys=Object.keys(models);
     const map=new Map(assets);
     for(const [name,root] of assets){
       root.traverse(obj=>{if(obj.isMesh){obj.castShadow=!/paving|satin|wall/i.test(obj.name);obj.receiveShadow=true;}});
@@ -526,6 +554,8 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
       const center=new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3()),[x,z]=pos(name);
       if(Math.abs(center.x-x)>.025||Math.abs(center.z-z)>.025||Math.abs(center.y-.055)>.025)throw Error('Square coordinate mismatch: '+name);
     }
+    if(profileAssets)assetProfile.validationMs=performance.now()-validationStart;
+    const installStart=performance.now();installing=true;
     restoreOriginals(); // Never dispose the reusable theme materials during a GLB swap.
     for(const root of [fallbackBoard,...Object.values(models)]){
       root.traverse(obj=>{
@@ -551,8 +581,14 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
     applyTheme();
     if(last){if(!activeMotion)rebuildPieces(last.board);highlight(last.selected,last.legal,true);requestFrame();}
     showAssets('royal','ROYAL ARENA / BLENDER GLB');
+    if(profileAssets){assetProfile.installMs=performance.now()-installStart;publishAssetProfile();}
+    requestFrame();
   }catch{
+    if(staged&&!installing)disposeRoyalRoots(staged.map(([,root])=>root));
     showAssets('fallback','CLASSIC / PROCEDURAL FALLBACK');
+    // A failure during installation may leave a partially replaced scene.
+    // Do not present it as a playable fallback; switch to the existing 2D path.
+    if(installing)onContextLost();
   }
  }
  loadRoyal();
