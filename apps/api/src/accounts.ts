@@ -7,6 +7,7 @@ import { SESSION_MS } from './config.js';
 import { consume } from './http.js';
 import {LocalAccountMail,type AccountMessage,type ChallengePurpose} from './account-mail.js';
 import {avatarPhoto} from './avatar.js';
+import {requireMobileGameSession,withNativeSession} from './mobile-sessions.js';
 
 type UserRow = { id:string; username:string; email:string; password_hash:string; created_at:Date; verified_at:Date|null; avatar_jpeg:string|null };
 type Fields = Record<string,unknown>;
@@ -39,7 +40,7 @@ export class Accounts {
   constructor(private readonly db:Database) {}
   async ready(){
     try{
-      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id,t.last_seen_at,t.competition,g.ranked_white_start,g.ranked_black_start,u.avatar_jpeg,u.ranked_restricted_until,r.reporter_id,f.kind,a.action FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t CROSS JOIN users u CROSS JOIN fair_play_reports r CROSS JOIN fair_play_signals f CROSS JOIN fair_play_audit a LIMIT 0');
+      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id,t.last_seen_at,t.competition,t.native_session_id,g.ranked_white_start,g.ranked_black_start,u.avatar_jpeg,u.ranked_restricted_until,r.reporter_id,f.kind,a.action FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t CROSS JOIN users u CROSS JOIN fair_play_reports r CROSS JOIN fair_play_signals f CROSS JOIN fair_play_audit a LIMIT 0');
       await this.db.pool.query("SELECT arena_clock_deadline_utc(NULL::timestamptz,NULL::text,NULL::boolean,NULL::integer,NULL::integer)");
       await this.db.pool.query('SELECT s.access_hash,r.token_hash FROM mobile_sessions s CROSS JOIN mobile_refresh_tokens r LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
@@ -273,24 +274,33 @@ export class Accounts {
     if(!rows[0])throw new UnauthorizedException('Sign in first');
     return profile(rows[0]);
   }
-  async changeAvatar(input:unknown,token:string|null){
+  async nativeMe(userId:string,accessToken:string){
+    return withNativeSession(this.db,userId,accessToken,async client=>{
+      const {rows}=await client.query<UserRow>('SELECT id,email,username,created_at,verified_at,avatar_jpeg FROM users WHERE id=$1',[userId]);
+      if(!rows[0])throw new UnauthorizedException('Sign in first');
+      return profile(rows[0]);
+    });
+  }
+  async changeAvatar(input:unknown,token:string|null,nativeUser?:string){
     const data=fields(input);
     if(Object.keys(data).length!==1||!Object.hasOwn(data,'avatar'))throw new BadRequestException('Provide one profile photo');
-    const user=await this.me(token);
+    const user=nativeUser===undefined?await this.me(token):{id:nativeUser};
     const avatar=avatarPhoto(data.avatar);
     if(!await this.challengeBudget('avatar:'+user.id,8,60))throw new HttpException('Too many attempts. Try again later.',429);
     return this.transaction(async client=>{
       await this.lockUser(client,user.id);
-      await this.requireLockedSession(client,user.id,token);
+      if(nativeUser===undefined)await this.requireLockedSession(client,user.id,token);
       const {rows}=await client.query<UserRow>('UPDATE users SET avatar_jpeg=$2 WHERE id=$1 RETURNING *',[user.id,avatar]);
+      if(nativeUser!==undefined)await requireMobileGameSession(client,user.id,token);
       return profile(rows[0]);
     });
   }
-  async logoutAll(token:string|null){
-    const user=await this.me(token);
+  async logoutAll(token:string|null,nativeUser?:string){
+    const user=nativeUser===undefined?await this.me(token):{id:nativeUser};
     await this.transaction(async client=>{
       await this.lockUser(client,user.id);
-      await this.requireLockedSession(client,user.id,token);
+      if(nativeUser===undefined)await this.requireLockedSession(client,user.id,token);
+      else await requireMobileGameSession(client,user.id,token);
       await this.revokeAccountSessions(client,user.id);
     });
   }

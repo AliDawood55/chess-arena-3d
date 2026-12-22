@@ -86,9 +86,9 @@ export class Progression {
       if(playerScore===1)await this.award(client,id,'first_ranked_win',gameId);
     }
   }
-  async profile(user:string){
+  async profile(user:string,executor:Pick<PoolClient,'query'>=this.db.pool){
     // Single statement snapshot: stats, rating, reward totals and badges share a database read snapshot.
-    const {rows}=await this.db.pool.query<{played:number;wins:number;losses:number;draws:number;rating:number;ranked:number;xp:number;ranked_xp:number;cosmetic_xp:number;coins:number;selected_board_level:number;verified:boolean;restricted:boolean;earned:{code:string;earnedAt:string}[]}>(`
+    const {rows}=await executor.query<{played:number;wins:number;losses:number;draws:number;rating:number;ranked:number;xp:number;ranked_xp:number;cosmetic_xp:number;coins:number;selected_board_level:number;verified:boolean;restricted:boolean;earned:{code:string;earnedAt:string}[]}>(`
       WITH finished AS (
         SELECT result,white_id FROM games
         WHERE state='finished' AND competition IN ('private','casual') AND NOT rated AND result IS NOT NULL AND (white_id=$1 OR black_id=$1)
@@ -117,21 +117,21 @@ export class Progression {
       achievements:badges.map(b=>({...b,earnedAt:earned.get(b.code)||null,unlocked:earned.has(b.code)}))
     };
   }
-  async boards(user:string){return (await this.profile(user)).boardCollection;}
-  async selectBoard(user:string,input:unknown){
+  async boards(user:string,executor:Pick<PoolClient,'query'>=this.db.pool){return (await this.profile(user,executor)).boardCollection;}
+  async selectBoard(user:string,input:unknown,executor:Pick<PoolClient,'query'>=this.db.pool){
     if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==1)throw new BadRequestException('Select a board ID');
     const id=(input as {boardId?:unknown}).boardId;
     const board=boardCatalog.find(b=>b.id===id);
     if(!board)throw new BadRequestException('Unknown board');
     // The session identifies the owner. No client-supplied XP or level is trusted.
-    const saved=await this.db.pool.query(`UPDATE users SET selected_board_level=$2 WHERE id=$1
+    const saved=await executor.query(`UPDATE users SET selected_board_level=$2 WHERE id=$1
       AND COALESCE((SELECT sum(xp) FROM reward_events WHERE user_id=$1),0)
           +COALESCE((SELECT sum(xp) FROM cosmetic_xp_events WHERE user_id=$1),0)>=$3 RETURNING id`,[user,board.level,(board.level-1)*XP_PER_LEVEL]);
     if(!saved.rowCount)throw new ForbiddenException('Reach the required level to unlock this board');
-    return this.boards(user);
+    return this.boards(user,executor);
   }
-  async leaderboard(limit:number,offset:number){
-    const {rows}=await this.db.pool.query<{rank:number;username:string;rating:number;gamesPlayed:number}>(`
+  async leaderboard(limit:number,offset:number,executor:Pick<PoolClient,'query'>=this.db.pool){
+    const {rows}=await executor.query<{rank:number;username:string;rating:number;gamesPlayed:number}>(`
       WITH ranked AS (
         SELECT row_number() OVER(ORDER BY r.rating DESC,r.games_played DESC,r.user_id)::int AS rank,
           u.username,r.rating,r.games_played AS "gamesPlayed"
@@ -142,7 +142,7 @@ export class Progression {
     return {players:rows.slice(0,limit),limit,offset,hasMore:rows.length>limit,rankedEnabled:this.settings.rankedEnabled};
   }
 }
-function pageValue(value:unknown,fallback:number,min:number,max:number){
+export function pageValue(value:unknown,fallback:number,min:number,max:number){
   if(value===undefined)return fallback;
   if(typeof value!=='string'||!/^\d{1,5}$/.test(value))throw new BadRequestException('Invalid pagination');
   const n=Number(value);if(n<min||n>max)throw new BadRequestException('Invalid pagination');return n;

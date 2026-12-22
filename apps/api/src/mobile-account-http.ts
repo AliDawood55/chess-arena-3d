@@ -1,0 +1,67 @@
+import {BadRequestException,HttpException} from '@nestjs/common';
+import type {Request,Response} from 'express';
+import {json} from 'express';
+import type {Database} from './database.js';
+import type {Accounts} from './accounts.js';
+import {type MobileSessions,withNativeSession} from './mobile-sessions.js';
+import {type Progression,pageValue} from './progression.js';
+import {consume} from './http.js';
+
+const root='/api/v1/mobile';
+const methods:ReadonlyMap<string,readonly string[]>=new Map([
+ ['/me',['GET']],['/me/avatar',['POST']],['/me/progression',['GET']],
+ ['/me/boards',['GET','POST']],['/leaderboard',['GET']],['/auth/logout-all',['POST']]
+]);
+const parse=json({limit:'16kb',inflate:false,strict:true});
+function pagination(raw:string){
+ // The only allowed query is two bounded decimal page parameters. In
+ // particular no token, extra parameter, percent encoding or duplicate.
+ if(!/^(?:\?(?:limit|offset)=\d{1,5}(?:&(?:limit|offset)=\d{1,5})?)?$/.test(raw))throw new BadRequestException('Invalid pagination');
+ const q=new URLSearchParams(raw);
+ if(q.getAll('limit').length>1||q.getAll('offset').length>1)throw new BadRequestException('Invalid pagination');
+ return {limit:pageValue(q.get('limit')??undefined,20,1,50),offset:pageValue(q.get('offset')??undefined,0,0,10000)};
+}
+export function nativeAccountHandler(db:Database,accounts:Accounts,sessions:MobileSessions,progression:Progression){
+ return async(req:Request,res:Response):Promise<boolean>=>{
+  if(!req.path.startsWith(root+'/'))return false;
+  const path=req.path.slice(root.length),allowed=methods.get(path);
+  if(!allowed)return false;
+  if(req.originalUrl!==req.path&&(path!=='/leaderboard'||!req.originalUrl.startsWith(req.path+'?'))){res.status(404).json({message:'Not found'});return true;}
+  if(!allowed.includes(req.method)){res.set('Allow',allowed.join(', ')).status(405).json({message:'Method not allowed'});return true;}
+  if(req.headers.cookie!==undefined||req.headers.origin!==undefined||req.headers['sec-fetch-site']!==undefined){res.status(403).json({message:'Native transport required'});return true;}
+  const token=req.get('Authorization')?.match(/^Bearer (ma_[a-f0-9]{64})$/)?.[1];
+  if(!token){res.status(401).json({message:'Sign in again'});return true;}
+  const read=req.method==='GET';
+  if(!read&&!req.is('application/json')){res.status(415).json({message:'JSON required'});return true;}
+  const respondError=(error:unknown)=>{
+   if(res.headersSent||res.destroyed||res.writableEnded)return;
+   const status=error instanceof HttpException?error.getStatus():503;
+   res.status(status).json({message:status===401?'Sign in again':status===403?'Not allowed':status===400?'Invalid account request':status===429?'Too many requests':'Service temporarily unavailable'});
+  };
+  try{
+   if(!await consume(db,'native-account-ip:'+(req.ip||req.socket.remoteAddress||'unknown'),120,60)){res.status(429).json({message:'Too many requests'});return true;}
+   const {userId}=await sessions.authenticate(token);
+   if(!await consume(db,'native-account:'+userId,60,60)){res.status(429).json({message:'Too many requests'});return true;}
+   if(read){
+    if(path==='/me'){res.json(await accounts.nativeMe(userId,token));return true;}
+    if(path==='/leaderboard'){
+     const {limit,offset}=pagination(req.originalUrl.slice(req.path.length));
+     res.json(await withNativeSession(db,userId,token,client=>progression.leaderboard(limit,offset,client)));return true;
+    }
+    res.json(await withNativeSession(db,userId,token,client=>path==='/me/boards'?progression.boards(userId,client):progression.profile(userId,client)));return true;
+   }
+   parse(req,res,async(err?:{status?:number})=>{
+    if(err){res.status(err.status===413?413:err.status===415?415:400).json({message:'Invalid request body'});return;}
+    try{
+     if(path==='/auth/logout-all'){
+      if(!req.body||typeof req.body!=='object'||Array.isArray(req.body)||Object.keys(req.body).length!==0)throw new BadRequestException('Expected empty object');
+      await accounts.logoutAll(token,userId);res.status(204).end();return;
+     }
+     if(path==='/me/avatar'){res.json(await accounts.changeAvatar(req.body,token,userId));return;}
+     res.json(await withNativeSession(db,userId,token,client=>progression.selectBoard(userId,req.body,client)));
+    }catch(error){respondError(error);}
+   });
+  }catch(error){respondError(error);}
+  return true;
+ };
+}

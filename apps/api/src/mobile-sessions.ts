@@ -127,3 +127,17 @@ export async function requireMobileGameSession(client:PoolClient,userId:string,a
  if(live.rowCount!==1)throw denied();
  return rows[0].id;
 }
+
+/** Business work and native authorization commit together. Never acquire
+ * business locks after the final session guard. Used only by native routes. */
+export async function withNativeSession<T>(db:Database,userId:string,accessToken:string,work:(client:PoolClient)=>Promise<T>):Promise<T>{
+ const client=await db.pool.connect();
+ try{
+  await client.query('BEGIN');
+  const result=await work(client);
+  await requireMobileGameSession(client,userId,accessToken);
+  await client.query('COMMIT');
+  return result;
+ }catch(error){await client.query('ROLLBACK');throw error;}
+ finally{client.release();}
+}

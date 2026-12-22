@@ -8,15 +8,16 @@ import {consume} from './http.js';
 
 const root='/api/v1/mobile';
 const uuid='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
-const gamePath=new RegExp('^'+root+'/games/('+uuid+')(?:/(moves|clock/press|resign))?$');
+const gamePath=new RegExp('^'+root+'/games/('+uuid+')(?:/(moves|clock/press|resign|players))?$');
 const parse=json({limit:'16kb',inflate:false,strict:true});
 export function nativeGameHandler(db:Database,sessions:MobileSessions,games:Games){
  return async(req:Request,res:Response):Promise<boolean>=>{
-  const match=gamePath.exec(req.path),create=req.path===root+'/games',redeem=req.path===root+'/invitations/redeem';
-  if(!match&&!create&&!redeem)return false;
+  const match=gamePath.exec(req.path),collection=req.path===root+'/games',open=req.path===root+'/games/open',redeem=req.path===root+'/invitations/redeem',preview=req.path===root+'/invitations/preview';
+  if(!match&&!collection&&!open&&!redeem&&!preview)return false;
+  const create=collection&&req.method==='POST';
   if(req.originalUrl!==req.path){res.status(404).json({message:'Not found'});return true;}
-  const read=!!match&&!match[2],method=read?'GET':'POST';
-  if(req.method!==method){res.set('Allow',method).status(405).json({message:'Method not allowed'});return true;}
+  const read=(collection&&!create)||open||!!match&&(!match[2]||match[2]==='players'),method=read?'GET':'POST';
+  if(req.method!==method){res.set('Allow',collection?'GET, POST':method).status(405).json({message:'Method not allowed'});return true;}
   if(req.headers.cookie!==undefined||req.headers.origin!==undefined||req.headers['sec-fetch-site']!==undefined){
    res.status(403).json({message:'Native transport required'});return true;
   }
@@ -33,13 +34,17 @@ export function nativeGameHandler(db:Database,sessions:MobileSessions,games:Game
    if(!await consume(db,'native-game-ip:'+ip,180,60)){res.status(429).json({message:'Too many requests'});return true;}
    const {userId}=await sessions.authenticate(token);
    if(!await consume(db,'native-game-user:'+userId,120,60)){res.status(429).json({message:'Too many requests'});return true;}
-   if(read){res.status(200).json(await games.get(userId,match![1],req.get('X-Game-Version'),token));return true;}
+   if(read){
+    const result=collection?await games.list(userId,token):open?await games.listOpen(userId,token):match![2]==='players'?await games.players(userId,match![1],token):await games.get(userId,match![1],req.get('X-Game-Version'),token);
+    res.status(200).json(result);return true;
+   }
    parse(req,res,async(err?:{status?:number})=>{
     if(err){res.status(err.status===413?413:err.status===415?415:400).json({message:'Invalid request body'});return;}
     try{
      const input=req.body;
      if(create){res.status(201).json(await games.create(userId,input??{},token));return;}
      if(redeem){res.status(200).json(await games.redeem(userId,input,token));return;}
+     if(preview){res.status(200).json(await games.previewInvite(userId,input,token));return;}
      const id=match![1],action=match![2];
      const result=action==='moves'?await games.move(userId,id,input,token):action==='clock/press'?await games.pressClock(userId,id,input,token):await games.resign(userId,id,input,token);
      res.status(200).json(result);

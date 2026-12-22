@@ -8,6 +8,8 @@ import type {GameEvents} from './game-events.js';
 import {consume} from './http.js';
 import type {Games} from './games.js';
 import {nativeGameHandler} from './mobile-game-http.js';
+import {nativeAccountHandler} from './mobile-account-http.js';
+import type {Progression} from './progression.js';
 import {nativeMatchmakingHandler} from './mobile-matchmaking-http.js';
 import type {Matchmaking} from './matchmaking.js';
 
@@ -15,9 +17,10 @@ import type {Matchmaking} from './matchmaking.js';
 // Origin absence is not authentication; credentials are always required.
 const paths=new Set(['/api/v1/mobile/auth/login','/api/v1/mobile/auth/refresh','/api/v1/mobile/auth/logout']);
 const parse=json({limit:'16kb',inflate:false,strict:true});
-export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileSessions,events:GameEvents,games:Games,matchmaking:Matchmaking){
+export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileSessions,events:GameEvents,games:Games,matchmaking:Matchmaking,progression:Progression){
  const gameHandler=nativeGameHandler(db,sessions,games);
  const queueHandler=nativeMatchmakingHandler(db,sessions,matchmaking);
+ const accountHandler=nativeAccountHandler(db,accounts,sessions,progression);
  return async(req:Request,res:Response)=>{
   const stream=/^\/api\/v1\/mobile\/games\/([a-f0-9-]{36})\/events$/.exec(req.path);
   if(stream&&req.originalUrl===req.path){
@@ -29,6 +32,7 @@ export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileS
    }catch(error){if(!res.headersSent&&!res.destroyed&&!res.writableEnded){const status=error instanceof HttpException?error.getStatus():503;res.status(status).json({message:status===401?'Sign in again':status===404?'Game not found':'Live updates unavailable'});}}
    return;
   }
+  if(await accountHandler(req,res))return;
   if(await queueHandler(req,res))return;
   if(await gameHandler(req,res))return;
   if(!paths.has(req.path)||req.originalUrl!==req.path){res.status(404).json({message:'Not found'});return;}
