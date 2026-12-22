@@ -48,7 +48,8 @@ export function nativeAccountHandler(db:Database,accounts:Accounts,sessions:Mobi
      const {limit,offset}=pagination(req.originalUrl.slice(req.path.length));
      res.json(await withNativeSession(db,userId,token,client=>progression.leaderboard(limit,offset,client)));return true;
     }
-    res.json(await withNativeSession(db,userId,token,client=>path==='/me/boards'?progression.boards(userId,client):progression.profile(userId,client)));return true;
+    if(path==='/me/boards'){res.json(await withNativeSession(db,userId,token,client=>progression.boards(userId,client)));return true;}
+    res.json(await withNativeSession(db,userId,token,client=>progression.profile(userId,client)));return true;
    }
    parse(req,res,async(err?:{status?:number})=>{
     if(err){res.status(err.status===413?413:err.status===415?415:400).json({message:'Invalid request body'});return;}
