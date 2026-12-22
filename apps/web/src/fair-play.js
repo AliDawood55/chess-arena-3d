@@ -1,3 +1,4 @@
+import {apiFetch} from './api-client.js';
 import {t} from './i18n.js';
 const $=id=>document.getElementById(id);
 export function createFairPlayReport(){
@@ -15,7 +16,7 @@ export function createFairPlayReport(){
   if(!game||busy||accepted)return;
   const current=epoch,id=game;busy=true;message='Sending report…';paint();
   try{
-   const response=await fetch('/api/v1/games/'+encodeURIComponent(id)+'/report',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({reason:reason.value}),signal:AbortSignal.timeout(10000)});
+   const response=await apiFetch('/games/'+encodeURIComponent(id)+'/report',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({reason:reason.value}),timeoutMs:10000});
    const data=await response.json().catch(()=>null);
    if(epoch!==current)return;
    if(response.status===202&&data?.accepted===true){accepted=true;message='Report received for private review.';}

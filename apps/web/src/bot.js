@@ -1,3 +1,4 @@
+import {apiFetch,requestDeadline} from './api-client.js';
 import {createGame} from '@arena/chess-core';
 import {searchWasm,ENGINE_NAME,UCI_MOVE} from './wasm-engine.js';
 function localMove(moves,difficulty,signal,budget){
@@ -50,8 +51,8 @@ export async function findBotMove(moves,difficulty,signal){
  }
  if(difficulty==='hard'&&remaining(1800)>0&&navigator.onLine!==false){
   try{
-   const requestSignal=AbortSignal.any([signal,AbortSignal.timeout(remaining(1800))]);
-   const response=await fetch('/api/v1/ai/move',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},signal:requestSignal,body:JSON.stringify({moves,difficulty})});
+   const requestSignal=requestDeadline(remaining(1800),signal);
+   const response=await apiFetch('/ai/move',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},signal:requestSignal,body:JSON.stringify({moves,difficulty})});
    if(response.ok&&response.headers.get('content-type')?.includes('application/json')){
     const data=await response.json();checkAbort();
     if(data.engine==='stockfish'&&data.move)return result(data.move,'Stockfish · Server');
