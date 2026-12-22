@@ -94,7 +94,7 @@ export async function startApp(port=3000,host='127.0.0.1',options:{testNativeAut
   app.setGlobalPrefix('api/v1');
   const metrics=app.get(Metrics);
   const db=app.get(Database),accounts=app.get(Accounts);
-  const native=options.testNativeAuth?nativeAuthHandler(db,accounts,new MobileSessions(db,accounts),app.get(GameEvents),app.get(Games)):undefined;
+  const native=options.testNativeAuth?nativeAuthHandler(db,accounts,new MobileSessions(db,accounts),app.get(GameEvents),app.get(Games),app.get(Matchmaking)):undefined;
   app.use(boundary(db,metrics,native));
   const server=app.getHttpServer();
   server.headersTimeout=10000;server.requestTimeout=20000;server.keepAliveTimeout=5000;

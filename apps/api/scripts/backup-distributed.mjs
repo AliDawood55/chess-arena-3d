@@ -136,6 +136,8 @@ export async function verifyBackup(directory,verify=async()=>{}){
   if(version!=='1')throw Error('Expected integrated schema migration 016 not found; use the matching release verifier');
   const mobileVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='017_mobile_sessions.sql'");
   if(mobileVersion!=='1')throw Error('Expected mobile session schema migration 017 not found; use the matching release verifier');
+  const queueVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='018_native_matchmaking.sql'");
+  if(queueVersion!=='1')throw Error('Expected native matchmaking migration 018 not found; use the matching release verifier');
   const nativeIndex=await sql(id,'arena_restore',"SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE i.indrelid='public.mobile_refresh_tokens'::regclass AND c.relname='mobile_refresh_current_idx' AND i.indisunique AND i.indisvalid AND i.indisready");
   if(nativeIndex!=='1')throw Error('Restored current-refresh uniqueness index missing');
   const deadlineIndex=await sql(id,'arena_restore',"SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE i.indrelid='public.games'::regclass AND c.relname='games_active_clock_due_idx' AND i.indisvalid AND i.indisready");

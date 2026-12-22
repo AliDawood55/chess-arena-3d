@@ -46,7 +46,7 @@ test('native game test routes reuse authoritative chess and rollback a revoked p
   assert.equal((await resignation.json()).state,'finished');
   assert.equal((await fetch(base+'/games/'+game.id,{headers:{Cookie:'arena_session='+white.p.token}})).status,200);
  }finally{
-  try{if(app&&ids.length)await app.get(Database).pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[ids]);}
+  try{if(app&&ids.length){const pool=app.get(Database).pool;await pool.query('DELETE FROM games WHERE white_id=ANY($1::uuid[]) OR black_id=ANY($1::uuid[])',[ids]);await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[ids]);}}
   finally{try{if(app)await app.close();}finally{if(previous===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=previous;}}
  }
 });

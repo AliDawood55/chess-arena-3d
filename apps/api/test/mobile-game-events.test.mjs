@@ -38,7 +38,7 @@ test('test-only native SSE requires current bearer and membership; rotation clos
   finally{clearTimeout(deadline);await reader.cancel().catch(()=>{});}
  }finally{
   abort.abort();
-  try{if(app&&ids.length)await app.get(Database).pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[ids]);}
+  try{if(app&&ids.length){const pool=app.get(Database).pool;await pool.query('DELETE FROM games WHERE white_id=ANY($1::uuid[]) OR black_id=ANY($1::uuid[])',[ids]);await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[ids]);}}
   finally{try{if(app)await app.close();}finally{if(old===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=old;}}
  }
 });

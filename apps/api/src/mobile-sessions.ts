@@ -125,4 +125,5 @@ export async function requireMobileGameSession(client:PoolClient,userId:string,a
   AND absolute_expires_at>clock_timestamp()
  `,[rows[0].id,hash(accessToken)]);
  if(live.rowCount!==1)throw denied();
+ return rows[0].id;
 }
