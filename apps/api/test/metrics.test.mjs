@@ -42,7 +42,9 @@ test('private loopback exporter counts bounded routes without exposing request d
    ['/auth/email/request','email_verify_request'],
    ['/auth/email/confirm','email_verify_confirm'],
    ['/auth/password/reset/request','password_reset_request'],
-   ['/auth/password/reset/confirm','password_reset_confirm']
+   ['/auth/password/reset/confirm','password_reset_confirm'],
+   ['/matchmaking/join','matchmaking_join'],
+   ['/matchmaking/cancel','matchmaking_cancel']
   ];
   for(const [path] of recoveryRoutes){
    const response=await fetchWithDeadline(api+'/api/v1'+path+'?private='+sentinel,{
@@ -51,7 +53,10 @@ test('private loopback exporter counts bounded routes without exposing request d
    });
    assert.equal(response.status,403);await response.text();
   }
+  const ticketStatus=await fetchWithDeadline(api+'/api/v1/matchmaking/'+sentinel);
+  assert.equal(ticketStatus.status,401);await ticketStatus.text();
   const measured=await scrape();
+  assert.equal(value(measured,'arena_http_requests_total{route="matchmaking_status",status="4xx"}'),1);
   for(const [,label] of recoveryRoutes){
    assert.equal(value(measured,'arena_http_requests_total{route="'+label+'",status="4xx"}'),1);
    assert.equal(value(measured,'arena_http_request_duration_seconds_count{route="'+label+'"}'),1);
