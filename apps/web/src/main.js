@@ -1,5 +1,7 @@
 import {t,isolate} from './i18n.js';
 import './style.css';
+import './experience-visual.css';
+import {setupNavigation,setPresentation,paintHistory} from './experience-visual.js';
 import {localClock} from './local-clock.js';
 import {clearResult,presentResult} from './endgame.js';
 import {createFairPlayReport} from './fair-play.js';
@@ -80,7 +82,9 @@ $('local-mode').onchange=()=>{
   mode==='manual'?t('Starts on the first move. Press your clock after moving. The computer presses automatically. +10 adds ten seconds per move.'):
   t('Starts on the first move. Turns switch automatically. +10 adds ten seconds per move.');
 };
+setupNavigation();
 setupPreferences(name=>{
+  if(name==='presentation'){setPresentation(preferences.presentation);return;}
   if(name==='language'){
     $('local-mode').onchange();
     describeMatch(matchMode);
@@ -95,6 +99,7 @@ setupPreferences(name=>{
   adjustVolume();
   if(name==='mute'||name==='volume'){unlock();if(name==='mute')cue('select');}
 });
+setPresentation(preferences.presentation);
 document.addEventListener('pointerdown',unlock,{passive:true});
 document.addEventListener('keydown',unlock);
 document.querySelector('[name=volume]').addEventListener('change',()=>cue('select'));
@@ -238,7 +243,8 @@ function render(){
  const history=game.history({verbose:true}),taken=capturedPieces(history);
  const captureLabel=t('Captured pieces: Black {0}, White {1}',taken.b.length,taken.w.length);
  if($('capture-status').textContent!==captureLabel)$('capture-status').textContent=captureLabel;
- const moves=game.history();$('moves').replaceChildren();for(let i=0;i<moves.length;i+=2){const li=document.createElement('li');li.textContent=moves[i]+'   '+(moves[i+1]||'');$('moves').append(li);}$('moves').scrollTop=$('moves').scrollHeight;$('count').textContent=String(moves.length);
+ const moves=history;
+ paintHistory(history);
  $('export-pgn').disabled=!(timeout||moves.length||(online?.state==='finished'&&online.result));
  $('undo').disabled=isFriend()||!moves.length||!!pending;$('new-game').disabled=isFriend();$('difficulty').disabled=!isBot();$('difficulty-controls').hidden=!isBot();$('local-actions').hidden=isFriend();
  friend.renderControls();
