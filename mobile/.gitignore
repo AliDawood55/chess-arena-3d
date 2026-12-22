@@ -19,3 +19,5 @@ GoogleService-Info.plist
 *.p8
 *.pem
 *.key
+ios/.build/
+ios/.swiftpm/

@@ -11,7 +11,7 @@ import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
 
 // Native-only. Use serial background calls, never expose plaintext to a WebView.
-final class RefreshVault {
+final class RefreshVault implements NativeSession.Vault {
     private final AtomicFile file;
     private final String alias;
     private static final Object LOCK = new Object();
@@ -27,7 +27,7 @@ final class RefreshVault {
         return store;
     }
 
-    void store(byte[] credential) throws GeneralSecurityException, IOException {
+    @Override public void store(byte[] credential) throws GeneralSecurityException, IOException {
         if (credential.length < 1 || credential.length > 8192) throw new IllegalArgumentException();
         synchronized (LOCK) {
             Key key = keys().getKey(alias, null);
@@ -56,20 +56,22 @@ final class RefreshVault {
         }
     }
 
-    byte[] retrieve() throws GeneralSecurityException, IOException {
+    @Override public byte[] retrieve() throws GeneralSecurityException, IOException {
         synchronized (LOCK) {
             byte[] bytes;
             try { bytes = file.readFully(); }
             catch (FileNotFoundException absent) { return null; }
             if (bytes.length < 29 || bytes.length > 8220) throw new GeneralSecurityException();
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, keys().getKey(alias, null),
+            Key key = keys().getKey(alias, null);
+            if (key == null) throw new InvalidKeyException("Missing installation key");
+            cipher.init(Cipher.DECRYPT_MODE, key,
                 new GCMParameterSpec(128, Arrays.copyOf(bytes, 12)));
             return cipher.doFinal(bytes, 12, bytes.length - 12);
         }
     }
 
-    void clear() throws GeneralSecurityException, IOException {
+    @Override public void clear() throws GeneralSecurityException, IOException {
         synchronized (LOCK) {
             keys().deleteEntry(alias);
             file.delete();

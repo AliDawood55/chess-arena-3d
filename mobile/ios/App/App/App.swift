@@ -29,7 +29,10 @@ struct CapacitorApp: App {
                     CapacitorView()
                 } else if profile?.mode == "remote", let raw = profile?.origin,
                           let url = URL(string: raw), let host = url.host,
-                          raw == "https://" + host, host.contains(".") {
+                          raw == "https://" + host,
+                          host.range(of: #"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,63}$"#,
+                                     options: .regularExpression) != nil,
+                          !host.hasSuffix(".localhost"), !host.hasSuffix(".local") {
                     StagingView(origin: url)
                 } else {
                     Text("Invalid native profile")

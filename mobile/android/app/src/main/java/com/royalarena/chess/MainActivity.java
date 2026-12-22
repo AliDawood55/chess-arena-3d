@@ -58,6 +58,7 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         super.load();
+        restrict(bridge.getWebView());
         bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 if (blocked(request, "localhost")) return denied();
@@ -69,6 +70,15 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    private static void restrict(WebView web) {
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);
+        web.getSettings().setGeolocationEnabled(false);
+    }
+
     private void loadStaging(String origin) {
         Uri uri = Uri.parse(origin);
         if (!StagingOrigin.valid(origin) ||
@@ -77,9 +87,7 @@ public class MainActivity extends BridgeActivity {
         staging = new WebView(this);
         staging.getSettings().setJavaScriptEnabled(true);
         staging.getSettings().setDomStorageEnabled(true);
-        staging.getSettings().setAllowFileAccess(false);
-        staging.getSettings().setAllowContentAccess(false);
-        staging.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        restrict(staging);
         staging.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return blocked(request, uri.getHost()) ? denied() : null;
@@ -111,7 +119,7 @@ public class MainActivity extends BridgeActivity {
         if (!"https".equals(uri.getScheme()) || uri.getUserInfo() != null ||
             (uri.getPort() != -1 && uri.getPort() != 443)) return true;
         if (host.equals(uri.getHost())) return false;
-        if (request.isForMainFrame() && request.hasGesture() && !request.isRedirect()) {
+        if (StagingOrigin.valid("https://" + uri.getHost()) && request.isForMainFrame() && request.hasGesture() && !request.isRedirect()) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)); }
             catch (ActivityNotFoundException unavailable) { return true; }
         }

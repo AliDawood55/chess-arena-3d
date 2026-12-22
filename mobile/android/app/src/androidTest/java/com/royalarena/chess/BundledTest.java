@@ -26,7 +26,15 @@ public class BundledTest {
 
     @Test public void localMoveAndBack() throws Exception {
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            app.onActivity(activity -> {
+                var web = activity.getBridge().getWebView();
+                assertFalse(web.getSettings().getAllowFileAccess());
+                assertFalse(web.getSettings().getAllowContentAccess());
+                assertFalse(android.webkit.CookieManager.getInstance().acceptThirdPartyCookies(web));
+                assertEquals(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW,web.getSettings().getMixedContentMode());
+            });
             until(app, "location.origin==='https://localhost' && document.readyState==='complete'");
+            assertEquals("true",js(app, "typeof window.Capacitor?.Plugins?.RefreshVault==='undefined' && typeof window.Capacitor?.Plugins?.ArenaSession==='undefined'"));
             js(app, "document.querySelector('.account-actions [data-preferences]').click()");
             until(app, "document.querySelector('#preferences').open");
             js(app, "var view=document.querySelector('[name=view]'); view.value='2d'; view.dispatchEvent(new Event('input',{bubbles:true}))");
