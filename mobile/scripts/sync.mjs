@@ -12,7 +12,7 @@ const profile=mode==='remote'?{mode,origin:staging(process.env.ARENA_STAGING_ORI
 const variant=process.argv[4]??'native-bundled';
 if(!['native-bundled','native-test','native-bridge-test'].includes(variant))throw Error('Unknown profile');
 if(mode==='bundled')execFileSync(process.execPath,['scripts/build-reviewed.mjs',variant],{stdio:'inherit'});
-const dest=resolve('www'),src=resolve('.tools/integrated/apps/web',variant==='native-bundled'?'dist-native':'dist-'+variant);
+const dest=resolve('www'),src=resolve('../apps/web',variant==='native-bundled'?'dist-native':'dist-'+variant);
 const html=mode==='bundled'?validateDist(src):null;
 if(!relative(src,dest)||!relative(src,dest).startsWith('..')||!relative(dest,src).startsWith('..'))
   throw Error('Use a separate dist directory');
@@ -26,7 +26,7 @@ if(html){
   if(!html.includes('<head>'))throw Error('Missing head');
   writeFileSync(dest+'/index.html',html.replace('<head>','<head><meta http-equiv="Content-Security-Policy" content="'+policy+'"><script defer src="/native-shell.js"></script>'));
   cpSync('scripts/native-shell.js',dest+'/native-shell.js');
-  writeFileSync(dest+'/index.html',readFileSync(dest+'/index.html','utf8').replace('</head>',"<style>#scene canvas{object-fit:contain}#match-screen[data-view='2d'] #scene{visibility:hidden}#match-screen[data-view='2d'] #loading{display:none}</style></head>"));
+  // The shared source owns renderer layout and startup behavior.
   validateDist(dest);
   verifyInventory(dest);
 }else{

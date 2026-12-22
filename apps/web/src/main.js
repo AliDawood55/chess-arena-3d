@@ -54,11 +54,25 @@ function unavailable(){
   boardUnavailable=true;
   if(playing)showFlat();
 }
+const nativeBoardStartup=['native-bundled','native-test','native-bridge-test'].includes(import.meta.env.MODE);
+function waitForBoardAssets(surface){
+  if(surface.dataset.assets!=='loading')return Promise.resolve();
+  return new Promise((resolve,reject)=>{
+    const observer=new MutationObserver(()=>{if(surface.dataset.assets!=='loading')finish();});
+    const deadline=setTimeout(()=>finish(new Error('Royal asset startup deadline')),180000);
+    function finish(error){clearTimeout(deadline);observer.disconnect();error?reject(error):resolve();}
+    observer.observe(surface,{attributes:true,attributeFilter:['data-assets']});
+    if(surface.dataset.assets!=='loading')finish();
+  });
+}
 async function ensureBoard(){
   if(!playing)return;
   if(preferences.view==='2d'||boardUnavailable||(isFriend()&&!friend.snapshot())){showFlat();return;}
-  if(board3d){activateBoard(board3d,false);return;}
   if(boardLoading)return boardLoading;
+  if(board3d){activateBoard(board3d,false);return;}
+  // Native play starts immediately on the same game state, not a second
+  // game or a source transformation injected by the packaging script.
+  if(nativeBoardStartup&&(!board||board!==board2d))showFlat();
   // Keep the existing flat board playable while the lazy module downloads.
   // Do not mark a renderer ready merely because the game snapshot arrived.
   $('match-screen').dataset.rendererState='loading';
@@ -70,7 +84,9 @@ async function ensureBoard(){
       // board above it until the constructor returns successfully.
       $('scene').hidden=false;$('loading').hidden=!$('flat-scene').hidden;
       board3d=createBoard($('scene'),selectSquare,unavailable);
-      if(!boardUnavailable)activateBoard(board3d,false);
+      if(nativeBoardStartup)await waitForBoardAssets($('scene'));
+      if(!boardUnavailable&&playing&&preferences.view==='3d'&&(!isFriend()||friend.snapshot()))activateBoard(board3d,false);
+      else $('scene').hidden=true;
     }catch(error){console.warn('3D board unavailable; using 2D',error);unavailable();}
     finally{boardLoading=null;}
   })();

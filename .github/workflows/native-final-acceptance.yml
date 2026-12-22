@@ -1,0 +1,149 @@
+name: Final native platform acceptance
+on:
+  push:
+    branches: [feature/mobile-final-acceptance]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  assets-and-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: arena
+          POSTGRES_PASSWORD: arena_native_ci_only
+          POSTGRES_DB: arena_native_contract
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arena -d arena_native_contract"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      NODE_ENV: test
+      APP_ORIGIN: http://127.0.0.1:5173
+      DATABASE_URL: postgresql://arena:arena_native_ci_only@127.0.0.1:5432/arena_native_contract
+      ARENA_NATIVE_CONTRACT_TEST: '1'
+      ARENA_NATIVE_CONTRACT_COMBINED: '1'
+      ARENA_RANKED_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: git rev-parse HEAD HEAD^{tree}
+      - run: sudo apt-get update -qq && sudo apt-get install -y blender python3-numpy
+      - run: npm ci
+      - run: npm run art:generate
+      - run: npm run art:validate
+      - run: npm run check
+      - run: npm test
+      - run: npm run build --workspace=@arena/api
+      - run: npm run db:migrate
+      - run: node --test tests/integration/native-contract.test.mjs
+      - run: npm run build:native --workspace=@arena/web
+      - run: npm run build:native-test --workspace=@arena/web
+      - run: npm run build:native-bridge-test --workspace=@arena/web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: acceptance-royal-models
+          path: apps/web/public/models/royal/
+          if-no-files-found: error
+          retention-days: 3
+  android:
+    needs: assets-and-contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: acceptance-royal-models
+          path: apps/web/public/models/royal/
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install exact SDK toolchain
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
+      - run: npm ci --prefix mobile
+      - run: npm run check --prefix mobile
+      - name: Sync debug bridge-test bundle
+        working-directory: mobile
+        run: node scripts/sync.mjs bundled android native-bridge-test
+      - name: Compile and test Android
+        working-directory: mobile/android
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - name: Inspect APK and enforce release gate
+        working-directory: mobile
+        run: |
+          java tests/CheckApk.java android/app/build/outputs/apk/debug/app-debug.apk
+          if npm run release:preflight; then
+            echo "Release unexpectedly enabled"
+            exit 1
+          fi
+          sha256sum android/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-debug-build-not-device-tested
+          path: |
+            mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            mobile/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            mobile/android/app/build/test-results/
+            mobile/android/app/build/reports/lint-results-debug.xml
+          if-no-files-found: error
+          retention-days: 7
+  apple:
+    needs: assets-and-contract
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compile and execute native Swift package tests
+        run: |
+          xcodebuild -version
+          swift --version
+          swift test --package-path mobile/ios
+      - name: Require compatible Xcode for the app
+        run: |
+          major="$(xcodebuild -version | awk 'NR==1 {split($2,a,".");print a[1]}')"
+          test "$major" -ge 27
+      - uses: actions/download-artifact@v7
+        with:
+          name: acceptance-royal-models
+          path: apps/web/public/models/royal/
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: npm ci --prefix mobile
+      - run: npm run check --prefix mobile
+      - name: Sync unsigned iOS debug bundle
+        working-directory: mobile
+        run: node scripts/sync.mjs bundled ios native-bridge-test
+      - name: Compile the actual iOS and iPadOS application
+        working-directory: mobile
+        run: |
+          xcodebuild -resolvePackageDependencies -project ios/App/App.xcodeproj -scheme App
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
