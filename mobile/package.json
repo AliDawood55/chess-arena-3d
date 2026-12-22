@@ -1,0 +1,31 @@
+{
+  "name": "royal-arena-native",
+  "private": true,
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=24.0.0",
+    "npm": ">=11"
+  },
+  "packageManager": "npm@11.13.0",
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/ios": "9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0",
+    "@resvg/resvg-js": "2.6.2",
+    "@types/node": "24.19.5",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check": "tsc && npm test",
+    "art": "node scripts/art.mjs",
+    "sync:android": "node scripts/sync.mjs bundled android",
+    "sync:ios": "node scripts/sync.mjs bundled ios",
+    "remote:android": "node scripts/sync.mjs remote android",
+    "remote:ios": "node scripts/sync.mjs remote ios",
+    "release:preflight": "node scripts/release.mjs"
+  }
+}
