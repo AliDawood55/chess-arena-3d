@@ -2,7 +2,16 @@
 // Native transport will be a separate, explicitly selected build profile.
 // Never take an API origin, credentials or transport override from a URL,
 // localStorage, user input or a remotely loaded configuration.
+import {createNativeTransport} from './native-api-transport.js';
 const API_PREFIX='/api/v1';
+// Vite's explicit build mode is the only selector. Remote web builds
+// never discover plugins or switch transports from URL/storage/globals.
+export const nativeTransportSelected=import.meta.env?.MODE==='native-test';
+let nativeTransport=null;
+export function installNativeTestExchange(exchange){
+ if(!nativeTransportSelected||nativeTransport)throw new Error('Native test transport installation denied');
+ nativeTransport=createNativeTransport(exchange);
+}
 const routePattern=/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*(?:\?[^#\s\\\x00-\x1f\x7f]*)?$/;
 const gameIdPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -42,6 +51,10 @@ export function apiFetch(path,{method='GET',headers,body,signal,timeoutMs=10000}
  const url=apiPath(path);
  if(!['GET','POST'].includes(method))throw new TypeError('Invalid API method');
  if(method==='GET'&&body!==undefined)throw new TypeError('GET cannot carry a body');
+ if(nativeTransportSelected){
+  if(!nativeTransport)return Promise.reject(new Error('Native test transport unavailable'));
+  return nativeTransport.request(path,{method,headers,body,signal,timeoutMs});
+ }
  const safeHeaders=new Headers(headers);
  if(safeHeaders.has('Authorization')||safeHeaders.has('Proxy-Authorization')||safeHeaders.has('Cookie')||safeHeaders.has('Origin')||safeHeaders.has('Sec-Fetch-Site'))throw new TypeError('Web authentication headers are browser managed');
  if(!safeHeaders.has('Accept'))safeHeaders.set('Accept','application/json');
@@ -50,9 +63,10 @@ export function apiFetch(path,{method='GET',headers,body,signal,timeoutMs=10000}
  return fetch(url,{method,headers:safeHeaders,...(body===undefined?{}:{body}),signal:signal??requestDeadline(timeoutMs),credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store'});
 }
 
-export function gameEventsSupported(){return typeof globalThis.EventSource==='function';}
+export function gameEventsSupported(){return nativeTransportSelected?!!nativeTransport?.eventsSupported():typeof globalThis.EventSource==='function';}
 export function openGameEvents(id){
  if(typeof id!=='string'||!gameIdPattern.test(id))throw new TypeError('Invalid game id');
  if(!gameEventsSupported())throw new Error('EventSource unavailable');
+ if(nativeTransportSelected)return nativeTransport.openEvents(id);
  return new EventSource(apiPath('/games/'+id+'/events'),{withCredentials:false});
 }

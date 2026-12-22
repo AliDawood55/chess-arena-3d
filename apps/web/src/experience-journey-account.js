@@ -18,7 +18,7 @@ function button(id,key,submit=false){
  const node=element('button',id,submit?'':'subtle');node.type=submit?'submit':'button';
  return {node,key};
 }
-export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,onReset,onReturnToLogin}){
+export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,onReset,onReturnToLogin,nativeMode=false}){
  let busy=false,resetMode='request',resetNotice='',changeNotice='',resetFinished=false,changeFinished=false,registering=false,accountBusy=false;
  const texts=[];
  function bind(node,key){texts.push({node,key});node.textContent=t(key);}
@@ -59,7 +59,7 @@ export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,o
  reset.dialog.append(requestForm,confirmForm,reset.status);
  const resetClose=addButton(reset.dialog,'account-reset-close','Close');
  const change=createDialog('account-change-dialog','Change password');
- bind(change.copy,'Changing your password signs out your other sessions. This device receives a new session.');
+ bind(change.copy,nativeMode?'Changing your password signs out all devices. Sign in again afterwards.':'Changing your password signs out your other sessions. This device receives a new session.');
  const changeForm=element('form','account-change-form');
  const oldPassword=field(changeForm,'account-current-password','Current password',{type:'password',autocomplete:'current-password',minLength:12,maxLength:256});
  const newPassword=field(changeForm,'account-new-password','New password',{type:'password',autocomplete:'new-password',minLength:12,maxLength:256});
@@ -112,7 +112,7 @@ export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,o
   const finished=resetFinished;clearReset();paint();
   if(finished||!getUser()&&!$('account-dialog').open)onReturnToLogin();
  });
- change.dialog.addEventListener('close',()=>{if(!change.dialog.open){clearChange();paint();}});
+ change.dialog.addEventListener('close',()=>{if(!change.dialog.open){const finished=changeFinished;clearChange();paint();if(nativeMode&&finished&&!getUser())onReturnToLogin();}});
  function failure(error,fallback){
   return error?.status===429?'Too many attempts. Try again later.':error?.status===503?'Account service temporarily unavailable. Please try again later.':fallback;
  }
@@ -155,7 +155,7 @@ export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,o
   try{
    const profile=await request('/auth/password/change','POST',{currentPassword:old,newPassword:next});
    if(getUser()?.id===current)onChanged(profile);
-   changeFinished=true;changeNotice='Password changed. Your other sessions were signed out.';
+   changeFinished=true;changeNotice=nativeMode?'Password changed. Sign in again with your new password.':'Password changed. Your other sessions were signed out.';
   }catch(error){
    if(error?.status===401)changeNotice='Current password is incorrect or your session expired. Sign in again if necessary.';
    else if(!error?.status||error.status>=500)changeNotice='The change result could not be confirmed. Try signing in with your new password before repeating the change.';

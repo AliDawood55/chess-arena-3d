@@ -98,3 +98,73 @@ https://developer.mozilla.org/en-US/docs/Web/API/EventSource/EventSource
 https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static
 https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch
 https://developer.apple.com/app-store/review/guidelines/
+
+
+## Native-test shared adapter (new implementation)
+
+This supersedes the earlier proposed direct WebView-fetch transport for the
+bundled profile. The default web path remains unchanged. Vite mode
+`native-test` is explicit and fails closed until a trusted composition root
+calls `installNativeTestExchange(exchange)` before the application modules
+start. No automatic global/plugin discovery, URL/environment host override,
+cookie extraction or production activation. On ordinary web builds the
+installation call is rejected. The native shell owner must implement and
+review the bridge before this build can sign in. Merely setting the Vite
+mode does not establish connectivity.
+
+The JS adapter calls a narrow injected exchange:
+- `request({requestId,operation,params,body,deadlineMs}) -> Promise<{status,body}>`
+  where body in the request is a JSON object or null, response body is
+  bounded serialized JSON or null for 204. requestId is bridge cancellation
+  identity, NOT a chess mutation id. Native validates each operation again,
+  maps it to its exact reviewed /api/v1/mobile path and method, pins HTTPS
+  configuration and handles credential attachment. params contains only
+  gameId, knownVersion, requestId for queue status, or limit/offset as
+  appropriate. No raw URL or arbitrary headers cross the interface.
+- `cancel(requestId)` cancels a request (best effort); native deadlines are
+  mandatory. JS rejects late responses, never auto-retries a mutation.
+- `openEvents({streamId,gameId},notify)` establishes a single authenticated
+  native SSE stream; `notify({type:'ready'})`,
+  `notify({type:'changed',version})`, or `notify({type:'error'})`.
+  `closeEvents(streamId)` must be idempotent, including cancellation before
+  asynchronous registration completes. No raw bytes, tokens or arbitrary
+  network events are surfaced. Existing room controller owns reconnect and
+  snapshot reconciliation. Native implementation owns parsing, heartbeat,
+  authentication and lifecycle cancellation. The separate bounded fetch SSE
+  adapter in PR #70 remains an unselected alternative, not a second stream.
+
+Operation map is the explicit table in apps/web/src/native-api-transport.js.
+It covers auth, profile/boards/leaderboard, private games, clock/move/resign,
+invite preview/redeem, matchmaking and game snapshots/players. Native login
+and register must securely persist refresh before returning only the public
+user profile as JSON (no token, family ID, or cookie). Native logout is a
+coordinator operation: native supplies its internal refresh proof to the
+server and clears local state. Logout-all, password change and deletion
+return 204 and require local session/vault cleanup; password change does
+not receive a replacement session. A rejected current-password proof is
+not automatically a terminal expired-session event. Password recovery
+remains local-mail-only on the server. Native-only account deletion is
+available in the transport map, but its explicit confirmation UI and
+vault integration are not yet enabled.
+
+The JS bridge filters known secret-bearing response keys, bounds JSON
+and rejects malformed envelopes, but **native must redact before crossing
+the bridge**. This is not a claim that an unreviewed native plugin is safe.
+Never implement generic HTTP, refresh-token retrieval, cookie export or
+a production bridge from this interface alone. Server authorization and
+existing rate limits are mandatory.
+
+Native SSE uses no URL token, native lifecycle hints suspend room polling
+and streams, and foreground/network return triggers an authoritative read.
+Native invitation redemption is never silently retried. The bundled local
+origin is not a public invitation domain, so sharing is disabled pending
+approved verified links. AI server moves and fair-play reports have no
+native route yet: return an explicit unavailable response, never fall back
+to web-cookie networking. Local bot behavior and ordinary web remain intact.
+
+Verification: unit tests exercise all 29 operation mappings, exact params,
+unsupported operations, credential-bearing responses, cancellation/deadline
+and event-source behavior with injected native contract fixtures. Existing
+web unit/browser suites remain mandatory. Actual Android/iOS native bridge
+and live backend tests remain blocked until reviewed composition and a
+trusted integration environment are available. No mobile/ changes or merge.

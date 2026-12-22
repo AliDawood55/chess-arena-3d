@@ -1,4 +1,4 @@
-import {apiFetch} from './api-client.js';
+import {apiFetch,nativeTransportSelected} from './api-client.js';
 import {t,errorKey} from './i18n.js';
 import { loadProgression, clearProgression } from './progression.js';
 import {paintAvatar,prepareAvatar} from './avatars.js';
@@ -168,8 +168,8 @@ $('logout-all').addEventListener('click',async()=>{
   finally{setBusy(false);}
 });
 security=createAccountSecurity({
- request,getUser:()=>user,isAccountBusy:()=>busy||avatarBusy||verifyBusy,
- onChanged(profile){epoch++;showAccount(profile);loadProgression();},
+ request,getUser:()=>user,isAccountBusy:()=>busy||avatarBusy||verifyBusy,nativeMode:nativeTransportSelected,
+ onChanged(profile){epoch++;showAccount(profile);if(profile)loadProgression();else $('profile-dialog').close();},
  async onReset(){
   if(!user)return;
   const current=++epoch;
