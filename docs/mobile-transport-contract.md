@@ -168,3 +168,8 @@ and event-source behavior with injected native contract fixtures. Existing
 web unit/browser suites remain mandatory. Actual Android/iOS native bridge
 and live backend tests remain blocked until reviewed composition and a
 trusted integration environment are available. No mobile/ changes or merge.
+
+Native room lifecycle transitions also increment an epoch: responses from
+before a suspend/network transition cannot clear the reconnect gate or
+apply an old snapshot. Duplicate lifecycle hints are ignored. The room
+controller must fetch a current authoritative snapshot before new moves.
