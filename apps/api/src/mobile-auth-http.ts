@@ -4,14 +4,25 @@ import {json} from 'express';
 import type {MobileSessions} from './mobile-sessions.js';
 import type {Accounts} from './accounts.js';
 import type {Database} from './database.js';
+import type {GameEvents} from './game-events.js';
 import {consume} from './http.js';
 
 // Test-only native HTTP contract. Native networking, not WebView fetch.
 // Origin absence is not authentication; credentials are always required.
 const paths=new Set(['/api/v1/mobile/auth/login','/api/v1/mobile/auth/refresh','/api/v1/mobile/auth/logout']);
 const parse=json({limit:'16kb',inflate:false,strict:true});
-export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileSessions){
+export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileSessions,events:GameEvents){
  return async(req:Request,res:Response)=>{
+  const stream=/^\/api\/v1\/mobile\/games\/([a-f0-9-]{36})\/events$/.exec(req.path);
+  if(stream&&req.originalUrl===req.path){
+   if(req.method!=='GET'){res.set('Allow','GET').status(405).json({message:'Method not allowed'});return;}
+   if(req.headers.cookie!==undefined||req.headers.origin!==undefined||req.headers['sec-fetch-site']!==undefined){res.status(403).json({message:'Native transport required'});return;}
+   try{
+    if(!await consume(db,'native-stream:'+ (req.ip||req.socket.remoteAddress||'unknown'),24,60)){res.status(429).json({message:'Too many requests'});return;}
+    await events.open(req,res,stream[1],true);
+   }catch(error){if(!res.headersSent&&!res.destroyed&&!res.writableEnded){const status=error instanceof HttpException?error.getStatus():503;res.status(status).json({message:status===401?'Sign in again':status===404?'Game not found':'Live updates unavailable'});}}
+   return;
+  }
   if(!paths.has(req.path)||req.originalUrl!==req.path){res.status(404).json({message:'Not found'});return;}
   if(req.method!=='POST'){res.set('Allow','POST').status(405).json({message:'Method not allowed'});return;}
   if(req.headers.origin!==undefined||req.headers['sec-fetch-site']!==undefined||req.headers.cookie!==undefined||req.headers.authorization!==undefined){
