@@ -47,3 +47,16 @@ and APK digest belong to the old reviewed snapshot, not this branch.
 
 No publishing, release artifact, live database or paid service is
 configured. A failed or missing required check must remain visible.
+
+## First acceptance run — toolchain setup corrections
+
+Run 51187752089 passed the shared native API contract and all three
+engine-free builds. Android stopped before compilation because sdkmanager
+was absent. Apple stopped at SwiftPM manifest resource discovery; the runner
+reported Xcode 26.6. Pin SDK provisioning to the reviewed setup-android
+revision, verify SDK 37 and Build Tools 37.0.0, and restrict SwiftPM to its
+intended native library files (not app resources). Swift core tests run
+independently of the full app toolchain. The app job explicitly selects an
+installed Xcode 27 or newer and fails visibly if none is available. No
+Android or Apple compilation success is claimed for the first run. Do not
+relax release protections or merge before the applicable acceptance gates.

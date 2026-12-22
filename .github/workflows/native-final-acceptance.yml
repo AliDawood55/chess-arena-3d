@@ -80,8 +80,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install exact SDK toolchain
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
+      # Pin the SDK setup action; the observed Linux runner has no sdkmanager.
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: 'platform-tools platforms;android-37 build-tools;37.0.0'
+      - name: Verify exact SDK toolchain
+        run: |
+          sdkmanager --version
+          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/aapt2"
       - run: npm ci --prefix mobile
       - run: npm run check --prefix mobile
       - name: Sync debug bridge-test bundle
@@ -109,10 +116,9 @@ jobs:
             mobile/android/app/build/reports/lint-results-debug.xml
           if-no-files-found: error
           retention-days: 7
-  apple:
-    needs: assets-and-contract
+  apple-core:
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -122,10 +128,33 @@ jobs:
           xcodebuild -version
           swift --version
           swift test --package-path mobile/ios
-      - name: Require compatible Xcode for the app
+  apple-app:
+    needs: [assets-and-contract, apple-core]
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Select installed compatible Xcode
+        shell: bash
         run: |
-          major="$(xcodebuild -version | awk 'NR==1 {split($2,a,".");print a[1]}')"
-          test "$major" -ge 27
+          set -euo pipefail
+          selected=''
+          for app in /Applications/Xcode*.app; do
+            test -d "$app/Contents/Developer" || continue
+            version="$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version | awk 'NR==1 {split($2,a,".");print a[1]}')"
+            if [[ "$version" =~ ^[0-9]+$ ]] && [ "$version" -ge 27 ]; then
+              selected="$app/Contents/Developer"
+              break
+            fi
+          done
+          if [ -z "$selected" ]; then
+            echo "::error::No supported Xcode 27 or later installed on this public runner. Apple app compilation remains blocked; do not lower the gate."
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$selected" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$selected" xcodebuild -version
       - uses: actions/download-artifact@v7
         with:
           name: acceptance-royal-models
