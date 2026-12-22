@@ -31,8 +31,8 @@ jobs:
       ARENA_DISPOSABLE_LOAD: '1'
       ARENA_LOAD_POOL_SIZE: ${{ matrix.pool }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: npm ci
@@ -49,7 +49,7 @@ jobs:
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Retain aggregate measurement report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: multi-room-pool-${{ matrix.pool }}
           path: ${{ runner.temp }}/arena-load-${{ matrix.pool }}.json
