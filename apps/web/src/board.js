@@ -311,6 +311,8 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  renderer.domElement.addEventListener('webglcontextrestored',()=>{
   contextLost=false;invalidateGeometry();requestFrame();
  });
+ // Reframe on a clock/side change without reallocating the drawing buffer.
+ const size=new THREE.Vector2();
  const resize=()=>{
   const w=host.clientWidth,h=host.clientHeight;
   if(!w||!h)return;
@@ -320,14 +322,16 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   overlay.invalidate();
   controls.update();
   controls.saveState();
-  renderer.setSize(w,h,false);
+  renderer.getSize(size);
+  if(size.x!==w||size.y!==h)renderer.setSize(w,h,false);
   requestFrame();
  };
  new ResizeObserver(resize).observe(host);
  function applyPreferences(){
   const low=preferences.quality==='low';
   const cap=low?1:preferences.quality==='high'?2:matchMedia('(pointer:coarse)').matches?1.25:1.5;
-  renderer.setPixelRatio(Math.min(devicePixelRatio,cap));
+  const ratio=Math.min(devicePixelRatio,cap);
+  if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled=!low;
   daylight.visible=!low;
   invalidateShadows();

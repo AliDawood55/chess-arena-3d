@@ -543,5 +543,16 @@ export const arabic={
   "Daily report limit reached.": "تم بلوغ الحد اليومي للبلاغات.",
   "Report a completed match within 30 days.": "يمكن الإبلاغ عن مباراة مكتملة خلال 30 يومًا.",
   "Could not submit report. Try again.": "تعذر إرسال البلاغ. حاول مجددًا.",
-  "Ranked access is temporarily restricted.": "الدخول إلى المنافسات مقيّد مؤقتًا."
+  "Ranked access is temporarily restricted.": "الدخول إلى المنافسات مقيّد مؤقتًا.",
+  "Arena navigation": "التنقل في الساحة",
+  "Play": "العب",
+  "My games": "مبارياتي",
+  "Collection": "المجموعة",
+  "Match layout": "تخطيط المباراة",
+  "Immersive": "غامر",
+  "Competitive": "تنافسي",
+  "Competitive keeps move history beside the board or below it on small screens.": "يعرض التخطيط التنافسي سجل النقلات بجانب الرقعة أو أسفلها على الشاشات الصغيرة.",
+  "Move history": "سجل النقلات",
+  "Moves will appear here.": "ستظهر النقلات هنا.",
+  "Game menu": "قائمة المباراة"
 };
