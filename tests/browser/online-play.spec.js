@@ -87,6 +87,18 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   const move=await white.request.post(origin+gamePath+'/moves',{headers:{Origin:origin},data:{from:'e2',to:'e4',expectedVersion:ga.version,clientMoveId:randomUUID()}});
   expect(move.status()).toBe(200);
   for(const page of [pa,pb])await expect(page.locator('#moves')).toContainText('e4');
+  const gameURL=origin+gamePath;
+  const failSnapshot=route=>route.fulfill({status:503,contentType:'application/json',body:'{}'});
+  const failedRead=pa.waitForResponse(r=>r.url()===gameURL&&r.request().method()==='GET'&&r.status()===503,{timeout:30000});
+  await pa.route(gameURL,failSnapshot);
+  await failedRead;
+  await expect(pa.locator('#match-notice')).toContainText('Reconnecting…');
+  await pa.unroute(gameURL,failSnapshot);
+  const recoveredRead=pa.waitForResponse(r=>r.url()===gameURL&&r.request().method()==='GET'&&r.status()===200,{timeout:30000});
+  await pa.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await recoveredRead;
+  await expect(pa.locator('#match-notice')).not.toContainText('Reconnecting…');
+  await expect(pa.locator('#moves')).toContainText('e4');
   await pb.reload();
   await expect(pb.locator('#match-screen')).toBeVisible();
   await expect(pb.locator('#moves')).toContainText('e4');

@@ -80,7 +80,8 @@ async function verifyEmail(confirm){
 $('verify-request').addEventListener('click',()=>void verifyEmail(false));
 $('verify-confirm').addEventListener('click',()=>void verifyEmail(true));
 $('profile-dialog').addEventListener('close',()=>{$('verify-token').value='';});
-function error(message=''){$('auth-error').textContent=t(message);$('auth-error').hidden=!message;}
+let formError='';
+function error(message=''){formError=message;$('auth-error').textContent=t(formError);$('auth-error').hidden=!formError;}
 const validation={
   username:'Use 3–24 English letters, numbers or underscores.',
   email:'Enter a valid email address.',
@@ -89,23 +90,35 @@ const validation={
 for(const [id,key] of Object.entries(validation)){
   const input=$(id);
   input.addEventListener('invalid',()=>input.setCustomValidity(t(key)));
-  input.addEventListener('input',()=>input.setCustomValidity(''));
+  input.addEventListener('input',()=>{input.setCustomValidity('');if(!busy&&formError)error();});
 }
-function setMode(next){
-  for(const id of Object.keys(validation))$(id).setCustomValidity('');
-  mode=next;const registering=mode==='register';
+function describeForm(){
+  const registering=mode==='register';
   $('auth-heading').textContent=registering?t('Join the Arena'):t('Welcome back');
   $('auth-description').textContent=registering?t('Create a player account. Passwords must contain at least 12 characters.'):t('Sign in to your Arena account.');
   $('username-field').hidden=!registering;$('username').required=registering;
   $('password').autocomplete=registering?'new-password':'current-password';
-  $('auth-submit').textContent=registering?t('Create account'):t('Sign in');
+  $('auth-submit').textContent=t(busy?(registering?'Creating account…':'Signing in…'):(registering?'Create account':'Sign in'));
   $('auth-switch').textContent=registering?t('Already registered? Sign in'):t('Create an account');
-  $('password').value='';error();
 }
+function setMode(next){
+  for(const id of Object.keys(validation))$(id).setCustomValidity('');
+  mode=next;describeForm();$('password').value='';error();
+}
+window.addEventListener('arena:language',()=>{
+  describeForm();error(formError);
+  for(const [id,key] of Object.entries(validation))if($(id).validity.customError)$(id).setCustomValidity(t(key));
+});
 function open(next){
   if(busy||$('account-dialog').open)return;setMode(next);$('account-dialog').showModal();(mode==='register'?$('username'):$('email')).focus();
 }
-function setBusy(value){busy=value;for(const id of ['auth-submit','auth-switch','auth-close','sign-out','sign-in','sign-up'])$(id).disabled=value;}
+function setBusy(value){
+  busy=value;
+  $('account-form').setAttribute('aria-busy',String(value));
+  for(const id of ['auth-submit','auth-switch','auth-close','sign-out','sign-in','sign-up'])$(id).disabled=value;
+  for(const id of Object.keys(validation))$(id).readOnly=value;
+  describeForm();
+}
 window.addEventListener('arena:request-auth',e=>open(e.detail?.mode==='register'?'register':'login'));
 $('sign-in').addEventListener('click',()=>open('login'));
 $('sign-up').addEventListener('click',()=>open('register'));
@@ -119,7 +132,7 @@ $('account-form').addEventListener('submit',async event=>{
   if(mode==='register')body.username=$('username').value;
   const current=++epoch;setBusy(true);error();
   try{const profile=await request('/auth/'+mode,'POST',body);if(current===epoch){showAccount(profile);$('account-dialog').close();$('account-form').reset();}}
-  catch(e){error(e.status?errorKey(e):'Could not reach the account service. Please try again.');}
+  catch(e){error(e.status===429?'Too many attempts. Try again later.':e.status?errorKey(e):'Could not reach the account service. Please try again.');}
   finally{$('password').value='';setBusy(false);}
 });
 $('profile').addEventListener('click',()=>{

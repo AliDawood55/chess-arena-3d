@@ -17,5 +17,10 @@ export const journeyArabic = {
   "Open your profile to verify your email, or choose Casual play.": "افتح ملفك الشخصي لتأكيد بريدك الإلكتروني، أو اختر اللعب الودي.",
   "Choose Casual play while ranked access is unavailable.": "اختر اللعب الودي ما دام اللعب المصنّف غير متاح.",
   "Check recent games before starting another search.": "تحقق من مبارياتك الأخيرة قبل بدء بحث آخر.",
-  "Cancellation could not be confirmed. Check recent games before starting another search.": "تعذر تأكيد الإلغاء. تحقق من مبارياتك الأخيرة قبل بدء بحث آخر."
+  "Cancellation could not be confirmed. Check recent games before starting another search.": "تعذر تأكيد الإلغاء. تحقق من مبارياتك الأخيرة قبل بدء بحث آخر.",
+  "Match unavailable. Open your recent games.": "المباراة غير متاحة. افتح مبارياتك الأخيرة.",
+  "Connection interrupted. Checking the saved match before another action.": "انقطع الاتصال. جارٍ التحقق من حالة المباراة المحفوظة قبل إجراء آخر.",
+  "You are offline. Reconnect before playing a move or pressing the clock.": "أنت غير متصل. أعد الاتصال قبل تنفيذ نقلة أو ضغط الساعة.",
+  "Creating account…": "جارٍ إنشاء الحساب…",
+  "Signing in…": "جارٍ تسجيل الدخول…"
 };
