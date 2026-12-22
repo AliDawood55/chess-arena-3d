@@ -8,3 +8,7 @@ POST /api/v1/mobile/auth/logout: JSON refreshToken; 204; valid-format unknown pr
 No automatic retry of login/refresh; ambiguous refresh requires reauthentication. Server-side replay revocation is unchanged. Login shares the web account IP budget and identity/hash limits; refresh/logout share a separate IP budget. All responses use the existing no-store and admission protections.
 
 Still gated: authenticated game routes, exact bundled-origin policy, native SSE endpoint, TLS staging, device verification and owner approval. No deployment or mobile/ changes.
+
+## Centralized native request admission
+
+The loopback native dispatcher validates direct peer address, header names and multiplicity, bounded target/body declarations, content encoding and conditional snapshot versions before calling business handlers. No proxy or browser credential context is accepted. The bounded JSON parser and all existing authorization checks remain required. Unit regressions exercise the policy independently of the network; existing native API tests verify the normal route contracts. The web boundary is unchanged. This is not production activation.

@@ -12,6 +12,7 @@ import {nativeGameHandler} from './mobile-game-http.js';
 import {nativeAccountHandler} from './mobile-account-http.js';
 import type {Progression} from './progression.js';
 import {nativeMatchmakingHandler} from './mobile-matchmaking-http.js';
+import {admitNativeRequest} from './mobile-request-envelope.js';
 import type {Matchmaking} from './matchmaking.js';
 
 // Test-only native HTTP contract. Native networking, not WebView fetch.
@@ -23,6 +24,7 @@ export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileS
  const queueHandler=nativeMatchmakingHandler(db,sessions,matchmaking);
  const accountHandler=nativeAccountHandler(db,accounts,sessions,progression,games);
  return async(req:Request,res:Response)=>{
+  if(!admitNativeRequest(req,res))return;
   const stream=/^\/api\/v1\/mobile\/games\/([a-f0-9-]{36})\/events$/.exec(req.path);
   if(stream&&req.originalUrl===req.path){
    if(req.method!=='GET'){res.set('Allow','GET').status(405).json({message:'Method not allowed'});return;}
