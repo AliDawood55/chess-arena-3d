@@ -1,0 +1,538 @@
+{
+  "id": null,
+  "uid": "arena-overview",
+  "title": "Chess Arena - API overview",
+  "tags": [
+    "arena",
+    "local-staging"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Healthy scrape targets",
+      "type": "stat",
+      "description": "Healthy targets, not a configured replica-count guarantee.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "arena-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(up{job=\"arena-api\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "arena-prometheus"
+          },
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 2,
+      "title": "HTTP completed requests / s",
+      "type": "timeseries",
+      "description": "SSE lifetimes are excluded.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "arena-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(arena_http_requests_total{job=\"arena-api\",route!=\"game_events\",status!=\"aborted\"}[2m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "arena-prometheus"
+          },
+          "legendFormat": "__auto",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "HTTP p95 by route",
+      "type": "timeseries",
+      "description": "Bucket estimates; sparse routes can have no data.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "arena-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by (le,route)(rate(arena_http_request_duration_seconds_bucket{job=\"arena-api\"}[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "arena-prometheus"
+          },
+          "legendFormat": "__auto",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "HTTP 5xx / s",
+      "type": "timeseries",
+      "description": "API responses only; excludes NGINX errors.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "arena-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (route)(rate(arena_http_requests_total{job=\"arena-api\",status=\"5xx\"}[2m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "arena-prometheus"
+          },
+          "legendFormat": "__auto",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "PostgreSQL pool waiting",
+      "type": "timeseries",
+      "description": "Ordinary pool; LISTEN connection excluded.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "arena-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "arena_db_pool_waiting{job=\"arena-api\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "arena-prometheus"
+          },
+          "legendFormat": "__auto",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "PostgreSQL pool connections",
+      "type": "timeseries",
+      "description": "Per replica.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "arena-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "arena_db_pool_connections{job=\"arena-api\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "arena-prometheus"
+          },
+          "legendFormat": "__auto",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Active SSE connections",
+      "type": "timeseries",
+      "description": "Pending and active subscriptions.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "arena-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "arena_sse_subscriptions{job=\"arena-api\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "arena-prometheus"
+          },
+          "legendFormat": "__auto",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "HTTP requests in flight",
+      "type": "timeseries",
+      "description": "Includes SSE.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "arena-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "arena_http_inflight{job=\"arena-api\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "arena-prometheus"
+          },
+          "legendFormat": "__auto",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Process memory RSS",
+      "type": "timeseries",
+      "description": "Resident process memory.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "arena-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "arena_process_rss_bytes{job=\"arena-api\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "arena-prometheus"
+          },
+          "legendFormat": "__auto",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Event loop lifetime p99",
+      "type": "timeseries",
+      "description": "Lifetime p99, not a rolling percentile.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "arena-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "arena_event_loop_delay_p99_seconds{job=\"arena-api\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "arena-prometheus"
+          },
+          "legendFormat": "__auto",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "SSE notifications / s",
+      "type": "timeseries",
+      "description": "Frames accepted by the writer, not browser receipts.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "arena-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance)(rate(arena_sse_changed_sent_total{job=\"arena-api\"}[2m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "arena-prometheus"
+          },
+          "legendFormat": "__auto",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "title": "Admission rejected / s",
+      "type": "timeseries",
+      "description": "Bounded API admission.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "arena-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance)(rate(arena_http_admission_rejected_total{job=\"arena-api\"}[2m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "arena-prometheus"
+          },
+          "legendFormat": "__auto",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    }
+  ]
+}

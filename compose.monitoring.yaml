@@ -1,0 +1,81 @@
+# Optional overlay for compose.distributed.yaml, never public deployment.
+# Secrets live outside the repository; see docs/monitoring-stack.md.
+services:
+  api:
+    environment:
+      ARENA_MONITORING_TOKEN_FILE: /run/secrets/metrics_token
+    secrets:
+      - metrics_token
+    networks:
+      backend: {}
+      monitoring: {}
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=256MB
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/rules.yml:/etc/prometheus/arena-rules.yml:ro
+      - monitoring_prometheus:/prometheus
+    secrets:
+      - metrics_token
+    networks: [monitoring, dashboard]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 0.5
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  grafana:
+    image: grafana/grafana:13.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: arena-operator
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_SECURITY_DISABLE_GRAVATAR: 'true'
+      GF_SECURITY_ALLOW_EMBEDDING: 'false'
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_AUTH_BASIC_ENABLED: 'true'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_USERS_ALLOW_ORG_CREATE: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_SERVER_ROOT_URL: http://127.0.0.1:3001/
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ./deploy/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/monitoring/grafana/dashboards:/var/lib/arena-dashboards:ro
+      - monitoring_grafana:/var/lib/grafana
+    secrets:
+      - grafana_password
+    networks: [dashboard]
+    depends_on:
+      prometheus:
+        condition: service_started
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 0.5
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+networks:
+  monitoring:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.43.0/24
+  dashboard: {}
+volumes:
+  monitoring_prometheus:
+  monitoring_grafana:
+secrets:
+  metrics_token:
+    file: ${ARENA_MONITORING_SECRET_DIR:?Set ARENA_MONITORING_SECRET_DIR outside the repository}/metrics-token
+  grafana_password:
+    file: ${ARENA_MONITORING_SECRET_DIR:?Set ARENA_MONITORING_SECRET_DIR outside the repository}/grafana-password
