@@ -317,3 +317,21 @@ and signing identities; no association is published by this change.
 The backend pin in both shared workflows advances to c46d67a, the
 isolated loopback TLS test harness. See docs/native-device-test.md on
 PR #70. This is not production activation.
+
+
+### Link lifetime and account transitions
+
+The inbox now checks an absolute wall-clock deadline on offer, read and
+take, in addition to its cleanup timer. A suspended WebView cannot
+deliver an expired inbox entry merely because its timer did not run.
+The deadline starts before fingerprinting, and delayed fingerprint
+completion does not extend it. Fixed token/UUID lengths also reject
+trailing line breaks. Leaving or changing an existing authenticated
+account clears pending renderer links and verification state; a guest
+signing in can still complete an explicitly received link. Server expiry
+and single-use checks remain authoritative. Tests use a controlled
+clock to exercise the delayed-timer and delayed-digest cases.
+
+The two shared workflows now pin backend 9876122, which centralizes
+native request admission before database-backed business operations.
+The new tests and latest combined workflow must pass before acceptance.

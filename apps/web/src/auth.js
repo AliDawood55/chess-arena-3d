@@ -41,6 +41,11 @@ window.addEventListener('arena:language',()=>{
   if($('profile-dialog').open)loadProgression();
 });
 function showAccount(profile,message){
+  // Guest-to-account sign-in may be the explicit continuation of a link.
+  // An existing account leaving or changing identity must discard links.
+  if(user&&user.id!==profile?.id){
+    nativeLinkInbox.clear();pendingVerification=null;accountLink=null;
+  }
   user=profile;
   avatarMessage();verifyMessage();$('verify-token').value='';
   clearProgression();

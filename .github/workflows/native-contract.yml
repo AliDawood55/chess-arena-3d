@@ -41,14 +41,14 @@ jobs:
       - name: Checkout pinned native backend for contract verification
         uses: actions/checkout@v7
         with:
-          ref: fabeb787d32454871ede8a4be33387846aee2ab9
+          ref: 98761221f79fb1c27e1b43244a740bdafa97226e
           path: .native-backend-test
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Verify exact backend revision
-        run: test "$(git -C .native-backend-test rev-parse HEAD)" = fabeb787d32454871ede8a4be33387846aee2ab9
+        run: test "$(git -C .native-backend-test rev-parse HEAD)" = 98761221f79fb1c27e1b43244a740bdafa97226e
       - name: Install and build real API
         working-directory: .native-backend-test
         run: |
