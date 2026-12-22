@@ -7,7 +7,7 @@
   <header class="topbar">
     <div class="brand"><span class="brand-icon" aria-hidden="true">&#9812;</span><div class="brand-copy"><span class="eyebrow">CHESS ARENA</span><strong>Royal Edition<span>.</span></strong></div></div>
     <section class="account-bar" aria-label="Player account">
-      <div class="account-identity"><span id="account-avatar" class="account-avatar" aria-hidden="true">G</span><div><strong id="account-name">Guest player</strong><span id="account-state" class="muted" aria-live="polite">Checking your session…</span></div></div>
+      <div class="account-identity"><span id="account-avatar" class="account-avatar" aria-hidden="true">G</span><div><strong id="account-name" dir="auto">Guest player</strong><span id="account-state" class="muted" aria-live="polite">Checking your session…</span></div></div>
       <div class="account-actions"><button class="subtle" data-preferences aria-label="Game preferences" title="Game preferences"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg></button><button id="leaderboard-open" class="subtle" type="button">Leaderboard</button><button id="sign-in" class="subtle" type="button">Sign in</button><button id="sign-up" type="button">Create account</button><button id="profile" class="subtle" type="button" hidden>My profile</button><button id="sign-out" class="subtle" type="button" hidden>Sign out</button></div>
     </section>
   </header>
@@ -28,7 +28,7 @@
     <div class="section-heading"><div><span class="eyebrow">PLAY</span><h2 id="mode-heading" tabindex="-1">Choose a match</h2></div><span class="section-note"></span></div>
     <div class="time-setup">
       <label>Local &amp; AI clock <select id="local-mode"><option value="off">No clock</option><option value="manual">Manual clock</option><option value="automatic">Automatic clock</option></select></label>
-      <label id="local-preset-wrap" hidden>Time per side <select id="local-preset"><option>3+0</option><option selected>5+0</option><option>10+0</option><option>15+10</option></select></label>
+      <label id="local-preset-wrap" hidden>Time per side <select id="local-preset" dir="ltr"><option>3+0</option><option selected>5+0</option><option>10+0</option><option>15+10</option></select></label>
       <span id="clock-help">Set private match clocks when you create an invitation.</span>
     </div>
     <section class="mode-grid" aria-label="Game modes">
@@ -74,7 +74,8 @@
   </section>
   <section id="match-screen" class="match-screen" aria-label="Chess match" hidden>
     <div id="scene" tabindex="0" role="application" aria-label="Chessboard. Use arrows to move, Enter to select and Escape to clear."></div>
-    <div id="flat-scene" hidden><div class="flat-shell"><div class="flat-playfield"><div class="flat-capture-tray" data-captured-color="b" role="group" aria-label="Captured black pieces"></div><div id="flat-grid" role="grid" aria-label="2D chessboard. Use arrow keys to navigate and Enter or Space to play."></div><div class="flat-capture-tray" data-captured-color="w" role="group" aria-label="Captured white pieces"></div></div><p id="flat-note" role="status" hidden></p></div></div>
+    <div id="flat-scene" hidden><div class="flat-shell"><div class="flat-playfield"><div class="flat-capture-tray" data-captured-color="b" role="group" aria-label="Captured black pieces"></div><div id="flat-grid" dir="ltr" role="grid" aria-label="2D chessboard. Use arrow keys to navigate and Enter or Space to play."></div><div class="flat-capture-tray" data-captured-color="w" role="group" aria-label="Captured white pieces"></div></div><p id="flat-note" role="status" hidden></p></div></div>
+    <span id="clock-status" class="capture-status" role="status" aria-atomic="true"></span>
     <span id="capture-status" class="capture-status" aria-live="polite"></span>
     <output id="square-info" aria-live="polite"></output>
     <span id="asset-status" hidden></span>
@@ -88,7 +89,7 @@
         <svg viewBox="0 0 24 24"><path d="M2 6l5 4 5-8 5 8 5-4-3 13H5zM5 16h14"/></svg>
         <span id="turn-chip" role="status" tabindex="-1">White to move</span>
         <div id="seats" hidden><span id="seat-w"></span><span id="seat-b"></span></div>
-        <div id="match-clocks" role="group" aria-label="Match clocks" hidden><button class="clock-value" id="white-clock-box" type="button" aria-label="White chess clock" disabled><span id="white-seat">White</span> <span id="white-clock" role="timer" aria-label="White time">—</span><span class="clock-press-label" hidden>PRESS</span></button><button class="clock-value" id="black-clock-box" type="button" aria-label="Black chess clock" disabled><span id="black-seat">Black</span> <span id="black-clock" role="timer" aria-label="Black time">—</span><span class="clock-press-label" hidden>PRESS</span></button></div>
+        <div id="match-clocks" role="group" aria-label="Match clocks" hidden><button class="clock-value" id="white-clock-box" type="button" aria-label="White chess clock" disabled><span id="white-seat">White</span> <span id="white-clock" role="timer" aria-live="off" aria-label="White time">—</span><span class="clock-press-label" hidden>PRESS</span></button><button class="clock-value" id="black-clock-box" type="button" aria-label="Black chess clock" disabled><span id="black-seat">Black</span> <span id="black-clock" role="timer" aria-live="off" aria-label="Black time">—</span><span class="clock-press-label" hidden>PRESS</span></button></div>
       </div>
       <div id="local-actions">
         <button id="undo" aria-label="Undo" title="Undo">
@@ -108,8 +109,8 @@
         <button class="subtle" id="close-panel" aria-label="Close settings" autofocus>×</button>
       </div>
         <div class="match-state"><h2 id="status" aria-live="polite">White to move</h2><p id="detail" class="muted">Choose a piece to see legal moves.</p></div>
-        <div class="player-strip"><span class="player-mark light-mark" aria-hidden="true">&#9812;</span><div><span>WHITE</span><strong id="white-player">White</strong></div><span id="white-turn" class="active-turn" hidden>TURN</span></div>
-        <div class="player-strip"><span class="player-mark dark-mark" aria-hidden="true">&#9818;</span><div><span>BLACK</span><strong id="black-player">Black</strong></div><span id="black-turn" class="active-turn" hidden>TURN</span></div>
+        <div class="player-strip"><span class="player-mark light-mark" aria-hidden="true">&#9812;</span><div><span>WHITE</span><strong id="white-player" dir="auto">White</strong></div><span id="white-turn" class="active-turn" hidden>TURN</span></div>
+        <div class="player-strip"><span class="player-mark dark-mark" aria-hidden="true">&#9818;</span><div><span>BLACK</span><strong id="black-player" dir="auto">Black</strong></div><span id="black-turn" class="active-turn" hidden>TURN</span></div>
         <div class="controls"><div id="difficulty-controls" hidden><label for="difficulty">Bot difficulty</label><select id="difficulty" disabled><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select><p id="bot-engine" class="muted" aria-live="polite" hidden></p></div></div>
         <section id="friend-controls" class="friend-controls" hidden>
           <span class="eyebrow">PRIVATE FRIEND MATCH</span><p class="muted">Signed-in players only. Casual games, no ranking points.</p>
@@ -117,11 +118,11 @@
           <div id="friend-time-options"><label for="friend-time-control">Time control</label><select id="friend-time-control"><option value="untimed">No clock</option><option value="3+0">Blitz · 3 min, no increment</option><option value="3+2">Blitz · 3 min + 2 sec</option><option value="5+0">Blitz · 5 min, no increment</option><option value="5+3">Blitz · 5 min + 3 sec</option><option value="10+0">Rapid · 10 min, no increment</option><option value="10+5">Rapid · 10 min + 5 sec</option><option value="15+0">Rapid · 15 min, no increment</option><option value="15+10">Rapid · 15 min + 10 sec</option></select><div id="friend-clock-mode-options" hidden><label for="friend-clock-mode">Clock operation</label><select id="friend-clock-mode"><option value="manual" selected>Manual — move, then press your clock</option><option value="automatic">Automatic — switch after each move</option></select><p class="muted">In manual mode your clock keeps running after your move until you press it. Your opponent cannot move before the handoff. Losing all time ends the game, subject to the casual insufficient-material draw rule.</p></div><p class="muted">The first clock starts when your friend joins. Clocks run during disconnections and animations; for faster play choose 2D or disable motion.</p></div>
           <p id="friend-clock-summary" class="muted" hidden></p>
           <button id="create-match" type="button">Create private match</button><button id="join-match" type="button" hidden>Accept invitation</button>
-          <div id="share-match" class="friend-share" hidden><label for="invite-link">Invitation link · expires in 30 min</label><input id="invite-link" readonly/><button id="copy-link" class="subtle" type="button">Copy invitation</button><a id="whatsapp-share" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a><p class="muted">Both players need access to the same game server. Localhost links only work on this computer.</p></div>
+          <div id="share-match" class="friend-share" hidden><label for="invite-link">Invitation link · expires in 30 min</label><input id="invite-link" dir="ltr" readonly/><button id="copy-link" class="subtle" type="button">Copy invitation</button><a id="whatsapp-share" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a><p class="muted">Both players need access to the same game server. Localhost links only work on this computer.</p></div>
           <button id="load-matches" class="subtle" type="button">Load my matches</button><select id="recent-matches" aria-label="Recent friend matches"><option value="">Select a previous match</option></select>
           <button id="resign-match" class="subtle" type="button" hidden>Resign</button><p id="friend-message" class="muted" aria-live="polite"></p>
         </section>
-        <section class="history"><div class="history-title"><span>MOVE HISTORY</span><span id="count">0</span></div><ol id="moves"></ol></section>
+        <section class="history"><div class="history-title"><span>MOVE HISTORY</span><span id="count">0</span></div><ol id="moves" dir="ltr"></ol></section>
 
       <button id="export-pgn" class="subtle" type="button" disabled>Download PGN</button><p id="export-note" class="muted" role="status"></p>
       <button data-preferences class="subtle">Board, sound and motion</button><p id="renderer-note" class="muted" role="status" hidden></p><div class="view-actions"><button id="camera" class="subtle">Reset view</button><button id="fullscreen" class="subtle" aria-pressed="false">Full screen</button></div>
@@ -136,10 +137,10 @@
     <p id="board-collection-earning" class="muted"></p>
     <p id="board-collection-status" role="status"></p>
     <button id="board-collection-sign-in" type="button">Sign in to unlock boards</button>
-    <section class="collection-preview" aria-labelledby="collection-preview-title"><div id="collection-preview-board" class="collection-preview-board" aria-hidden="true"></div><div class="collection-preview-copy"><span class="eyebrow">DESIGN PREVIEW</span><h3 id="collection-preview-title">Royal Ivory</h3><label for="collection-preview-select">Preview any design</label><select id="collection-preview-select"></select><p id="collection-preview-description" class="muted"></p><p id="collection-preview-state"></p><p class="muted">Illustrative 2D preview. Your equipped board and current match stay unchanged until you equip an unlocked design.</p><button id="collection-preview-equip" type="button" class="subtle" disabled>Equip board</button></div></section>
+    <section class="collection-preview" aria-labelledby="collection-preview-title"><div id="collection-preview-board" dir="ltr" class="collection-preview-board" aria-hidden="true"></div><div class="collection-preview-copy"><span class="eyebrow">DESIGN PREVIEW</span><h3 id="collection-preview-title">Royal Ivory</h3><label for="collection-preview-select">Preview any design</label><select id="collection-preview-select"></select><p id="collection-preview-description" class="muted"></p><p id="collection-preview-state"></p><p class="muted">Illustrative 2D preview. Your equipped board and current match stay unchanged until you equip an unlocked design.</p><button id="collection-preview-equip" type="button" class="subtle" disabled>Equip board</button></div></section>
     <div id="board-collection-grid" class="collection-grid"></div>
   </dialog>
-  <dialog id="result-dialog" aria-labelledby="result-title" aria-describedby="result-reason">
+  <dialog id="result-dialog" aria-modal="true" aria-labelledby="result-title" aria-describedby="result-reason">
     <div class="result-crown" aria-hidden="true">♛</div>
     <h2 id="result-title"></h2><p id="result-reason"></p>
     <button id="again">Play again</button>
@@ -152,6 +153,7 @@
     <form method="dialog">
       <span class="eyebrow">ON THIS DEVICE</span>
       <h2 id="pref-title">Game preferences</h2>
+      <label>Language<select name="language"><option value="en" lang="en">English</option><option value="ar" lang="ar">العربية</option></select></label>
       <label>Board view<select name="view"><option value="3d">3D Royal Arena</option><option value="2d">2D classic board</option></select></label>
       <p>2D uses less graphics power and displays moves immediately. It also works without WebGL.</p>
       <label>Movement<select name="speed"><option value="normal">Normal</option><option value="smooth">Smooth</option><option value="fast">Fast</option><option value="disabled">Off</option></select></label>
@@ -170,16 +172,16 @@
     <form id="account-form">
       <span class="eyebrow">CHESS ARENA / PLAYER ACCOUNT</span><h2 id="auth-heading">Welcome back</h2>
       <p class="muted" id="auth-description">Sign in to your Arena account.</p>
-      <div id="username-field" class="auth-field" hidden><label for="username">Username</label><input id="username" name="username" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" placeholder="ChessMaster"/></div>
-      <div class="auth-field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required placeholder="you@example.com"/></div>
-      <div class="auth-field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required/></div>
+      <div id="username-field" class="auth-field" hidden><label for="username">Username</label><input id="username" dir="ltr" name="username" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" placeholder="ChessMaster"/></div>
+      <div class="auth-field"><label for="email">Email</label><input id="email" dir="ltr" name="email" type="email" autocomplete="email" maxlength="254" required placeholder="you@example.com"/></div>
+      <div class="auth-field"><label for="password">Password</label><input id="password" dir="ltr" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required/></div>
       <p id="auth-error" class="auth-error" role="alert" hidden></p>
       <button id="auth-submit" type="submit">Sign in</button>
       <button id="auth-switch" class="subtle" type="button">Create an account</button>
       <button id="auth-close" class="subtle" type="button">Cancel</button>
     </form>
   </dialog>
-  <dialog id="profile-dialog" class="auth-dialog" aria-labelledby="profile-username"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username"></h2><p id="profile-email" class="muted"></p><p id="profile-verified" class="muted"></p><button data-preferences class="subtle">Game preferences</button><button id="logout-all" class="subtle">Sign out on all devices</button><p id="logout-error" role="alert"></p>
+  <dialog id="profile-dialog" class="auth-dialog" aria-labelledby="profile-username"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username" dir="auto"></h2><p id="profile-email" dir="ltr" class="muted"></p><p id="profile-verified" class="muted"></p><button data-preferences class="subtle">Game preferences</button><button id="logout-all" class="subtle">Sign out on all devices</button><p id="logout-error" role="alert"></p>
   <section id="progression-panel" aria-label="Player progress" aria-busy="false">
   <p id="progression-message" class="muted" role="status">Loading progress…</p>
   <div id="progression-data" hidden>

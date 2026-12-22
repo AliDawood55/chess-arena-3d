@@ -1,3 +1,4 @@
+import {language,t,pieceLabel,isolate} from './i18n.js';
 import {preferences} from './preferences.js';
 import {planTransitions,boardKey} from './motion.js';
 import {cue} from './audio.js';
@@ -12,14 +13,14 @@ export function createFlatBoard(host,onSquare){
  const grid=host.querySelector('#flat-grid'),cells=new Map();
  let black=false,cursor='e2',last=null,captureKey='';
  function paintCaptured(){
-  const inventory=capturedPieces(last?.history||[]),key=inventory.w.join('')+'|'+inventory.b.join('');
+  const inventory=capturedPieces(last?.history||[]),key=language+inventory.w.join('')+'|'+inventory.b.join('');
   if(key===captureKey)return;captureKey=key;markCaptured(host,inventory);
   for(const color of ['b','w']){
    const tray=host.querySelector('[data-captured-color='+color+']');
    tray.replaceChildren();
-   const label=document.createElement('span');label.className='flat-capture-label';label.textContent=(color==='w'?'White':'Black')+' · '+inventory[color].length;tray.append(label);
+   const label=document.createElement('span');label.className='flat-capture-label';label.textContent=t(color==='w'?'White':'Black')+' · '+inventory[color].length;tray.append(label);
    const rack=document.createElement('div');rack.className='flat-capture-pieces';
-   for(const type of inventory[color]){const glyph=document.createElement('span');glyph.className='flat-capture-glyph';glyph.textContent=symbols[type];glyph.setAttribute('aria-label',(color==='w'?'White ':'Black ')+names[type]);rack.append(glyph);}
+   for(const type of inventory[color]){const glyph=document.createElement('span');glyph.className='flat-capture-glyph';glyph.textContent=symbols[type];glyph.setAttribute('aria-label',pieceLabel(color,names[type]));rack.append(glyph);}
    tray.append(rack);
   }
  }
@@ -39,7 +40,7 @@ export function createFlatBoard(host,onSquare){
    button.classList.toggle('flat-selected',selected);
    button.classList.toggle('flat-last',!!recent&&(square===recent.from||square===recent.to));
    button.setAttribute('aria-pressed',String(selected));
-   button.setAttribute('aria-label',square+', '+(p?(p.color==='w'?'White ':'Black ')+names[p.type]:'empty')+(selected?', selected':'')+(legal?', legal destination':''));
+   button.setAttribute('aria-label',[isolate(square),pieceLabel(p?.color,names[p?.type]),selected&&t('selected'),legal&&t('legal destination')].filter(Boolean).join(language==='ar'?'، ':', '));
    coordinate.hidden=!preferences.coordinates;
   }
   markCursor();paintCaptured();

@@ -1,3 +1,4 @@
+import {t,pieceLabel,isolate} from './i18n.js';
 import {createPhysicalClock} from './physical-clock.js';
 import {annotations,inscriptions} from './annotations.js';
 import {preferences} from './preferences.js';
@@ -76,7 +77,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
  const reflection=pmrem.fromScene(studio,.04);scene.environment=reflection.texture;scene.environmentIntensity=.48;studio.dispose();pmrem.dispose();
  host.dataset.assets='loading';const assetStatus=document.getElementById('asset-status');
- const showAssets=(value,message)=>{host.dataset.assets=value;const loading=document.getElementById('loading');if(loading)loading.hidden=true;if(assetStatus)assetStatus.textContent=message;};
+ const showAssets=(value,message)=>{host.dataset.assets=value;const loading=document.getElementById('loading');if(loading)loading.hidden=true;if(assetStatus)assetStatus.textContent=t(message);};
  const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.44,0);controls.enablePan=false;controls.enableDamping=true;controls.minDistance=8;controls.maxDistance=23;controls.maxPolarAngle=Math.PI/2.65;controls.update();controls.saveState();
  scene.add(new THREE.HemisphereLight(0xfff7ed,0xffd8ab,.69));
  const key=new THREE.DirectionalLight(0xffe7c8,3.2);key.position.set(-8,10,-4);key.castShadow=true;const resolution=matchMedia('(pointer:coarse)').matches?1024:2048;key.shadow.mapSize.set(resolution,resolution);key.shadow.radius=1.65;Object.assign(key.shadow.camera,{left:-10,right:10,top:12,bottom:-8,near:.1,far:34});key.shadow.bias=-.00025;key.shadow.normalBias=.012;scene.add(key);
@@ -197,9 +198,9 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   overlay.focus(focused?cursor:null);
   if(info){
    const piece=last?.board.flat().find(p=>p?.square===cursor);
-   const label=piece?(piece.color==='w'?'White ':'Black ')+names[piece.type]:'empty';
-   const hint=last?.selected===cursor?' · selected':last?.legal.includes(cursor)?' · legal move':'';
-   info.textContent=focused?cursor+' · '+label+hint:'';
+   const label=pieceLabel(piece?.color,names[piece?.type]);
+   const hint=last?.selected===cursor?' · '+t('selected'):last?.legal.includes(cursor)?' · '+t('legal move'):'';
+   info.textContent=focused?isolate(cursor)+' · '+label+hint:'';
   }
   requestFrame();
  }

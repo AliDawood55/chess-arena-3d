@@ -1,3 +1,4 @@
+import {t} from './i18n.js';
 const dialog=document.getElementById('result-dialog');
 let shown=false,timer;
 export function clearResult(){
@@ -14,9 +15,9 @@ export function presentResult({title,reason,online,victory,animating}){
      return;
    }
    document.getElementById('match-panel').close();
-   document.getElementById('result-title').textContent=title;
-   document.getElementById('result-reason').textContent=reason;
-   document.getElementById('again').textContent=online?'New private invitation':'Play again';
+   document.getElementById('result-title').textContent=t(title);
+   document.getElementById('result-reason').textContent=t(reason);
+   document.getElementById('again').textContent=online?t('New private invitation'):t('Play again');
    dialog.classList.toggle('victory',victory);
    dialog.showModal();
  }

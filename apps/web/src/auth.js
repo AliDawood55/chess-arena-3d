@@ -1,3 +1,4 @@
+import {t,errorKey} from './i18n.js';
 import { loadProgression, clearProgression } from './progression.js';
 const $=id=>document.getElementById(id);
 let mode='login',user=null,busy=false,epoch=0;
@@ -9,25 +10,47 @@ async function request(path,method='GET',body){
   if(!response.ok){const error=new Error(response.status>=500?'Account service unavailable. Please try again later.':(typeof data.message==='string'?data.message:'Request failed.'));error.status=response.status;throw error;}
   return data;
 }
+let accountMessage;
+function describeAccount(){
+  const message=accountMessage;
+  $('account-name').textContent=user?user.username:t('Guest player');
+  $('account-state').classList.toggle('warning',!!message);
+  $('account-state').textContent=t(message)||(user?t('Signed in · ')+t(user.emailVerified?'Email verified':'Unverified email'):t('Local play is available without an account.'));
+  if(user)$('profile-verified').textContent=t(user.emailVerified?'Email verified':'Email not yet verified');
+}
+window.addEventListener('arena:language',()=>{
+  describeAccount();
+  if($('profile-dialog').open)loadProgression();
+});
 function showAccount(profile,message){
   user=profile;
   clearProgression();
-  $('account-name').textContent=user?user.username:'Guest player';
-  $('account-state').classList.toggle('warning',!!message);
-  $('account-state').textContent=message||(user?'Signed in · '+(user.emailVerified?'Email verified':'Unverified email'):'Local play is available without an account.');
+  accountMessage=message;
+  describeAccount();
   for(const id of ['sign-in','sign-up'])$(id).hidden=!!user;
   for(const id of ['profile','sign-out'])$(id).hidden=!user;
   window.dispatchEvent(new CustomEvent('arena:account',{detail:{signedIn:!!user,username:user?.username||null}}));
 }
-function error(message=''){$('auth-error').textContent=message;$('auth-error').hidden=!message;}
+function error(message=''){$('auth-error').textContent=t(message);$('auth-error').hidden=!message;}
+const validation={
+  username:'Use 3–24 English letters, numbers or underscores.',
+  email:'Enter a valid email address.',
+  password:'Use at least 12 characters.'
+};
+for(const [id,key] of Object.entries(validation)){
+  const input=$(id);
+  input.addEventListener('invalid',()=>input.setCustomValidity(t(key)));
+  input.addEventListener('input',()=>input.setCustomValidity(''));
+}
 function setMode(next){
+  for(const id of Object.keys(validation))$(id).setCustomValidity('');
   mode=next;const registering=mode==='register';
-  $('auth-heading').textContent=registering?'Join the Arena':'Welcome back';
-  $('auth-description').textContent=registering?'Create a player account. Passwords must contain at least 12 characters.':'Sign in to your Arena account.';
+  $('auth-heading').textContent=registering?t('Join the Arena'):t('Welcome back');
+  $('auth-description').textContent=registering?t('Create a player account. Passwords must contain at least 12 characters.'):t('Sign in to your Arena account.');
   $('username-field').hidden=!registering;$('username').required=registering;
   $('password').autocomplete=registering?'new-password':'current-password';
-  $('auth-submit').textContent=registering?'Create account':'Sign in';
-  $('auth-switch').textContent=registering?'Already registered? Sign in':'Create an account';
+  $('auth-submit').textContent=registering?t('Create account'):t('Sign in');
+  $('auth-switch').textContent=registering?t('Already registered? Sign in'):t('Create an account');
   $('password').value='';error();
 }
 function open(next){
@@ -37,7 +60,7 @@ function setBusy(value){busy=value;for(const id of ['auth-submit','auth-switch',
 window.addEventListener('arena:request-auth',e=>open(e.detail?.mode==='register'?'register':'login'));
 $('sign-in').addEventListener('click',()=>open('login'));
 $('sign-up').addEventListener('click',()=>open('register'));
-$('auth-switch').addEventListener('click',()=>setMode(mode==='register'?'login':'register'));
+$('auth-switch').addEventListener('click',()=>{setMode(mode==='register'?'login':'register');$(mode==='register'?'username':'email').focus();});
 $('auth-close').addEventListener('click',()=>$('account-dialog').close());
 $('account-dialog').addEventListener('cancel',event=>{if(busy)event.preventDefault();});
 $('account-dialog').addEventListener('close',()=>{$('password').value='';error();});
@@ -47,27 +70,27 @@ $('account-form').addEventListener('submit',async event=>{
   if(mode==='register')body.username=$('username').value;
   const current=++epoch;setBusy(true);error();
   try{const profile=await request('/auth/'+mode,'POST',body);if(current===epoch){showAccount(profile);$('account-dialog').close();$('account-form').reset();}}
-  catch(e){error(e.status?e.message:'Could not reach the account service. Please try again.');}
+  catch(e){error(e.status?errorKey(e):'Could not reach the account service. Please try again.');}
   finally{$('password').value='';setBusy(false);}
 });
 $('profile').addEventListener('click',()=>{
-  if(!user)return;$('profile-username').textContent=user.username;$('profile-email').textContent=user.email;$('profile-verified').textContent=user.emailVerified?'Email verified':'Email not yet verified';$('profile-dialog').showModal();loadProgression();
+  if(!user)return;$('profile-username').textContent=user.username;$('profile-email').textContent=user.email;$('profile-dialog').showModal();loadProgression();
 });
 $('sign-out').addEventListener('click',async()=>{
   if(busy)return;const current=++epoch;setBusy(true);
   try{await request('/auth/logout','POST');if(current===epoch)showAccount(null);}
-  catch{if(current===epoch){$('account-state').classList.add('warning');$('account-state').textContent='Could not sign out. Please try again.';}}
+  catch{if(current===epoch){accountMessage='Could not sign out. Please try again.';describeAccount();}}
   finally{setBusy(false);}
 });
 $('logout-all').addEventListener('click',async()=>{
-  if(!user||busy||!confirm('Sign out of every session, including this device?'))return;
+  if(!user||busy||!confirm(t('Sign out of every session, including this device?')))return;
   const current=++epoch;
   setBusy(true);
   $('logout-error').textContent='';
   try{
     await request('/auth/logout-all','POST');
     if(current===epoch){$('profile-dialog').close();showAccount(null);}
-  }catch{$('logout-error').textContent='Could not sign out on all devices. Please retry.';}
+  }catch{$('logout-error').textContent=t('Could not sign out on all devices. Please retry.');}
   finally{setBusy(false);}
 });
 const initial=epoch;

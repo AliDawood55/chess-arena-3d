@@ -190,7 +190,11 @@ button:enabled:hover {box-shadow:0 2px 5px #302c2615}
 .badge-list {list-style:none;display:grid;gap:8px;padding:0}
 .badge-list li {display:grid;padding:12px;border-radius:12px;background:#f7f4ed;font-size:.9rem}
 #progress-xp {display:block;width:100%;accent-color:#81531c}
-#preferences form {display:grid;gap:14px}
+#preferences form {display:grid;gap:8px}
+#preferences form p {margin:0;font-size:.9rem}
+@media(min-width:440px){
+  #preferences label:has(select) {display:grid;grid-template-columns:minmax(100px,1fr) minmax(0,2.2fr);align-items:center;gap:8px}
+}
 #preferences select {margin-top:5px}
 #preferences input {accent-color:#755222;vertical-align:middle}
 #preferences input[type=checkbox]{width:20px;height:20px;min-height:0}
@@ -430,4 +434,38 @@ body.playing:not(.reward-result) #reward-toast{display:none}
 
 @media(max-height:500px) and (orientation:landscape){
  .hud .turn:has(#match-clocks:not([hidden])){width:min(360px,calc(100% - 165px))}
+}
+
+/* Text follows the locale. Files, ranks, trays and clock sides stay physical. */
+.hud,.flat-playfield,[role=timer]{direction:ltr}
+html[dir=rtl] :is(#turn-chip,#seats span,.clock-value>span:first-child,.flat-capture-label,#local-actions button){direction:rtl}
+html[dir=rtl] :is(h1,h2,h3,.brand-copy strong,.eyebrow,.hero-kicker,.mode-label,.history-title,.stat-grid span,.player-strip div span,.active-turn,footer,.clock-press-label){
+  font-family:"Segoe UI",Tahoma,Arial,sans-serif;letter-spacing:normal;line-height:1.35
+}
+html[dir=rtl] :is(h1,h2,h3,.brand-copy strong){font-weight:600}
+html[dir=rtl] :is(.recent-match,th,td,.hud .clock-value>span:first-child,#seats span){text-align:start}
+html[dir=rtl] :is(#turn-chip,.hud button.clock-value>span:first-child){line-height:1.35}
+@media(min-width:621px){
+  html[dir=rtl] .hero-art{background:linear-gradient(270deg,#fff8e9 12%,#fff8e9ed 40%,transparent 69%),url('/court.webp') left 54%/75% auto no-repeat}
+}
+@media(min-width:621px) and (max-width:900px){
+  html[dir=rtl] .hero-art{background:linear-gradient(270deg,#fff8e9 20%,#fff8e9df 55%,transparent),url('/court.webp') center/cover}
+}
+@media(max-width:620px){
+  html[dir=rtl] .account-bar,html[dir=rtl] .account-actions{width:100%}
+  html[dir=rtl] .account-actions{display:grid;grid-template-columns:44px repeat(3,minmax(0,1fr))}
+  html[dir=rtl] .account-actions button{padding-inline:3px;line-height:1.35}
+}
+@media(max-width:359px){
+  html[dir=rtl] .hud button.clock-value>span:first-child{white-space:normal}
+}
+
+html[dir=rtl] .mode-card button span{display:inline-block;transform:scaleX(-1)}
+@media(max-width:680px) and (orientation:portrait){
+  #match-screen:has(#match-clocks:not([hidden])) #flat-scene{padding-top:118px}
+  #match-screen:has(#match-clocks:not([hidden])) #flat-grid{width:min(calc(100vw - 24px),calc(100dvh - 264px),540px)}
+}
+@media(max-height:500px) and (orientation:landscape){
+  #match-screen:has(#match-clocks:not([hidden])) #flat-scene{padding-top:68px}
+  #match-screen:has(#match-clocks:not([hidden])) #flat-grid{width:min(calc(100vw - 235px),calc(100dvh - 124px))}
 }
