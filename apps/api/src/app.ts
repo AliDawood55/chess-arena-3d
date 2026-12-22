@@ -88,7 +88,11 @@ export async function startApp(port=3000,host='127.0.0.1',options:{testNativeAut
   const settings=config();
   if(options.testNativeAuth&&(process.env.NODE_ENV!=='test'||host!=='127.0.0.1'))throw new Error('Native auth is restricted to loopback tests');
   if(options.testTls&&(!options.testNativeAuth||process.env.NODE_ENV!=='test'||host!=='127.0.0.1'))throw new Error('Native TLS is restricted to explicit loopback tests');
-  const app=await NestFactory.create(AppModule,{bodyParser:false,logger:settings.production?false:['error','warn'],...(options.testTls?{httpsOptions:{...options.testTls,minVersion:'TLSv1.2' as const}}:{})});
+  // Keep the Node TLS options in a structurally typed variable. Nest's
+  // narrower HttpsOptions declaration omits minVersion, but its Express
+  // adapter forwards the options to Node's HTTPS server.
+  const httpsOptions=options.testTls?{...options.testTls,minVersion:'TLSv1.2' as const}:undefined;
+  const app=await NestFactory.create(AppModule,{bodyParser:false,logger:settings.production?false:['error','warn'],...(httpsOptions?{httpsOptions}:{})});
   app.getHttpAdapter().getInstance().disable('x-powered-by');
   if(settings.proxyIp)app.getHttpAdapter().getInstance().set('trust proxy',settings.proxyIp);
   else if(process.env.TRUST_LOOPBACK_PROXY==='1')app.getHttpAdapter().getInstance().set('trust proxy','loopback');
