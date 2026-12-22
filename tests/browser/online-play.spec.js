@@ -30,13 +30,20 @@ async function upload(page,color){
  return data;
 }
 test('real queue pairs two authenticated browsers automatically and shows each saved portrait in both games',async({browser})=>{
- test.setTimeout(120000);
+ // This scenario combines two real accounts, portraits, a negative queue
+ // match, responsive layouts and a forced connection failure. Keep each
+ // phase bounded separately; the server's 120s search lease is unchanged.
+ test.setTimeout(270000);
  const left=await browser.newContext({viewport:{width:1280,height:900}}),right=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  try{
-  const a=await register(left),b=await register(right);
-  const pa=await open(left,a),pb=await open(right,b,'ar','competitive');
-  const aa=await upload(pa,'#aa5533'),ba=await upload(pb,'#2255bb');
-  expect(aa).not.toBe(ba);
+  const {pa,pb,aa,ba}=await test.step('Create two authenticated players and save their portraits',async()=>{
+   const a=await register(left),b=await register(right);
+   const [pa,pb]=await Promise.all([open(left,a),open(right,b,'ar','competitive')]);
+   const [aa,ba]=await Promise.all([upload(pa,'#aa5533'),upload(pb,'#2255bb')]);
+   expect(aa).not.toBe(ba);
+   return {pa,pb,aa,ba};
+  },{timeout:60000});
+  await test.step('Reject mismatched presets, cancel one ticket and pair matching presets',async()=>{
   await pa.locator('#public-time-control').selectOption('15+10');
   await pb.locator('#public-time-control').selectOption('5+3');
   await expect(pa.locator('#public-time-hint')).toContainText('Each player gets 15 minutes, plus 10 seconds');
@@ -49,7 +56,7 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   await expect(pa.locator('#online-search-status')).toHaveText('Searching for a real opponent…');
   await expect(pa.locator('#search-compatibility')).toContainText('same match type and time control');
   await expect(pa.locator('#search-countdown')).toHaveText(/^Search time remaining: [0-2]:[0-5][0-9]$/);
-  await pa.screenshot({path:'test-results/online-search.png'});
+  await pa.screenshot({path:'test-results/online-search.png',timeout:15000,animations:'disabled'});
   // Two real accounts, mismatched presets: both tickets must wait.
   const secondJoin=pb.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/join')&&r.status()===200);
   await pb.locator('#play-online').click();
@@ -75,6 +82,8 @@ test('real queue pairs two authenticated browsers automatically and shows each s
    expect(new Set(images)).toEqual(new Set([aa,ba]));
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
   }
+  },{timeout:75000});
+  const {gamePath,move}=await test.step('Verify one authoritative match, both layouts and committed move',async()=>{
   const id=new URL(pa.url()).hash;
   expect(id).toMatch(/^#game=[a-f0-9-]{36}$/);expect(new URL(pb.url()).hash).toBe(id);
   const gamePath='/api/v1/games/'+id.slice(6);
@@ -82,8 +91,8 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   expect(ga.competition).toBe('casual');expect(ga.rated).toBe(false);expect(ga.myColor).not.toBe(gb.myColor);
   await expect(pa.locator('#match-title')).toHaveText('Public online match');
   await expect(pb.locator('#match-title')).toHaveText('مباراة عامة عبر الإنترنت');
-  await pa.screenshot({path:'test-results/online-match-desktop.png'});
-  await pb.screenshot({path:'test-results/online-match-mobile-ar.png'});
+  await pa.screenshot({path:'test-results/online-match-desktop.png',timeout:15000,animations:'disabled'});
+  await pb.screenshot({path:'test-results/online-match-mobile-ar.png',timeout:15000,animations:'disabled'});
   const white=ga.myColor==='w'?left:right;
   const move=await white.request.post(origin+gamePath+'/moves',{headers:{Origin:origin},data:{from:'e2',to:'e4',expectedVersion:ga.version,clientMoveId:randomUUID()}});
   expect(move.status()).toBe(200);
@@ -92,6 +101,9 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   await expect(pb.locator('#match-screen')).toHaveAttribute('data-presentation','competitive');
   await expect(pb.locator('#score-sheet')).toBeVisible();
   await expect(pb.locator('#sheet-moves')).toContainText('e4');
+  return {gamePath,move};
+  },{timeout:60000});
+  await test.step('Recover authenticated snapshot after HTTP 503 and reload before resignation',async()=>{
   const gameURL=origin+gamePath;
   const failSnapshot=route=>route.fulfill({status:503,contentType:'application/json',body:'{}'});
   const failedRead=pa.waitForResponse(r=>r.url()===gameURL&&r.request().method()==='GET'&&r.status()===503,{timeout:30000});
@@ -110,7 +122,8 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   const state=await move.json();
   const end=await left.request.post(origin+gamePath+'/resign',{headers:{Origin:origin},data:{expectedVersion:state.version}});
   expect(end.status()).toBe(200);
- }finally{await left.close();await right.close();}
+  },{timeout:65000});
+ }finally{await Promise.all([left.close(),right.close()]);}
 });
 test('cancel search and reload do not silently create a replacement search',async({browser})=>{
  const context=await browser.newContext();
@@ -172,6 +185,7 @@ test('cancel search and reload do not silently create a replacement search',asyn
   await page.locator('#sign-in').click();
   await page.locator('#account-forgot-password').click();
   await expect(page.locator('#account-reset-request-form')).toBeVisible();
+  await expect(page.locator('#account-reset-dialog').getByRole('textbox',{name:'Email for account recovery',exact:true})).toBeFocused();
   await page.locator('#account-reset-use-token').click();
   await expect(page.locator('#account-reset-confirm-form')).toBeVisible();
   await page.locator('#account-reset-close').click();

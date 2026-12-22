@@ -58,5 +58,6 @@ export const journeyArabic = {
   "Checking your previous search before resuming it.": "جارٍ التحقق من بحثك السابق قبل استئنافه.",
   "Checking the final search result. No new search will be started.": "جارٍ التحقق من نتيجة البحث النهائية. لن يبدأ بحث جديد.",
   "Your previous search could not be recovered. Start a new search when you are ready.": "تعذر استعادة بحثك السابق. ابدأ بحثًا جديدًا عندما تكون جاهزًا.",
-  "The final result could not be confirmed. Check recent games before starting a new search.": "تعذر تأكيد النتيجة النهائية. تحقق من مبارياتك الأخيرة قبل بدء بحث جديد."
+  "The final result could not be confirmed. Check recent games before starting a new search.": "تعذر تأكيد النتيجة النهائية. تحقق من مبارياتك الأخيرة قبل بدء بحث جديد.",
+  "Email for account recovery": "البريد الإلكتروني لاستعادة الحساب"
 };

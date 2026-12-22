@@ -47,7 +47,7 @@ export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,o
  const reset=createDialog('account-reset-dialog','Recover your account');
  bind(reset.copy,'Recovery uses a private one-time token. In local testing, real email delivery may not be configured.');
  const requestForm=element('form','account-reset-request-form');
- const resetEmail=field(requestForm,'account-reset-email','Email',{type:'email',autocomplete:'email',maxLength:254});
+ const resetEmail=field(requestForm,'account-reset-email','Email for account recovery',{type:'email',autocomplete:'email',maxLength:254});
  const requestButton=addButton(requestForm,'account-reset-send','Request recovery token',true);
  const useToken=addButton(requestForm,'account-reset-use-token','I already have a token');
  const confirmForm=element('form','account-reset-confirm-form');

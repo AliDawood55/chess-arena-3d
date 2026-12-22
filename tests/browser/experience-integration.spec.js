@@ -21,6 +21,7 @@ for(const [width,height,language] of [[320,568,'ar'],[844,390,'en']]){
   await expect(dialog).toHaveAccessibleName(language==='ar'?'استعادة حسابك':'Recover your account');
   await expect(dialog).toHaveAccessibleDescription(language==='ar'?/رمزًا خاصًا/:/private one-time token/);
   await expect(page.locator('#account-reset-email')).toBeFocused();
+  await expect(dialog.getByRole('textbox',{name:language==='ar'?'البريد الإلكتروني لاستعادة الحساب':'Email for account recovery',exact:true})).toBeFocused();
   await page.locator('#account-reset-use-token').click();
   await expect(page.locator('#account-reset-confirm-form')).toBeVisible();
   await expect(page.locator('#account-reset-token')).toBeFocused();

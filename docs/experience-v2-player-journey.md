@@ -107,3 +107,11 @@ of system status, error prevention, recovery and consistency), WCAG
 2.2 AA as a target, Xbox accessibility interaction guidance. User
 testing and formal accessibility conformance still require verification.
 No production deployment or enablement of ranked.
+
+## Account dialog regression follow-up
+The full browser runs 51041323633 and 51041312897 exposed duplicate
+exact `Email` labels in the login and generated recovery dialogs.
+Give recovery its own localized accessible label and scope login tests
+semantically to their dialog. Keep every registration, sign-in, invalid
+password, profile and friend-mode assertion. The existing credential
+rotation regression checks focus on the recovery-specific label.

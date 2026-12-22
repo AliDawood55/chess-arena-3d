@@ -38,3 +38,19 @@ Keep main unchanged until the integrated gate succeeds.
 Physical-device testing, screen-reader walkthroughs, formal WCAG
 conformance, real email delivery and the existing Three.js chunk warning
 remain separate verification/operational tasks. No production deployment.
+
+## Failed CI follow-up
+Runs 51043334156 and 51043299058 both exposed duplicate exact Email
+labels in the login and recovery dialogs, and exceeded the 120-second
+aggregate timeout for the combined two-account online scenario. The
+separate behavior branch passed its online scenarios. No specific
+failing online assertion was reported by the timed-out combined run.
+Integrate the recovery-specific localized label and scoped account
+selectors from the updated journey head. The combined online scenario
+retains all real match, avatar, RTL, responsive, history, 503 recovery,
+reload and resignation assertions; use separate named phase deadlines
+(60/75/60/65 seconds), a 270-second total including cleanup, bounded
+screenshots and concurrent independent page/portrait setup. No change
+to queue lease, global Playwright timeout, rate limits or product
+behavior. The new named step will identify any remaining bottleneck;
+full reruns are required before merge.
