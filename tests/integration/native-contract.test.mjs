@@ -52,9 +52,9 @@ function route(operation,params){
   assert.match(params.requestId,uuid);
   return ['GET','/matchmaking/'+params.requestId,true];
  }
- if(['games.snapshot','games.players','games.move','games.resign'].includes(operation)){
+ if(['games.snapshot','games.players','games.move','games.resign','games.report'].includes(operation)){
   assert.match(params.gameId,uuid);
-  const suffix={'games.snapshot':'','games.players':'/players','games.move':'/moves','games.resign':'/resign'}[operation];
+  const suffix={'games.snapshot':'','games.players':'/players','games.move':'/moves','games.resign':'/resign','games.report':'/report'}[operation];
   return [operation==='games.snapshot'||operation==='games.players'?'GET':'POST','/games/'+params.gameId+suffix,true];
  }
  throw Error('Operation not implemented by contract fixture');
@@ -204,6 +204,13 @@ test('shared native transport against two real backend replicas: auth, game, SSE
   // Finish the private match, then use the same queue across replicas.
   const done=await expectResponse(await b.client.request(path+'/resign',post({expectedVersion:played.version})),200);
   assert.equal(done.state,'finished');
+  const report={reason:'other_fair_play'};
+  assert.deepEqual(await expectResponse(await a.client.request(path+'/report',post(report)),202),{accepted:true});
+  assert.deepEqual(await expectResponse(await a.client.request(path+'/report',post(report)),202),{accepted:true});
+  assert.deepEqual(await expectResponse(await b.client.request(path+'/report',post(report)),202),{accepted:true});
+  const reports=(await apps[0].get(Database).pool.query('SELECT reporter_id,subject_id,status FROM fair_play_reports WHERE game_id=$1',[game.id])).rows;
+  assert.equal(reports.length,2);
+  for(const row of reports){assert.equal(row.subject_id,row.reporter_id===white.id?black.id:white.id);assert.equal(row.status,'pending');}
   const q1={requestId:randomUUID(),timeControl:'3+2',competition:'casual'};
   const q2={...q1,requestId:randomUUID()};
   assert.equal((await expectResponse(await a.client.request('/matchmaking/join',post(q1)),200)).state,'waiting');

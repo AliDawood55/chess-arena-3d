@@ -24,7 +24,7 @@ test('native exchange is not auto-selected or installable in web builds',()=>{
  assert.throws(()=>installNativeTestExchange({request(){},cancel(){}}),/denied/);
 });
 test('all native operations use fixed identifiers and preserve game version and request payload',async()=>{
- const x=fixture(r=>['auth.login','auth.register','account.me','account.avatar','auth.verifyConfirm'].includes(r.operation)?json(profile,r.operation==='auth.register'?201:200):['auth.logout','auth.logoutAll','auth.changePassword','auth.resetConfirm','auth.deleteAccount'].includes(r.operation)?{status:204,body:null}:['auth.resetRequest','auth.verifyRequest'].includes(r.operation)?json({accepted:true},202):json({ok:true},r.operation==='games.create'?201:200));
+ const x=fixture(r=>['auth.login','auth.register','account.me','account.avatar','auth.verifyConfirm'].includes(r.operation)?json(profile,r.operation==='auth.register'?201:200):['auth.logout','auth.logoutAll','auth.changePassword','auth.resetConfirm','auth.deleteAccount'].includes(r.operation)?{status:204,body:null}:['auth.resetRequest','auth.verifyRequest','games.report'].includes(r.operation)?json({accepted:true},202):json({ok:true},r.operation==='games.create'?201:200));
  const routes=[
   ['/auth/login',post({email:profile.email,password:'test-password-123'}),'auth.login'],
   ['/auth/register',post({username:profile.username,email:profile.email,password:'test-password-123'}),'auth.register'],
@@ -46,6 +46,7 @@ test('all native operations use fixed identifiers and preserve game version and 
   ['/games/'+gameId+'/moves',post({from:'e2',to:'e4',expectedVersion:7,clientMoveId:gameId}),'games.move'],
   ['/games/'+gameId+'/clock/press',post({expectedVersion:7}),'games.pressClock'],
   ['/games/'+gameId+'/resign',post({expectedVersion:7}),'games.resign'],
+  ['/games/'+gameId+'/report',post({reason:'other_fair_play'}),'games.report'],
   ['/invitations/preview',post({token:'a'.repeat(64)}),'games.previewInvite'],
   ['/invitations/redeem',post({token:'a'.repeat(64)}),'games.redeemInvite'],
   ['/matchmaking/join',post({requestId:gameId,timeControl:'3+2',competition:'casual'}),'queue.join'],
@@ -68,7 +69,7 @@ test('all native operations use fixed identifiers and preserve game version and 
 });
 test('unknown paths, methods, token queries and headers cannot reach native or web HTTP',async t=>{
  const x=fixture(),fetch=t.mock.method(globalThis,'fetch',()=>{throw Error('unexpected fallback');});
- for(const [path,opts] of [['/ai/move',post({})],['/games/'+gameId+'/report',post({})],['/games/'+gameId+'?token=x',{}],['https://evil.test/me',{}],['/auth/refresh',post({refreshToken:'bad'})],['/me',post({})],['/games/../me',{}]]){
+ for(const [path,opts] of [['/ai/move',post({})],['/games/'+gameId+'/moderate',post({})],['/games/'+gameId+'?token=x',{}],['https://evil.test/me',{}],['/auth/refresh',post({refreshToken:'bad'})],['/me',post({})],['/games/../me',{}]]){
   assert.equal((await x.transport.request(path,opts)).status,503);
  }
  for(const path of ['/leaderboard?token=x','/leaderboard?limit=1&limit=2','/leaderboard?limit=51','/leaderboard?offset=10001','/leaderboard?limit=%31'])assert.throws(()=>x.transport.request(path),TypeError);
@@ -132,6 +133,8 @@ test('operation-specific status contracts reject false success and preserve legi
   ['/auth/logout',{method:'POST'},json({ok:true},202)],
   ['/auth/register',post({}),json(profile,200)],
   ['/games',post({}),json({game:{id:gameId}},200)],
+  ['/games/'+gameId+'/report',post({reason:'other_fair_play'}),json({accepted:true},200)],
+  ['/games/'+gameId+'/report',post({reason:'other_fair_play'}),json({accepted:false},202)],
   ['/auth/email/request',post({}),json({accepted:false},202)],
   ['/auth/password/reset/request',post({}),json({accepted:true})]
  ];

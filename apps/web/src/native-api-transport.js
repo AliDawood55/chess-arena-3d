@@ -3,7 +3,7 @@
 // headers cross this interface. Native must independently enforce the
 // same operation allowlist and redact credential-bearing auth responses.
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const gameRoute=/^\/games\/([a-f0-9-]{36})(?:\/(players|moves|clock\/press|resign))?$/i;
+const gameRoute=/^\/games\/([a-f0-9-]{36})(?:\/(players|moves|clock\/press|resign|report))?$/i;
 const staticRoutes=new Map([
  ['POST /auth/login','auth.login'],['POST /auth/register','auth.register'],
  ['POST /auth/logout','auth.logout'],['POST /auth/logout-all','auth.logoutAll'],
@@ -24,7 +24,7 @@ const profileOperations=new Set(['auth.login','auth.register','account.me','acco
 const statuses=new Set([200,201,202,204,400,401,403,404,405,409,413,415,429,500,502,503,504]);
 const noContent=new Set(['auth.logout','auth.logoutAll','auth.changePassword','auth.resetConfirm','auth.deleteAccount']);
 const created=new Set(['auth.register','games.create']);
-const accepted=new Set(['auth.resetRequest','auth.verifyRequest']);
+const accepted=new Set(['auth.resetRequest','auth.verifyRequest','games.report']);
 const successStatus=operation=>noContent.has(operation)?204:created.has(operation)?201:accepted.has(operation)?202:200;
 const credentialValue=/(?:ma_|mr_)[a-f0-9]{64}/i;
 const secretKeys=new Set(['accesstoken','refreshtoken','sessionid','accesshash','tokenhash','passwordhash','authorization','cookie','setcookie','password','currentpassword','newpassword']);
@@ -48,12 +48,12 @@ function operationFor(path,method){
  }
  const game=gameRoute.exec(path);
  if(game&&uuid.test(game[1])){
-  const action=game[2],op=method==='GET'&&!action?'games.snapshot':method==='GET'&&action==='players'?'games.players':method==='POST'?({'moves':'games.move','clock/press':'games.pressClock','resign':'games.resign'})[action]:undefined;
+  const action=game[2],op=method==='GET'&&!action?'games.snapshot':method==='GET'&&action==='players'?'games.players':method==='POST'?({'moves':'games.move','clock/press':'games.pressClock','resign':'games.resign','report':'games.report'})[action]:undefined;
   if(op)return {operation:op,params:{gameId:game[1].toLowerCase()}};
  }
  const search=/^\/matchmaking\/([^/]+)$/.exec(path);
  if(method==='GET'&&search&&uuid.test(search[1]))return {operation:'queue.status',params:{requestId:search[1].toLowerCase()}};
- // Server Stockfish and fair-play reporting do not have native endpoints.
+ // Server Stockfish does not have a native endpoint.
  // In particular, do not fall back to a web-cookie request or claim success.
  return null;
 }

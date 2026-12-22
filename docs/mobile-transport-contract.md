@@ -158,11 +158,11 @@ Native SSE uses no URL token, native lifecycle hints suspend room polling
 and streams, and foreground/network return triggers an authoritative read.
 Native invitation redemption is never silently retried. The bundled local
 origin is not a public invitation domain, so sharing is disabled pending
-approved verified links. AI server moves and fair-play reports have no
-native route yet: return an explicit unavailable response, never fall back
+approved verified links. AI server moves have no native route: return an
+explicit unavailable response, never fall back
 to web-cookie networking. Local bot behavior and ordinary web remain intact.
 
-Verification: unit tests exercise all 29 operation mappings, exact params,
+Verification: unit tests exercise all 30 operation mappings, exact params,
 unsupported operations, credential-bearing responses, cancellation/deadline
 and event-source behavior with injected native contract fixtures. Existing
 web unit/browser suites remain mandatory. Actual Android/iOS native bridge
@@ -205,7 +205,7 @@ from offline and unbound test outputs and is never a release artifact.
 Only package a freshly successful, verified build.
 
 A separate CI workflow checks out backend PR #70 at immutable revision
-721c735352de91065ccbf517fff3a2f7a02d6f3f and starts two actual loopback
+94d3c5f6f3188081cf0069f853e710c968f1ea84 and starts two actual loopback
 API instances against a new disposable PostgreSQL 17 database. It imports
 the real renderer adapter and real SSE decoder. A Node-only exchange
 fixture sends actual HTTP, holds disposable tokens outside the renderer
@@ -232,7 +232,7 @@ callers via the original response bytes. This is defense in depth;
 credentials must be redacted before the OS bridge returns them.
 
 The Combined mobile integration workflow assembles the transport
-revision plus pinned PWA/renderer 475d84e and backend 721c735, all based
+revision plus pinned PWA/renderer 475d84e and backend 94d3c5f, all based
 on 2bdc7c8. It verifies the exact source revisions and disjoint paths,
 applies binary-capable patches only inside an ephemeral runner, and
 prints the combined Git tree ID. No commits or merges are published.
@@ -261,3 +261,18 @@ and fail closed on uncertain terminal outcomes. The UI-only Playwright
 regressions inject a request fixture; the real cross-replica native
 contract separately checks PostgreSQL deletion and revocation. The
 ordinary web and offline builds do not expose this action.
+
+
+## Native fair-play operation (contract extension)
+
+The operation map now includes games.report: POST /api/v1/mobile/games/:id/report,
+params {gameId}, body {reason}, success 202 with exactly {accepted:true}.
+It reuses the existing private review UI and server quota, completed-game
+eligibility, target derivation, and idempotency. No moderation or arbitrary
+HTTP operation is exposed, and reports do not automatically change ratings.
+The mobile provider must add this single operation to its independently
+enforced allowlist before advertising support for it. Until then an explicit
+unavailable error is appropriate; never fall back to cookies or invent
+acceptance. The separate and combined CI contracts pin the new backend
+94d3c5f and exercise reciprocal reports and duplicate submissions against
+real PostgreSQL. Latest checks are required before device activation.
