@@ -10,7 +10,8 @@ import {avatarPhoto} from './avatar.js';
 
 type UserRow = { id:string; username:string; email:string; password_hash:string; created_at:Date; verified_at:Date|null; avatar_jpeg:string|null };
 type Fields = Record<string,unknown>;
-const options = { type:argon2.argon2id, memoryCost:19456, timeCost:2, parallelism:1 };
+// Retain the existing Argon2id parameters; preserve the literal type for 0.45+.
+const options = { type:argon2.argon2id, memoryCost:19456, timeCost:2, parallelism:1 } as const;
 const tokenPattern = /^[a-f0-9]{64}$/;
 const digest = (token:string) => createHash('sha256').update(token).digest('hex');
 const fields = (input:unknown):Fields => {

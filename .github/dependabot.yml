@@ -4,14 +4,31 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 3
+    groups:
+      nestjs-versions:
+        applies-to: version-updates
+        patterns:
+          - "@nestjs/*"
+      nestjs-security:
+        applies-to: security-updates
+        patterns:
+          - "@nestjs/*"
+    # Runtime, CI and Node type declarations must move together.
+    # Keep patch/minor updates and the independent weekly npm audit.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 1

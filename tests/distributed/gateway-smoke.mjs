@@ -4,14 +4,15 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
+import {performance} from 'node:perf_hooks';
 import {openEvents} from './event-stream.mjs';
 if(process.env.ARENA_DISPOSABLE_STACK!=='1')throw Error('Requires an explicitly disposable distributed staging stack');
 const origin='http://127.0.0.1:8080',base=origin+'/api/v1';
 const upstreams=new Set();
-async function req(path,{cookie,body,version}={}){
+async function req(path,{cookie,body,version,timeout=15000}={}){
  const response=await fetch(base+path,{method:body===undefined?'GET':'POST',
   headers:{...(cookie?{Cookie:cookie}:{}),...(version===undefined?{}:{'X-Game-Version':String(version)}),...(body===undefined?{}:{Origin:origin,'Content-Type':'application/json'})},
-  ...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});
+  ...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(timeout)});
  if(response.ok){
   const upstream=response.headers.get('x-arena-upstream')?.split(',').at(-1).trim();
   if(upstream)upstreams.add(upstream);
@@ -47,28 +48,71 @@ const played=await req(path+'/moves',{cookie:a.cookie,body:{from:'e2',to:'e4',ex
 assert.equal(played.status,200);const state=await played.json();
 const ids=execFileSync('docker',['compose','-f','compose.distributed.yaml','ps','-q','api'],{encoding:'utf8'}).trim().split(/\s+/);
 assert.equal(ids.length,3);
-const labels=JSON.parse(execFileSync('docker',['inspect','--format','{{json .Config.Labels}}',ids[0]],{encoding:'utf8'}));
-assert.equal(labels['com.docker.compose.project'],'arena-distributed');
-assert.equal(labels['com.docker.compose.service'],'api');
-execFileSync('docker',['stop','-t','10',ids[0]],{stdio:'inherit'});
-let recovered=false;upstreams.clear();
-for(let attempt=0;attempt<20;attempt++){
- try{
-  const response=await req(path,{cookie:a.cookie});
+// Kill the replica that actually owns a live stream, not an arbitrary
+// container. Verify the stream closes and that a fresh one really delivers
+// the next committed version through a surviving API.
+const interrupted=await openEvents(base+path+'/events',a.cookie);
+let stoppedAddress;
+try{
+ assert.deepEqual(await interrupted.next(),{event:'ready',data:{}});
+ assert.match(interrupted.upstream||'',/^\d+\.\d+\.\d+\.\d+:3000$/);
+ stoppedAddress=interrupted.upstream;
+ const containers=JSON.parse(execFileSync('docker',['inspect',...ids],{encoding:'utf8'}));
+ const target=containers.find(c=>Object.values(c.NetworkSettings.Networks).some(n=>n.IPAddress+':3000'===stoppedAddress));
+ assert.ok(target,'Expected the stream owner to be one of the disposable replicas');
+ assert.equal(target.Config.Labels['com.docker.compose.project'],'arena-distributed');
+ assert.equal(target.Config.Labels['com.docker.compose.service'],'api');
+ execFileSync('docker',['stop','-t','10',target.Id],{stdio:'inherit',timeout:20000});
+ try{assert.equal(await interrupted.next(5000),null,'Stopped stream must end');}
+ catch(error){if(error?.name!=='TypeError')throw error;}
+}finally{await interrupted.close();}
+const started=performance.now(),deadline=started+15000;
+const transient=new Set([502,503,504]);
+const networkError=error=>['TypeError','AbortError','TimeoutError'].includes(error?.name);
+let recovered=false,readFailures=0,streamFailures=0;upstreams.clear();
+while(performance.now()<deadline){
+ const remaining=Math.floor(deadline-performance.now());if(remaining<=0)break;
+ let response;
+ try{response=await req(path,{cookie:a.cookie,timeout:Math.min(4000,remaining)});}
+ catch(error){if(!networkError(error))throw error;readFailures++;}
+ if(response){
   if(response.ok){
    const snapshot=await response.json();
    assert.equal(snapshot.version,state.version);assert.equal(snapshot.fen,state.fen);recovered=true;
+   assert.ok(!upstreams.has(stoppedAddress),'Stopped replica cannot serve a recovered snapshot');
+  }else{
+   const status=response.status;await response.body?.cancel();
+   assert.ok(transient.has(status),'Unexpected recovery HTTP status '+status);readFailures++;
   }
- }catch(error){if(error?.name==='AssertionError')throw error;}
+ }
  if(recovered&&upstreams.size>=2)break;
- await delay(500);
+ await delay(250);
 }
 assert.ok(recovered);assert.ok(upstreams.size>=2,'Both surviving replicas should serve the same game');
-const resumedStream=await openEvents(base+path+'/events',a.cookie);
+let resumedStream;
+while(performance.now()<deadline){
+ const remaining=Math.floor(deadline-performance.now());if(remaining<=0)break;
+ try{resumedStream=await openEvents(base+path+'/events',a.cookie,{connectTimeout:Math.min(4000,remaining)});break;}
+ catch(error){
+  // Only a bounded retry of the read-only SSE handshake. Authentication,
+  // MIME/header errors and failed event delivery are still hard failures.
+  if(!transient.has(error?.status)&&!networkError(error))throw error;
+  streamFailures++;await delay(250);
+ }
+}
+assert.ok(resumedStream,'Event stream must recover within the 15s post-stop budget');
+let recoveryMs;
 try{
- assert.deepEqual(await resumedStream.next(),{event:'ready',data:{}});
+ assert.notEqual(resumedStream.upstream,stoppedAddress);
+ const remaining=Math.floor(deadline-performance.now());
+ assert.ok(remaining>0,'SSE recovery exceeded deadline');
+ assert.deepEqual(await resumedStream.next(remaining),{event:'ready',data:{}});
+ recoveryMs=Math.round(performance.now()-started);
+ assert.ok(recoveryMs<=15000);
+ // Do not retry a mutation automatically. It must succeed exactly once.
  const result=await req(path+'/resign',{cookie:b.cookie,body:{expectedVersion:state.version}});
- assert.equal(result.status,200);assert.equal((await result.json()).result,'1-0');
+ assert.equal(result.status,200);const finished=await result.json();
+ assert.equal(finished.result,'1-0');assert.equal(finished.version,state.version+1);
  assert.deepEqual(await resumedStream.next(),{event:'changed',data:{version:state.version+1}});
 }finally{await resumedStream.close();}
-console.log('GATEWAY_SMOKE '+JSON.stringify({initialReplicas:3,survivingReplicas:2,sessionPreserved:true,gamePreserved:true,staticAssets:true,unbufferedEvents:true,eventRecovery:true}));
+console.log('GATEWAY_SMOKE '+JSON.stringify({initialReplicas:3,survivingReplicas:2,sessionPreserved:true,gamePreserved:true,staticAssets:true,unbufferedEvents:true,eventRecovery:true,interruptedActiveStream:true,recoveryMs,readFailures,streamFailures,recoveryBudgetMs:15000}));
