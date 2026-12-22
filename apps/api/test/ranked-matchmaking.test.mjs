@@ -135,8 +135,8 @@ test('ranked timeout and concurrent resignation settle one authoritative result'
  const a=await player(0),b=await player(1);
  const id=await pair(a,b,'3+2'),{white,black,game}=await sides(a,b,id);
  await pool.query("UPDATE games SET white_ms=1,turn_started_at=clock_timestamp()-interval '2 seconds' WHERE id=$1",[id]);
- const [poll,resign]=await Promise.all([snapshot(0,white,id),request(1,'/games/'+id+'/resign',{p:black,body:{expectedVersion:game.version}})]);
- assert.equal(poll.status,200);assert.equal(resign.status,200);
+ const [poll,resign,open]=await Promise.all([snapshot(0,white,id),request(1,'/games/'+id+'/resign',{p:black,body:{expectedVersion:game.version}}),request(0,'/games/open',{p:white})]);
+ assert.equal(poll.status,200);assert.equal(resign.status,200);assert.equal(open.status,200);assert.deepEqual(open.data,[]);
  const w=expectState(await snapshot(0,white,id),'finished'),bEnd=expectState(await snapshot(1,black,id),'finished');
  assert.equal(w.reason,'timeout');assert.equal(w.result,'0-1');assert.deepEqual(w.ratingChange,{previous:1200,current:1184});
  assert.deepEqual(bEnd.ratingChange,{previous:1200,current:1216});assert.equal((await events(id)).length,2);
