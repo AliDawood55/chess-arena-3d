@@ -151,26 +151,30 @@ struct NativeHTTPS: WireTransport {
         request.setValue(mime, forHTTPHeaderField: "Accept")
         if let bearer = spec.bearer { request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization") }
         if spec.body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        do {
-            let (bytes, raw) = try await session.bytes(for: request, delegate: NoRedirects())
-            guard let reply = raw as? HTTPURLResponse, reply.url == url,
-                  reply.value(forHTTPHeaderField:"Set-Cookie") == nil else { throw WireError.invalid }
-            let expected = spec.route == .create ? 201 : spec.route == .logout ? 204 : 200
-            guard reply.statusCode == expected else { throw WireError.status(reply.statusCode) }
-            if expected == 204 { return }
-            guard reply.mimeType == mime else { throw WireError.invalid }
-            var buffer = Data()
-            for try await byte in bytes {
-                try Task.checkCancellation()
-                buffer.append(byte)
-                if buffer.count == 4096 || (spec.route == .events && byte == 10) {
-                    try await receive(buffer)
-                    buffer.removeAll(keepingCapacity:true)
+        let outbound = request
+        try await withTaskCancellationHandler(operation: {
+            try Task.checkCancellation()
+            do {
+                let (bytes, raw) = try await session.bytes(for: outbound, delegate: NoRedirects())
+                guard let reply = raw as? HTTPURLResponse, reply.url == url,
+                      reply.value(forHTTPHeaderField:"Set-Cookie") == nil else { throw WireError.invalid }
+                let expected = spec.route == .create ? 201 : spec.route == .logout ? 204 : 200
+                guard reply.statusCode == expected else { throw WireError.status(reply.statusCode) }
+                if expected == 204 { return }
+                guard reply.mimeType == mime else { throw WireError.invalid }
+                var buffer = Data()
+                for try await byte in bytes {
+                    try Task.checkCancellation()
+                    buffer.append(byte)
+                    if buffer.count == 4096 || (spec.route == .events && byte == 10) {
+                        try await receive(buffer)
+                        buffer.removeAll(keepingCapacity:true)
+                    }
                 }
-            }
-            if !buffer.isEmpty { try await receive(buffer) }
-        } catch let e as WireError { throw e }
-        catch { throw WireError.interrupted }
+                if !buffer.isEmpty { try await receive(buffer) }
+            } catch let e as WireError { throw e }
+            catch { throw WireError.interrupted }
+        }, onCancel: { session.invalidateAndCancel() })
     }
 }
 

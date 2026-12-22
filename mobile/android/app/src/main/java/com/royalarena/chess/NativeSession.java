@@ -34,6 +34,7 @@ final class NativeSession {
     private CompletableFuture<Access> pending;
     private Access cached;
     private byte[] rotating;
+    private boolean deleted;
 
     NativeSession(Vault vault, Exchange exchange, Executor worker) {
         this.vault = vault;
@@ -80,6 +81,7 @@ final class NativeSession {
         byte[] current=null;
         Rotation rotation=null;
         boolean clearFailed=false;
+        boolean revokeFailed=false;
         try {
             synchronized(this){
                 if(closed || !active || !online)return;
@@ -102,16 +104,23 @@ final class NativeSession {
                     cached=rotation.access;
                     return;
                 }
+                if(deleted || current!=null)return; // Deletion or logout already revoked this family.
             }
             // Logout won while login/rotation was in flight. Never touch a new owner's vault.
             exchange.revoke(rotation.next);
         } catch(Exception unavailable){
+            boolean orphan=false;
             synchronized(this){
                 if(!closed){
                     closed=true;
                     cached=null;
+                    orphan=rotation!=null;
                     try {vault.clear();} catch(Exception failure){clearFailed=true;}
                 }
+            }
+            // The server may have issued a fresh family even if the vault write failed.
+            if(orphan){
+                try {exchange.revoke(rotation.next);} catch(Exception failure){revokeFailed=true;}
             }
         } finally {
             synchronized(this){
@@ -120,7 +129,7 @@ final class NativeSession {
                 if(rotation!=null && rotation.next!=null)Arrays.fill(rotation.next,(byte)0);
                 pending=null;
                 if(rotation!=null && cached!=null && !closed && active && online)flight.complete(cached);
-                else flight.completeExceptionally(new IllegalStateException(clearFailed?"Clear failed":"Session unavailable"));
+                else flight.completeExceptionally(new IllegalStateException(clearFailed?"Clear failed":revokeFailed?"Revocation unconfirmed":"Session unavailable"));
             }
         }
     }
@@ -130,16 +139,23 @@ final class NativeSession {
     void accountDeleted() throws Exception { finish(false); }
     private void finish(boolean revoke) throws Exception {
         byte[] proof=null;
+        boolean clearFailed=false;
         try {
             synchronized(this){
                 if(closed)return;
                 closed=true;
+                deleted=!revoke;
                 cached=null;
                 if(pending!=null)pending.cancel(false);
                 try { if(revoke)proof=rotating!=null?rotating.clone():vault.retrieve(); }
-                finally { vault.clear(); }
+                finally {
+                    try {vault.clear();} catch(Exception failure){clearFailed=true;}
+                }
             }
             if(proof!=null)exchange.revoke(proof);
-        } finally { if(proof!=null)Arrays.fill(proof,(byte)0); }
+        } finally {
+            if(proof!=null)Arrays.fill(proof,(byte)0);
+            if(clearFailed)throw new IllegalStateException("Clear failed");
+        }
     }
 }

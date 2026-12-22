@@ -51,6 +51,7 @@ actor LiveGame {
     private var game: String?
     private var job: Task<Void,Never>?
     private var epoch = 0
+    private var publishedVersion = -1
     private var last = ContinuousClock.now
 
     init(api: MobileAPI, session: NativeSession, publish: @escaping @Sendable (Data) -> Void) {
@@ -60,6 +61,7 @@ actor LiveGame {
     }
     func follow(_ id: String) {
         if id == game && job != nil { return }
+        if id != game { publishedVersion = -1 }
         game = id
         restart()
     }
@@ -69,7 +71,7 @@ actor LiveGame {
         await session.availability(active:active,online:online)
         if stamp == epoch && active && online { restart() }
     }
-    func stop() { pause(); game = nil }
+    func stop() { pause(); game = nil; publishedVersion = -1 }
     private func pause() {
         epoch += 1
         job?.cancel()
@@ -138,7 +140,8 @@ actor LiveGame {
                 let snapshot = try await self.api.game(.snapshot,id:id,access:access.token)
                 latest = try wireVersion(snapshot["version"])
                 try Task.checkCancellation()
-                guard stamp == self.epoch && latest >= required else { throw WireError.interrupted }
+                guard stamp == self.epoch && latest >= required && latest >= self.publishedVersion else { throw WireError.interrupted }
+                self.publishedVersion = latest
                 self.publish(try JSONSerialization.data(withJSONObject:snapshot))
             }
         }

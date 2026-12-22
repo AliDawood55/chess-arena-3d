@@ -71,6 +71,46 @@ public class SessionTest {
         assertEquals(0,vault.writes);
     }
 
+    @Test public void deletionRacingRotationNeverSendsAnotherRequest() {
+        NativeSession[] holder=new NativeSession[1];
+        holder[0]=session(new NativeSession.Exchange(){
+            public void revoke(byte[] proof){fail("Deletion already revoked the family");}
+            public NativeSession.Rotation rotate(byte[] bytes)throws Exception{
+                holder[0].accountDeleted();
+                return next();
+            }
+        });
+        var late=holder[0].refresh();
+        tasks.remove().run();
+        assertTrue(late.isCompletedExceptionally());
+        assertNull(vault.value);
+        assertEquals(0,vault.writes);
+    }
+
+    @Test public void failedPersistenceStillAttemptsRemoteCleanup() {
+        for(boolean logout:new boolean[]{false,true}){
+            AtomicInteger revocations=new AtomicInteger();
+            var broken=new NativeSession.Vault(){
+                public byte[] retrieve(){return new byte[]{1};}
+                public void store(byte[] proof)throws IOException{throw new IOException();}
+                public void clear()throws IOException{if(logout)throw new IOException();}
+            };
+            var transport=new NativeSession.Exchange(){
+                public void revoke(byte[] proof){
+                    assertEquals(logout?1:2,proof[0]);
+                    revocations.incrementAndGet();
+                }
+                public NativeSession.Rotation rotate(byte[] proof){return next();}
+            };
+            var s=new NativeSession(broken,transport,Runnable::run);
+            s.availability(true,true);
+            if(logout)assertThrows(IllegalStateException.class,s::logout);
+            else assertTrue(s.refresh().isCompletedExceptionally());
+            assertEquals(1,revocations.get());
+            assertTrue(s.access().isCompletedExceptionally());
+        }
+    }
+
     @Test public void lateRotationCannotUndoLogout() throws Exception {
         CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
         NativeSession s=session(new NativeSession.Exchange(){

@@ -195,6 +195,28 @@ public class ContractTest {
             assertFalse(links.offer(link,true));
         }
     }
+    @Test public void staleReconnectCannotRollBackDisplayedVersion() throws Exception {
+        var timer=Executors.newSingleThreadScheduledExecutor();
+        var seen=new ArrayList<Integer>();
+        AtomicInteger reads=new AtomicInteger();
+        var api=new MobileApi((r,s,c)->{
+            if(r.op==Op.REFRESH)send(s,credentials(PART).toString());
+            if(r.op==Op.EVENTS)send(s,"event: ready\ndata: {}\n\n");
+            if(r.op==Op.SNAPSHOT){
+                var value=snapshot();
+                value.addProperty("version",reads.incrementAndGet()==1?5:4);
+                send(s,value.toString());
+            }
+        });
+        try(var live=new LiveGame(api,active(api),timer,Runnable::run,o->seen.add(o.get("version").getAsInt()))){
+            live.follow(ID);
+            live.availability(true,false);
+            live.availability(true,true);
+            assertEquals(2,reads.get());
+            assertEquals(List.of(5),seen);
+        }finally{timer.shutdownNow();}
+    }
+
     @Test public void unauthorizedStreamRotatesAndResnapshots()throws Exception {
         var timer=Executors.newSingleThreadScheduledExecutor();
         var done=new CountDownLatch(1);

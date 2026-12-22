@@ -9,12 +9,17 @@ private let deadline = "2099-02-02T10:00:00.000Z"
 private actor Store: SessionVault {
     var data: Data?
     var locked = false
+    var writeFailure = false
+    func failWrites() { writeFailure = true }
     func lock() { locked = true }
     func retrieve() throws -> Data? {
         if locked { throw SessionFailure.unavailable }
         return data
     }
-    func store(_ credential: Data) { data = credential }
+    func store(_ credential: Data) throws {
+        if writeFailure { throw SessionFailure.unavailable }
+        data = credential
+    }
     func clear() { data = nil }
 }
 
@@ -34,6 +39,12 @@ private actor Fixture: WireTransport {
             reply["refreshToken"] = "mr_"+part
         case .refresh: reply["refreshToken"] = "mr_"+String(repeating:"c",count:64)
         case .logout: return
+        case .events:
+            try await receive(Data("event: ready\ndata: {}\n\nevent: changed\ndata: {\"version\":4}\n\n".utf8))
+            return
+        case .snapshot:
+            reply = ["id":sampleID,"version":4,"state":"active","myColor":"w",
+                     "fen":"fixture","initialFen":"fixture","moves":[]]
         case .join,.status,.cancel:
             guard request.bearer == "ma_"+part else { throw WireError.status(401) }
             reply = ["state": request.route == .cancel ? "cancelled" : "waiting",
@@ -79,7 +90,7 @@ final class ProtocolTests: XCTestCase {
     func testUnknownOutcomeAndLock() async throws {
         for locked in [false,true] {
             let wire = Fixture(), vault = Store()
-            await vault.store(Data(("mr_"+part).utf8))
+            try await vault.store(Data(("mr_"+part).utf8))
             let session = MobileAPI(transport:wire).session(vault:vault)
             await session.availability(active:true,online:true)
             if locked { await vault.lock() }
@@ -95,6 +106,41 @@ final class ProtocolTests: XCTestCase {
                 XCTAssertNil(remaining)
             }
         }
+    }
+
+    func testLostVaultWriteRevokesIssuedPair() async throws {
+        let wire = Fixture(), vault = Store()
+        await vault.failWrites()
+        let session = MobileAPI(transport:wire).session(vault:vault)
+        await session.availability(active:true,online:true)
+        do {
+            _ = try await session.login(email:"test@example.invalid",password:"fixture")
+            XCTFail("Access without storage")
+        } catch SessionFailure.unavailable {}
+        let calls = await wire.calls
+        XCTAssertEqual(calls,[.login,.logout])
+    }
+
+    func testReadyRequiresSnapshotAndStopRetiresStream() async throws {
+        let wire = Fixture(), vault = Store()
+        let api = MobileAPI(transport:wire)
+        let session = api.session(vault:vault)
+        try await vault.store(Data(("mr_"+part).utf8))
+        await session.availability(active:true,online:true)
+        let ready = expectation(description:"received authoritative snapshot")
+        let live = LiveGame(api:api,session:session) { data in
+            guard let object = try? checkedObject(data), object["version"] as? Int == 4 else {
+                XCTFail("Invalid snapshot")
+                return
+            }
+            ready.fulfill()
+        }
+        await live.follow(sampleID)
+        await live.follow(sampleID)
+        await fulfillment(of:[ready],timeout:3)
+        await live.stop()
+        let calls = await wire.calls
+        XCTAssertEqual(calls,[.refresh,.events,.snapshot])
     }
 
     func testFragmentsAndLimits() throws {
@@ -117,7 +163,7 @@ final class ProtocolTests: XCTestCase {
             XCTAssertFalse(inbox.offer(link,verified:true))
         }
         let vault = Store()
-        await vault.store(Data([1]))
+        try await vault.store(Data([1]))
         try await MobileAPI(transport:Fixture()).session(vault:vault).accountDeleted()
         let remaining = try await vault.retrieve()
         XCTAssertNil(remaining)

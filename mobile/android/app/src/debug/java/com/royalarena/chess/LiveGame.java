@@ -56,6 +56,7 @@ final class LiveGame implements AutoCloseable {
     private Cancel current;
     private ScheduledFuture<?> retry;
     private int failures;
+    private int publishedVersion=-1;
     private boolean running;
 
     LiveGame(MobileApi api,NativeSession session,ScheduledExecutorService timer,Executor io,Consumer<JsonObject> publish){
@@ -64,7 +65,7 @@ final class LiveGame implements AutoCloseable {
     synchronized void follow(String game){
         if(!uuid(game))throw new IllegalArgumentException();
         if(game.equals(id) && running)return;
-        close();id=game;running=true;failures=0;start(false);
+        close();id=game;publishedVersion=-1;running=true;failures=0;start(false);
     }
     synchronized void availability(boolean foreground,boolean network){
         session.availability(foreground,network);
@@ -102,7 +103,8 @@ final class LiveGame implements AutoCloseable {
             check(next>=version);
             synchronized(this){
                 if(current!=job)return;
-                latest[0]=next;
+                check(next>=publishedVersion);
+                publishedVersion=latest[0]=next;
                 publish.accept(snapshot);
             }
         });

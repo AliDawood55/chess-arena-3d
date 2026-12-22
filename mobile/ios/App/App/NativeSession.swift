@@ -27,7 +27,7 @@ actor NativeSession {
     private let revoke: Revoke?
     private var pending: Task<NativeAccess, Error>?
     private var rotating: Data?
-    private var finishing = false
+    private var lateProof: Data?
     private var cached: NativeAccess?
     private var active = false
     private var online = false
@@ -75,6 +75,7 @@ actor NativeSession {
         guard !closed && active && online else { throw SessionFailure.unavailable }
         if input != nil && current != nil { throw SessionFailure.unavailable }
         cached = nil
+        var issued: Data?
         do {
             let pair: Pair
             if let input, let signIn {
@@ -82,14 +83,13 @@ actor NativeSession {
             } else {
                 guard let current else { throw SessionFailure.rejected }
                 // Crash or unknown server outcome must never allow replay of this proof.
-                try await vault.clear()
                 rotating = current
+                try await vault.clear()
+                guard !closed else { throw SessionFailure.unavailable }
                 pair = try await exchange(current)
             }
-            if closed {
-                if finishing, let revoke { try await revoke(pair.0) }
-                throw SessionFailure.unavailable
-            }
+            issued = pair.0
+            guard !closed else { throw SessionFailure.unavailable }
             try await vault.store(pair.0)
             guard !closed else { throw SessionFailure.unavailable }
             cached = pair.1
@@ -97,8 +97,13 @@ actor NativeSession {
         } catch {
             if !closed {
                 closed = true
-                do { try await vault.clear() } catch { throw SessionFailure.clearFailed }
-            }
+                var failed = false
+                do { try await vault.clear() } catch { failed = true }
+                if let issued, let revoke {
+                    do { try await revoke(issued) } catch { throw SessionFailure.unavailable }
+                }
+                if failed { throw SessionFailure.clearFailed }
+            } else if let issued { lateProof = issued }
             if case SessionFailure.rejected = error { throw SessionFailure.rejected }
             throw SessionFailure.unavailable
         }
@@ -110,13 +115,21 @@ actor NativeSession {
     private func finish(revokeServer: Bool) async throws {
         guard !closed else { return }
         closed = true
-        finishing = revokeServer
+        defer { lateProof = nil }
         cached = nil
         let original = rotating
         if let flight = pending { _ = await flight.result }
-        let persisted = try await vault.retrieve()
-        let proof = persisted ?? original
-        do { try await vault.clear() } catch { throw SessionFailure.clearFailed }
-        if revokeServer, let proof, let revoke { try await revoke(proof) }
+        var proof = lateProof ?? original
+        var unavailable = false
+        if revokeServer && proof == nil {
+            do { proof = try await vault.retrieve() } catch { unavailable = true }
+        }
+        var clearFailed = false
+        do { try await vault.clear() } catch { clearFailed = true }
+        if revokeServer, let proof, let revoke {
+            do { try await revoke(proof) } catch { unavailable = true }
+        }
+        if clearFailed { throw SessionFailure.clearFailed }
+        if unavailable { throw SessionFailure.unavailable }
     }
 }
