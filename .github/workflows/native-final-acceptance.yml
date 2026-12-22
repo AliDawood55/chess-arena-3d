@@ -1,0 +1,246 @@
+name: Final native platform acceptance
+on:
+  push:
+    branches: [feature/mobile-final-acceptance]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  assets-and-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: arena
+          POSTGRES_PASSWORD: arena_native_ci_only
+          POSTGRES_DB: arena_native_contract
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arena -d arena_native_contract"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      NODE_ENV: test
+      APP_ORIGIN: http://127.0.0.1:5173
+      DATABASE_URL: postgresql://arena:arena_native_ci_only@127.0.0.1:5432/arena_native_contract
+      ARENA_NATIVE_CONTRACT_TEST: '1'
+      ARENA_NATIVE_CONTRACT_COMBINED: '1'
+      ARENA_RANKED_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: git rev-parse HEAD HEAD^{tree}
+      - run: sudo apt-get update -qq && sudo apt-get install -y blender python3-numpy
+      - run: npm ci
+      - run: npm run art:generate
+      - run: npm run art:validate
+      - run: npm run check
+      - run: npm test
+      - run: npm run build --workspace=@arena/api
+      - run: npm run db:migrate
+      - run: node --test tests/integration/native-contract.test.mjs
+      - run: npm run build:native --workspace=@arena/web
+      - run: npm run build:native-test --workspace=@arena/web
+      - run: npm run build:native-bridge-test --workspace=@arena/web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: acceptance-royal-models
+          path: apps/web/public/models/royal/
+          if-no-files-found: error
+          retention-days: 3
+  ranked-browser:
+    needs: assets-and-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: arena
+          POSTGRES_PASSWORD: arena_ranked_ci_only
+          POSTGRES_DB: arena_ranked_browser
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arena -d arena_ranked_browser"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      APP_ORIGIN: http://127.0.0.1:5173
+      DATABASE_URL: postgresql://arena:arena_ranked_ci_only@127.0.0.1:5432/arena_ranked_browser
+      ARENA_RANKED_ENABLED: '1'
+      ARENA_ONLINE_PREVIEWS: '0'
+      CI_ROYAL_REQUIRED: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: acceptance-royal-models
+          path: apps/web/public/models/royal/
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run db:migrate
+      - run: npx playwright install --with-deps chromium
+      - name: Repeat the real ranked browser scenario without retries
+        run: npm run test:browser -- tests/browser/ranked-matchmaking.spec.js --repeat-each=3 --workers=1 --retries=0
+  android:
+    needs: assets-and-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: acceptance-royal-models
+          path: apps/web/public/models/royal/
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Locate installed Android SDK manager
+        id: android-tools
+        shell: bash
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ] || command -v sdkmanager >/dev/null 2>&1; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        if: steps.android-tools.outputs.available != 'true'
+        with:
+          packages: 'platform-tools'
+      - name: Install and verify exact Android SDK toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$manager" ]; then
+            manager="$(command -v sdkmanager)"
+          fi
+          "$manager" --version
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+          set -o pipefail
+          # Android 17 uses the major.minor package ID android-37.0.
+          # The integer compileSdk 37 remains unchanged in the Gradle source.
+          if [ ! -f "$sdk/platforms/android-37.0/android.jar" ] || [ ! -x "$sdk/build-tools/37.0.0/aapt2" ]; then
+            "$manager" --sdk_root="$sdk" "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+          test -f "$sdk/platforms/android-37.0/android.jar"
+          test -x "$sdk/build-tools/37.0.0/aapt2"
+          cat "$sdk/platforms/android-37.0/source.properties"
+          "$sdk/build-tools/37.0.0/aapt2" version
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+      - run: npm ci --prefix mobile
+      - run: npm run check --prefix mobile
+      - name: Sync debug bridge-test bundle
+        working-directory: mobile
+        run: node scripts/sync.mjs bundled android native-bridge-test
+      - name: Compile and test Android
+        working-directory: mobile/android
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - name: Inspect APK and enforce release gate
+        working-directory: mobile
+        run: |
+          java tests/CheckApk.java android/app/build/outputs/apk/debug/app-debug.apk
+          if npm run release:preflight; then
+            echo "Release unexpectedly enabled"
+            exit 1
+          fi
+          sha256sum android/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-debug-build-not-device-tested
+          path: |
+            mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            mobile/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            mobile/android/app/build/test-results/
+            mobile/android/app/build/reports/lint-results-debug.xml
+          if-no-files-found: error
+          retention-days: 7
+  apple-core:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compile and execute native Swift package tests
+        run: |
+          xcodebuild -version
+          swift --version
+          swift test --package-path mobile/ios
+  apple-app:
+    needs: [assets-and-contract, apple-core]
+    # Standard free ARM64 image for public repositories; not an xlarge runner.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Select installed compatible Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          selected=''
+          for app in /Applications/Xcode*.app; do
+            test -d "$app/Contents/Developer" || continue
+            version="$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version | awk 'NR==1 {split($2,a,".");print a[1]}')"
+            if [[ "$version" =~ ^[0-9]+$ ]] && [ "$version" -ge 27 ]; then
+              selected="$app/Contents/Developer"
+              break
+            fi
+          done
+          if [ -z "$selected" ]; then
+            echo "::error::No supported Xcode 27 or later installed on this public runner. Apple app compilation remains blocked; do not lower the gate."
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$selected" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$selected" xcodebuild -version
+      - uses: actions/download-artifact@v7
+        with:
+          name: acceptance-royal-models
+          path: apps/web/public/models/royal/
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: npm ci --prefix mobile
+      - run: npm run check --prefix mobile
+      - name: Sync unsigned iOS debug bundle
+        working-directory: mobile
+        run: node scripts/sync.mjs bundled ios native-bridge-test
+      - name: Compile the actual iOS and iPadOS application
+        working-directory: mobile
+        run: |
+          xcodebuild -resolvePackageDependencies -project ios/App/App.xcodeproj -scheme App
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

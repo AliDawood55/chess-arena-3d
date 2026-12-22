@@ -61,3 +61,30 @@ for(const mode of ['native-bundled','native-test']){
   }finally{await context.close();await server.close();}
  });
 }
+
+
+test('native startup keeps the same 2D game playable while Royal assets are pending',async({browser})=>{
+ test.skip(process.env.CI_ROYAL_REQUIRED!=='1','Generate real native assets first.');
+ test.setTimeout(120000);
+ const server=await serve('native-bundled'),context=await browser.newContext();
+ let release;
+ const hold=new Promise(resolve=>{release=resolve;});
+ try{
+  await context.route('**/models/royal/manifest.json',async route=>{await hold;await route.continue();});
+  const page=await context.newPage();
+  await page.addInitScript(()=>localStorage.setItem('arena.preferences.v1',JSON.stringify({view:'3d',speed:'disabled',mute:true})));
+  await page.goto(server.origin);
+  await page.click('#play-local');
+  await expect(page.locator('#flat-grid')).toBeVisible();
+  await page.click('#flat-grid [data-square=e2]');
+  await page.click('#flat-grid [data-square=e4]');
+  await expect(page.locator('#moves')).toContainText('e4');
+  await expect(page.locator('#status')).toHaveText('Black to move');
+  release();
+  await expect(page.locator('#scene')).toHaveAttribute('data-assets','royal',{timeout:60000});
+  await expect(page.locator('#match-screen')).toHaveAttribute('data-view','3d');
+  await expect(page.locator('#moves')).toContainText('e4');
+  await expect(page.locator('#status')).toHaveText('Black to move');
+  expect(page.url()).toBe(server.origin+'/');
+ }finally{release();await context.close();await server.close();}
+});

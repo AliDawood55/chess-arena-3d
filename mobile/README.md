@@ -12,18 +12,29 @@ This directory is a standalone npm project. Keep the existing shared web and ser
 
 ## Inputs and builds
 
-Build from the three reviewed Git objects listed in INTEGRATION.md. From mobile, prepare the ignored detached integration worktree once. Supply the existing Royal directory containing manifest.json and 14 models. The preparation command refuses to reuse an existing checkout. The detached index is intentionally staged to verify the exact combined tree. No merge or shared branch changes. Use the compatible shared toolchain for npm ci inside that worktree. Return to mobile and its standalone Node 24 environment before sync.
+The final acceptance branch already contains all four reviewed source branches.
+Use a fresh checkout of the acceptance commit. From its repository root,
+install the shared dependencies and generate the real Royal art using Blender:
 
 ```sh
-node scripts/prepare-reviewed.mjs /absolute/path/to/models/royal
-cd .tools/integrated
 npm ci
+npm run art:generate
+npm run art:validate
 npm run build --workspace=@arena/api
-cd ../..
+cd mobile
+npm ci
+npm run check
 node scripts/build-reviewed.mjs
 ```
 
-Every bundled sync builds its own reviewed distribution afresh. No ordinary dist input. The default uses dist-native. Pass native-test or native-bridge-test as the last argument to scripts/sync.mjs for the corresponding test profile. Only the bridge test includes the PR 68 profiling flag and the provider. The mobile Vite adapter changes the in-memory game entry to keep the flat renderer active until the Royal assets finish. A source mismatch fails the build. Each sync recreates ignored www. Run one sync at a time. Use [ACCEPTANCE.md](ACCEPTANCE.md) for the isolated live test.
+Every bundled sync builds a fresh engine-free profile from this exact
+checked-out integrated source; there is no detached old worktree or injected
+renderer source patch. The build refuses tracked changes to shared source
+or mobile build/provider scripts. The historical prepare-reviewed.mjs
+procedure in the earlier PR is superseded by this combined checkout.
+Run one sync at a time. Local live tests use the shared loopback TLS
+listener and the integrated API build. See ACCEPTANCE.md for the earlier
+device evidence; it must be repeated on the new acceptance revision.
 
 Windows PowerShell, with JAVA_HOME and ANDROID_HOME set to JDK 21 and the SDK for this shell only
 

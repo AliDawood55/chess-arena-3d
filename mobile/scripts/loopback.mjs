@@ -3,8 +3,6 @@ import {spawnSync} from 'node:child_process';
 import {readdirSync,readFileSync,writeFileSync,mkdtempSync,mkdirSync,existsSync,unlinkSync} from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import {resolve} from 'node:path';
-import {createServer} from 'node:https';
-import {request} from 'node:http';
 const dir=mkdtempSync(resolve('.tools/pg-')),db=dir+'/data',host='127.0.0.1';
 const mail=dir+'/mail';
 mkdirSync(mail,{mode:0o700});
@@ -45,25 +43,16 @@ const cert='.tools/tls-assets/arena.crt',key=dir+'/key.pem';
 run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost',
  '-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert);
 run('pg_ctl','-D',db,'-l',dir+'/pg.log','-o','-p 55476 -h 127.0.0.1','-w','start');
-let api,tls,timer,pool;
+let api,timer,pool;
 try{
  Object.assign(process.env,{NODE_ENV:'test',ARENA_LOCAL_MAIL_DIR:mail,DATABASE_URL:'postgresql://arena:'+password+'@127.0.0.1:55476/postgres',
   APP_ORIGIN:'https://127.0.0.1:45471',ARENA_RANKED_ENABLED:'1'});
- run(process.execPath,'.tools/integrated/apps/api/scripts/migrate.mjs');
- const {default:pg}=await import('../.tools/integrated/node_modules/pg/lib/index.js');
+ run(process.execPath,'../apps/api/scripts/migrate.mjs');
+ const {default:pg}=await import('../../node_modules/pg/lib/index.js');
  pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:1});
- const {startApp}=await import('../.tools/integrated/apps/api/dist/app.js');
- api=await startApp(0,host,{testNativeAuth:true});
- tls=createServer({cert:readFileSync(cert),key:readFileSync(key)},(req,res)=>{
-  if(req.headers.host!=='127.0.0.1:45471'||!req.url.startsWith('/api/v1/'))return res.writeHead(404).end();
-  const upstream=request({host,port:api.getHttpServer().address().port,path:req.url,method:req.method,headers:req.headers},r=>{
-   res.writeHead(r.statusCode,r.headers);r.pipe(res);
-  });
-  res.on('close',()=>upstream.destroy());
-  upstream.on('error',()=>res.destroy());
-  req.pipe(upstream);
- });
- await new Promise((ok,fail)=>tls.once('error',fail).listen(45471,host,ok));
+ const {startApp}=await import('../../apps/api/dist/app.js');
+ // Use the shared server's explicit loopback TLS gate directly.
+ api=await startApp(45471,host,{testNativeAuth:true,testTls:{cert:readFileSync(cert),key:readFileSync(key)}});
  console.log('Loopback ready',stop);
  await new Promise((done,fail)=>{
   process.once('SIGINT',done);process.once('SIGTERM',done);
@@ -80,6 +69,6 @@ try{
   },650);
  });
 }finally{
- clearInterval(timer);tls?.close();tls?.closeAllConnections();
+ clearInterval(timer);api?.getHttpServer().closeAllConnections?.();
  try{await pool?.end();await api?.close();}finally{run('pg_ctl','-D',db,'-m','fast','-w','stop');}
 }

@@ -62,7 +62,7 @@ function windowLight(){
 
 export function createBoard(host,onSquare,onContextLost=()=>{}){
  let black=false,hallRoot,clock;
- const startup=performance.now(),profileAssets=import.meta.env.DEV||import.meta.env.MODE==='renderer-profile';
+ const startup=performance.now(),profileAssets=import.meta.env.DEV||['renderer-profile','native-bridge-test'].includes(import.meta.env.MODE);
  const assetProfile={};let royalFrameRecorded=false;
  const publishAssetProfile=()=>{if(profileAssets)host.dataset.royalProfile=JSON.stringify(assetProfile);};
  const overlay=annotations(host),print=inscriptions();
