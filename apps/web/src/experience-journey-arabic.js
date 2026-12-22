@@ -82,5 +82,8 @@ export const journeyArabic = {
   "The match already ended on time.": "انتهت المباراة بالفعل بانتهاء الوقت.",
   "The match has ended. Its result is saved.": "انتهت المباراة وحُفظت نتيجتها.",
   "The match changed. Review its current state before confirming again.": "تغيّرت حالة المباراة. راجع حالتها الحالية قبل التأكيد مجددًا.",
-  "Could not confirm the result. Check the refreshed list and match history before trying again.": "تعذّر تأكيد النتيجة. تحقق من القائمة المحدّثة وسجل المباريات قبل المحاولة مجددًا."
+  "Could not confirm the result. Check the refreshed list and match history before trying again.": "تعذّر تأكيد النتيجة. تحقق من القائمة المحدّثة وسجل المباريات قبل المحاولة مجددًا.",
+  "Install game": "تثبيت اللعبة",
+  "In your browser, open Share, then Add to Home Screen.": "من المتصفح، افتح قائمة المشاركة ثم اختر إضافة إلى الشاشة الرئيسية.",
+  "Open your browser menu and choose Install app or Add to Home Screen if available.": "افتح قائمة المتصفح واختر تثبيت التطبيق أو إضافة إلى الشاشة الرئيسية إذا كان الخيار متاحًا."
 };

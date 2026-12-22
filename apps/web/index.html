@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"/><meta name="referrer" content="no-referrer"/><meta name="theme-color" content="#fff9ef"/><title>Chess Arena 3D — Royal Edition</title></head>
+<head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"/><meta name="referrer" content="no-referrer"/><meta name="theme-color" content="#154e41"/><link rel="manifest" href="/manifest.webmanifest"/><link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png"/><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"/><meta name="apple-mobile-web-app-capable" content="yes"/><title>Chess Arena 3D — Royal Edition</title></head>
 <body>
 <div id="network" role="status" hidden></div>
 <main class="shell" id="app-shell">
@@ -34,6 +34,8 @@
         <p id="lobby-greeting">Welcome to Chess Arena. Challenge the computer, invite a friend, or enjoy a match on the same device.</p>
         <button id="hero-play" class="hero-button" type="button">Choose a game <span aria-hidden="true">↓</span></button>
         <button id="hero-sign-in" class="subtle" type="button">Sign in to play online</button>
+        <button id="pwa-install" class="subtle" type="button" aria-expanded="false" aria-controls="pwa-help" hidden>Install game</button>
+        <p id="pwa-help" class="muted" role="status" hidden></p>
       </div>
       <div class="hero-art" aria-hidden="true"></div>
     </div>
