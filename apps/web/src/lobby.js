@@ -1,10 +1,11 @@
+import {apiFetch} from './api-client.js';
 import {t,isolate} from './i18n.js';
 import {paintAvatar} from './avatars.js';
 import {timeControls,prioritizeRecentGames} from './experience-journey.js';
 const $=id=>document.getElementById(id);
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function get(path){
- const res=await fetch('/api/v1'+path,{credentials:'same-origin',headers:{Accept:'application/json'},signal:AbortSignal.timeout(10000)});
+ const res=await apiFetch(path,{headers:{Accept:'application/json'},timeoutMs:10000});
  if(!res.ok||!res.headers.get('content-type')?.includes('application/json'))throw Error('Unavailable');
  return res.json();
 }

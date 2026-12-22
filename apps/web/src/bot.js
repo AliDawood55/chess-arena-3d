@@ -1,5 +1,6 @@
+import {apiFetch,requestDeadline} from './api-client.js';
 import {createGame} from '@arena/chess-core';
-import {searchWasm,ENGINE_NAME,UCI_MOVE} from './wasm-engine.js';
+import {searchWasm,ENGINE_NAME,ENGINE_AVAILABLE,UCI_MOVE} from './wasm-engine.js';
 function localMove(moves,difficulty,signal,budget){
  return new Promise((resolve,reject)=>{
   if(signal.aborted){reject(new DOMException('Aborted','AbortError'));return;}
@@ -42,16 +43,16 @@ export async function findBotMove(moves,difficulty,signal){
  const result=(move,engine,metrics)=>({move:checkedMove(legal,move),engine,...(metrics?{metrics}:{})});
  // Low-memory devices may opt out automatically. No engine loads for easy
  // games, the lobby, or private human-vs-human matches.
- if(difficulty!=='easy'&&typeof WebAssembly!=='undefined'&&!(navigator.deviceMemory>0&&navigator.deviceMemory<=1)){
+ if(ENGINE_AVAILABLE&&difficulty!=='easy'&&typeof WebAssembly!=='undefined'&&!(navigator.deviceMemory>0&&navigator.deviceMemory<=1)){
   try{
    const r=await searchWasm(moves,difficulty,signal,remaining(difficulty==='hard'?4000:3300));
    checkAbort();return result(r.move,ENGINE_NAME,r.metrics);
   }catch(error){checkAbort();}
  }
- if(difficulty==='hard'&&remaining(1800)>0&&navigator.onLine!==false){
+ if(ENGINE_AVAILABLE&&difficulty==='hard'&&remaining(1800)>0&&navigator.onLine!==false){
   try{
-   const requestSignal=AbortSignal.any([signal,AbortSignal.timeout(remaining(1800))]);
-   const response=await fetch('/api/v1/ai/move',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},signal:requestSignal,body:JSON.stringify({moves,difficulty})});
+   const requestSignal=requestDeadline(remaining(1800),signal);
+   const response=await apiFetch('/ai/move',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},signal:requestSignal,body:JSON.stringify({moves,difficulty})});
    if(response.ok&&response.headers.get('content-type')?.includes('application/json')){
     const data=await response.json();checkAbort();
     if(data.engine==='stockfish'&&data.move)return result(data.move,'Stockfish · Server');

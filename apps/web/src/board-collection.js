@@ -1,9 +1,10 @@
+import {apiFetch} from './api-client.js';
 import {t,errorKey} from './i18n.js';
 import {DEFAULT_BOARD,validBoard,boardStyle} from './board-themes.js';
 import {rewardChange,levelProgress} from './reward-progress.js';
 const $=id=>document.getElementById(id);
 async function request(method='GET',boardId){
- const response=await fetch('/api/v1/me/boards',{method,credentials:'same-origin',signal:AbortSignal.timeout(10000),
+ const response=await apiFetch('/me/boards',{method,timeoutMs:10000,
    headers:{Accept:'application/json',...(method==='POST'?{'Content-Type':'application/json'}:{})},
    ...(method==='POST'?{body:JSON.stringify({boardId})}:{})});
  if(!response.ok)throw Error(response.status===403?'This board is still locked.':response.status===401?'Sign in again to manage your collection.':'Collection is unavailable. Try again.');
