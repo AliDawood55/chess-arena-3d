@@ -85,5 +85,7 @@ export const journeyArabic = {
   "Could not confirm the result. Check the refreshed list and match history before trying again.": "تعذّر تأكيد النتيجة. تحقق من القائمة المحدّثة وسجل المباريات قبل المحاولة مجددًا.",
   "Install game": "تثبيت اللعبة",
   "In your browser, open Share, then Add to Home Screen.": "من المتصفح، افتح قائمة المشاركة ثم اختر إضافة إلى الشاشة الرئيسية.",
-  "Open your browser menu and choose Install app or Add to Home Screen if available.": "افتح قائمة المتصفح واختر تثبيت التطبيق أو إضافة إلى الشاشة الرئيسية إذا كان الخيار متاحًا."
+  "Open your browser menu and choose Install app or Add to Home Screen if available.": "افتح قائمة المتصفح واختر تثبيت التطبيق أو إضافة إلى الشاشة الرئيسية إذا كان الخيار متاحًا.",
+  "Automatic graphics reduce resolution and shadows on lower-power touch devices. Choose 2D to reduce graphics use further.": "تقلّل الرسومات التلقائية الدقة والظلال على أجهزة اللمس محدودة الأداء. اختر العرض ثنائي الأبعاد لتقليل استهلاك الرسومات أكثر.",
+  "On the 3D board, tap a piece and its destination. Drag to rotate; pinch to zoom. Gestures do not make moves.": "على الرقعة ثلاثية الأبعاد، المس القطعة ثم مربع الوجهة. اسحب لتدوير الكاميرا واستخدم إصبعين للتقريب والتبعيد. هذه الإيماءات لا تنفّذ النقلات."
 };

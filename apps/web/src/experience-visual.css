@@ -277,3 +277,19 @@ dialog.experience-journey-account{width:min(460px,calc(100vw - 24px));max-width:
 .unfinished-match-actions .unfinished-end{color:var(--danger);border-color:var(--danger);background:var(--paper)}
 #unfinished-find{margin-block-start:8px}
 @media(max-width:700px){.unfinished-match{flex-direction:column;align-items:stretch}.unfinished-match-copy{flex:initial}.unfinished-match-actions button{flex:1 1 140px}.unfinished-heading-row button{max-width:100%}}
+
+/* PWA / mobile: preserve browser zoom, avoid the notch and home indicator.
+   Do not apply gesture suppression to the dashboard or form fields. */
+#pwa-help{font-size:.875rem;line-height:1.5}
+@media(pointer:coarse){
+ .shell{padding-inline:env(safe-area-inset-left) env(safe-area-inset-right);padding-bottom:max(24px,env(safe-area-inset-bottom));box-sizing:border-box}
+ .topbar{padding-top:max(12px,env(safe-area-inset-top))}
+ button:not(.flat-square),select,input{touch-action:manipulation}
+ dialog:not(#match-panel){max-height:calc(100dvh - max(12px,env(safe-area-inset-top)) - max(12px,env(safe-area-inset-bottom)));max-width:calc(100vw - max(12px,env(safe-area-inset-left)) - max(12px,env(safe-area-inset-right)))}
+ #match-panel{max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+ #scene canvas{overscroll-behavior:contain}
+}
+@media(display-mode:standalone){
+ .topbar{padding-top:max(22px,env(safe-area-inset-top))}
+ .shell{padding-bottom:max(24px,env(safe-area-inset-bottom))}
+}
