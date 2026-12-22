@@ -10,14 +10,16 @@ import {Progression} from '../dist/progression.js';
 import {FairPlay} from '../dist/fair-play.js';
 import {MobileSessions} from '../dist/mobile-sessions.js';
 import {config} from '../dist/config.js';
+import {isolatedNativeSchema} from './isolated-native-schema.mjs';
 
 test('native account erasure rolls back on failure, revokes credentials, and preserves opponent history and ratings',{timeout:60000},async()=>{
  const env=['NODE_ENV','ARENA_RANKED_ENABLED','TRUST_LOOPBACK_PROXY','TRUST_PROXY_IP'];
  const previous=Object.fromEntries(env.map(k=>[k,process.env[k]]));
- process.env.NODE_ENV='test';process.env.ARENA_RANKED_ENABLED='1';process.env.TRUST_LOOPBACK_PROXY='1';delete process.env.TRUST_PROXY_IP;
- const ip='192.0.2.138',apps=[],ids=[];
+ process.env.NODE_ENV='test';process.env.ARENA_RANKED_ENABLED='1';delete process.env.TRUST_LOOPBACK_PROXY;delete process.env.TRUST_PROXY_IP;
+ const apps=[],ids=[];let isolated;
  const hash=v=>createHash('sha256').update(v).digest('hex');
  try{
+  isolated=await isolatedNativeSchema();
   apps.push(await startApp(0,'127.0.0.1',{testNativeAuth:true}));
   apps.push(await startApp(0,'127.0.0.1',{testNativeAuth:true}));
   const db=apps[0].get(Database),accounts=apps[0].get(Accounts),games=apps[0].get(Games),queue=apps[0].get(Matchmaking),progress=apps[0].get(Progression),fair=apps[0].get(FairPlay),sessions=new MobileSessions(db,accounts);
@@ -30,7 +32,7 @@ test('native account erasure rolls back on failure, revokes credentials, and pre
   const base=i=>'http://127.0.0.1:'+apps[i].getHttpServer().address().port+'/api/v1';
   const call=async(i,path,token,body,extra={})=>{
    const r=await fetch(base(i)+'/mobile'+path,{method:body===undefined?'GET':'POST',
-    headers:{'X-Forwarded-For':ip,...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'}),...extra},
+    headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'}),...extra},
     ...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});
    assert.equal(r.headers.get('set-cookie'),null);assert.equal(r.headers.get('cache-control'),'no-store');
    const raw=await r.text();return {status:r.status,data:raw?JSON.parse(raw):null};
@@ -54,6 +56,7 @@ test('native account erasure rolls back on failure, revokes credentials, and pre
   const ranked=await games.get(b.id,paired.gameId);
   await db.pool.query("INSERT INTO account_challenges(user_id,purpose,email,token_hash,expires_at) VALUES($1,'reset_password',$2,$3,clock_timestamp()+interval '5 minutes')",[a.id,a.email,hash(randomUUID())]);
   const before=await progress.profile(c.id);
+  expect(await call(0,path,a.s.accessToken,deletion,{'X-Forwarded-For':'192.0.2.138'}),403);
   expect(await call(0,path,a.s.accessToken,{...deletion,confirm:'NO'}),400);
   expect(await call(0,path,a.s.accessToken,{...deletion,currentPassword:'incorrect-erasure-password-123'}),401);
   expect(await call(0,path,a.s.refreshToken,deletion),401);
@@ -102,10 +105,7 @@ test('native account erasure rolls back on failure, revokes credentials, and pre
   expect(await call(2,path,b.s.accessToken,{currentPassword:b.password,confirm:'DELETE'},{Origin:config().appOrigin}),404);
   assert.equal((await sessions.authenticate(b.s.accessToken)).userId,b.id);
  }finally{
-  try{if(apps.length){
-   const pool=apps[0].get(Database).pool;
-   if(ids.length){await pool.query('DELETE FROM games WHERE white_id=ANY($1::uuid[]) OR black_id=ANY($1::uuid[])',[ids]);await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[ids]);}
-   await pool.query('DELETE FROM request_budgets WHERE bucket=ANY($1::char(64)[])',[['account:'+ip,'mobile-refresh:'+ip,'native-account-ip:'+ip,...ids.map(id=>'account-delete:'+id)].map(hash)]);
-  }}finally{try{await Promise.all(apps.map(app=>app.close()));}finally{for(const k of env){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}}}
+  try{await Promise.all(apps.map(app=>app.close()));}
+  finally{try{await isolated?.close();}finally{for(const k of env){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}}}
  }
 });

@@ -7,24 +7,24 @@ import {join} from 'node:path';
 import {startApp} from '../dist/app.js';
 import {Database} from '../dist/database.js';
 import {config} from '../dist/config.js';
+import {isolatedNativeSchema} from './isolated-native-schema.mjs';
 
 test('native registration, verification, password change and recovery reuse account protections',{timeout:60000},async()=>{
  const names=['NODE_ENV','ARENA_LOCAL_MAIL_DIR','TRUST_LOOPBACK_PROXY','TRUST_PROXY_IP'];
  const previous=Object.fromEntries(names.map(key=>[key,process.env[key]]));
  const mailbox=await mkdtemp(join(tmpdir(),'arena-native-mail-'));
  process.env.NODE_ENV='test';process.env.ARENA_LOCAL_MAIL_DIR=mailbox;
- process.env.TRUST_LOOPBACK_PROXY='1';delete process.env.TRUST_PROXY_IP;
- // Use a dedicated synthetic proxy IP in this isolated test only. This
- // avoids contention with the web test files' shared loopback IP budgets.
- const ip='192.0.2.137',apps=[],ids=[];
+ delete process.env.TRUST_LOOPBACK_PROXY;delete process.env.TRUST_PROXY_IP;
+ const apps=[],ids=[];let isolated;
  const digest=v=>createHash('sha256').update(v).digest('hex');
  try{
+  isolated=await isolatedNativeSchema();
   apps.push(await startApp(0,'127.0.0.1',{testNativeAuth:true}));
   apps.push(await startApp(0,'127.0.0.1',{testNativeAuth:true}));
   const db=apps[0].get(Database),base=i=>'http://127.0.0.1:'+apps[i].getHttpServer().address().port+'/api/v1';
   const call=async(i,path,body,token,extra={})=>{
    const response=await fetch(base(i)+'/mobile'+path,{method:body===undefined?'GET':'POST',
-    headers:{'X-Forwarded-For':ip,...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{Authorization:'Bearer '+token}:{}),...extra},
+    headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{Authorization:'Bearer '+token}:{}),...extra},
     ...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(12000)});
    assert.equal(response.headers.get('set-cookie'),null);
    assert.equal(response.headers.get('cache-control'),'no-store');
@@ -33,6 +33,7 @@ test('native registration, verification, password change and recovery reuse acco
   const expect=(r,status)=>{assert.equal(r.status,status,JSON.stringify(r.data));return r.data;};
   const suffix=randomUUID().slice(0,8),email='native_recovery_'+suffix+'@example.test',password='disposable-native-original-123';
   const body={username:'Recover_'+suffix,email,password};
+  expect(await call(0,'/auth/register',body,undefined,{'X-Forwarded-For':'192.0.2.137'}),403);
   const registered=await call(0,'/auth/register',body);
   if(registered.data?.user?.id)ids.push(registered.data.user.id);
   const a=expect(registered,201),id=a.user.id;
@@ -83,15 +84,9 @@ test('native registration, verification, password change and recovery reuse acco
   const ordinary=await startApp(0);apps.push(ordinary);
   expect(await call(2,'/me',undefined,restored.accessToken),404);
  }finally{
-  try{
-   if(apps.length){
-    const pool=apps[0].get(Database).pool;
-    if(ids.length)await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[ids]);
-    const keys=['account:'+ip,'mobile-refresh:'+ip,'native-account-ip:'+ip,...['verify-request','verify-confirm','reset-request','reset-confirm'].map(x=>'account-challenge:'+x+':ip:'+ip)];
-    await pool.query('DELETE FROM request_budgets WHERE bucket=ANY($1::char(64)[])',[keys.map(digest)]);
-   }
-  }finally{
-   try{await Promise.all(apps.map(app=>app.close()));}
+  try{await Promise.all(apps.map(app=>app.close()));}
+  finally{
+   try{await isolated?.close();}
    finally{await rm(mailbox,{recursive:true,force:true});for(const key of names)if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key];}
   }
  }
