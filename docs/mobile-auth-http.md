@@ -1,0 +1,3 @@
+# Native authentication HTTP experiment
+
+Stacked on PR #70. Only enabled with NODE_ENV=test and ARENA_NATIVE_AUTH_TEST=1. Never enabled in production or development. Four exact routes: POST mobile/auth/login, refresh, logout; GET mobile/me (identity only). Native origin allowlist is capacitor://localhost and https://localhost, subject to actual device verification. No cookies or credentialed CORS. Existing web boundary remains unchanged. Login and refresh return opaque credentials; logout takes refreshToken. No game, matchmaking or SSE endpoint is enabled. Matchmaking currently binds tickets to web session hashes; it needs a stable native family identity and transactional revalidation before enabling native play. No release readiness claim.
