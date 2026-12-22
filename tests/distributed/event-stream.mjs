@@ -2,18 +2,24 @@
 // every stream is explicitly cancelled by its caller, including on failure.
 import assert from 'node:assert/strict';
 
-export async function openEvents(url,cookie){
+export async function openEvents(url,cookie,{connectTimeout=10000}={}){
  const controller=new AbortController();
  const lifetime=setTimeout(()=>controller.abort(),60000);
- const response=await fetch(url,{headers:{Accept:'text/event-stream',Cookie:cookie},signal:controller.signal}).catch(error=>{
-  clearTimeout(lifetime);throw error;
- });
- if(response.status!==200){
-  clearTimeout(lifetime);await response.body?.cancel();throw Error('Event stream status '+response.status);
- }
- assert.match(response.headers.get('content-type'),/^text\/event-stream/);
- assert.match(response.headers.get('cache-control'),/no-store/);
- assert.equal(response.headers.get('content-encoding'),null);
+ const connecting=setTimeout(()=>controller.abort(),connectTimeout);
+ let response;
+ try{
+  response=await fetch(url,{headers:{Accept:'text/event-stream',Cookie:cookie},signal:controller.signal});
+  if(response.status!==200){
+   const error=new Error('Event stream status '+response.status);error.status=response.status;throw error;
+  }
+  assert.match(response.headers.get('content-type'),/^text\/event-stream/);
+  assert.match(response.headers.get('cache-control'),/no-store/);
+  assert.equal(response.headers.get('content-encoding'),null);
+ }catch(error){
+  clearTimeout(lifetime);controller.abort();
+  await response?.body?.cancel().catch(()=>{});
+  throw error;
+ }finally{clearTimeout(connecting);}
  const reader=response.body.getReader(),decoder=new TextDecoder();
  let buffer='',closed=false;
  async function next(timeout=15000){
@@ -42,5 +48,6 @@ export async function openEvents(url,cookie){
    if(error?.name!=='AbortError'&&error?.name!=='TypeError')throw error;
   }finally{reader.releaseLock();}
  }
- return {next,close};
+ const upstream=response.headers.get('x-arena-upstream')?.split(',').at(-1).trim()||null;
+ return {next,close,upstream};
 }

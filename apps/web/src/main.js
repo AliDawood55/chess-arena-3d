@@ -372,6 +372,11 @@ panel.addEventListener('click',event=>{
 panel.addEventListener('close',()=>{
   menu.setAttribute('aria-expanded','false');
   if(playing&&!panel.open&&!menu.hidden){
+    // Dialog close events are queued. The native dialog may have restored
+    // focus already, and a keyboard user may have moved to the board in
+    // the meantime. Never steal that new focus when the event arrives.
+    const active=document.activeElement;
+    if(active!==document.body&&active!==menu&&!panel.contains(active))return;
     if(panel.returnValue==='board')focusBoard();else menu.focus();
   }
 });

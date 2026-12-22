@@ -145,6 +145,17 @@ test('physical clock relabels once and 3D keys keep chess directions in Arabic',
   await expect(scene).toHaveAttribute('data-clock-uploads','4');
   await expect(page.locator('#match-menu')).toBeFocused();
   await expect(scene).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
+  // Reproduce a queued close event arriving after the user moves focus.
+  // Keep the ordinary dialog return-to-menu assertion above as well.
+  await page.click('#match-menu');
+  await page.evaluate(async()=>{
+    const panel=document.getElementById('match-panel');
+    const closed=new Promise(resolve=>panel.addEventListener('close',resolve,{once:true}));
+    panel.close();
+    document.getElementById('scene').focus({preventScroll:true});
+    await closed;
+  });
+  await expect(scene).toBeFocused();
   await scene.press('Enter');
   await expect(scene).toBeFocused();
   await expect(page.locator('#square-info')).toContainText('بيدق أبيض');
