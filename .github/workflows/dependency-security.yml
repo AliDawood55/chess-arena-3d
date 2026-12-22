@@ -12,17 +12,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Audit exact locked dependency tree (including dev dependencies)
         run: npm audit --audit-level=high --json > "$RUNNER_TEMP/npm-security-audit.json"
       - name: Retain advisory report even on failure
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: npm-security-audit
           path: ${{ runner.temp }}/npm-security-audit.json
@@ -48,10 +48,10 @@ jobs:
       APP_ORIGIN: http://127.0.0.1:5173
       NODE_ENV: test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: npm ci
