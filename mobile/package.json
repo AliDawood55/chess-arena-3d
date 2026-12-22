@@ -27,5 +27,8 @@
     "remote:android": "node scripts/sync.mjs remote android",
     "remote:ios": "node scripts/sync.mjs remote ios",
     "release:preflight": "node scripts/release.mjs"
+  },
+  "overrides": {
+    "plist": "5.0.1"
   }
 }
