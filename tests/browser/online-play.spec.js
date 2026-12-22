@@ -7,9 +7,9 @@ async function register(context){
  expect(response.status()).toBe(201);
  return credentials;
 }
-async function open(context,user,language='en'){
+async function open(context,user,language='en',presentation='immersive'){
  const page=await context.newPage();
- await page.addInitScript(lang=>localStorage.setItem('arena.preferences.v1',JSON.stringify({view:'2d',language:lang})),language);
+ await page.addInitScript(({language,presentation})=>localStorage.setItem('arena.preferences.v1',JSON.stringify({view:'2d',language,presentation})),{language,presentation});
  await page.goto(origin);
  await expect(page.locator('#account-name')).toHaveText(user.username);
  return page;
@@ -34,7 +34,7 @@ test('real queue pairs two authenticated browsers automatically and shows each s
  const left=await browser.newContext({viewport:{width:1280,height:900}}),right=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  try{
   const a=await register(left),b=await register(right);
-  const pa=await open(left,a),pb=await open(right,b,'ar');
+  const pa=await open(left,a),pb=await open(right,b,'ar','competitive');
   const aa=await upload(pa,'#aa5533'),ba=await upload(pb,'#2255bb');
   expect(aa).not.toBe(ba);
   await pa.locator('#public-time-control').selectOption('15+10');
@@ -57,6 +57,7 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   expect(secondTicket.state).toBe('waiting');expect(secondTicket.gameId).toBeNull();
   expect((await (await left.request.get(origin+'/api/v1/matchmaking/'+firstTicket.requestId)).json()).state).toBe('waiting');
   await expect(pb.locator('#search-time-description')).toContainText('5 دقائق');
+  expect(await pb.locator('#online-search-dialog').evaluate(dialog=>dialog.scrollWidth<=dialog.clientWidth+1)).toBe(true);
   await pb.locator('#search-cancel').click();
   await expect(pb.locator('#online-search-dialog')).toHaveAttribute('data-search-phase','cancelled');
   await pb.locator('#search-cancel').click();
@@ -87,6 +88,10 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   const move=await white.request.post(origin+gamePath+'/moves',{headers:{Origin:origin},data:{from:'e2',to:'e4',expectedVersion:ga.version,clientMoveId:randomUUID()}});
   expect(move.status()).toBe(200);
   for(const page of [pa,pb])await expect(page.locator('#moves')).toContainText('e4');
+  await expect(pa.locator('#match-screen')).toHaveAttribute('data-presentation','immersive');
+  await expect(pb.locator('#match-screen')).toHaveAttribute('data-presentation','competitive');
+  await expect(pb.locator('#score-sheet')).toBeVisible();
+  await expect(pb.locator('#sheet-moves')).toContainText('e4');
   const gameURL=origin+gamePath;
   const failSnapshot=route=>route.fulfill({status:503,contentType:'application/json',body:'{}'});
   const failedRead=pa.waitForResponse(r=>r.url()===gameURL&&r.request().method()==='GET'&&r.status()===503,{timeout:30000});

@@ -34,7 +34,8 @@ export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,o
  function createDialog(id,key){
   const dialog=element('dialog',id,'auth-dialog experience-journey-account'),heading=element('h2',id+'-title');
   bind(heading,key);dialog.setAttribute('aria-labelledby',heading.id);
-  const copy=element('p',null,'muted'),status=element('p',id+'-status','muted');
+  const copy=element('p',id+'-description','muted'),status=element('p',id+'-status','muted');
+  dialog.setAttribute('aria-describedby',copy.id);
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   dialog.append(heading,copy);document.body.append(dialog);
   return {dialog,copy,status};
@@ -85,7 +86,7 @@ export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,o
   requestButton.textContent=t(busy&&reset.dialog.open?'Working…':'Request recovery token');
   resetSubmit.textContent=t(busy&&reset.dialog.open?'Working…':'Reset password');
   changeSubmit.textContent=t(busy&&change.dialog.open?'Working…':'Change password');
-  resetClose.textContent=t(resetFinished?'Return to sign in':'Close');
+  resetClose.textContent=t(resetFinished&&!getUser()?'Return to sign in':'Close');
  }
  function openReset(token=''){
   if(busy||isAccountBusy()||reset.dialog.open||change.dialog.open)return;

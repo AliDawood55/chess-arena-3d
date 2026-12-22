@@ -470,7 +470,9 @@ $('again').onclick=()=>{
  if(!isFriend()){reset();return;}
  const previous=friend.snapshot();
  if(['casual','ranked'].includes(previous?.competition)){
-   const preset=previous.timeControl,competition=previous.competition;showLobby();$('public-time-control').value=preset;$('public-competition').value=competition;startOnline(preset,competition);return;
+   const preset=previous.timeControl,competition=previous.competition;showLobby();$('public-time-control').value=preset;$('public-competition').value=competition;
+   $('public-time-control').dispatchEvent(new Event('change'));
+   startOnline(preset,competition);return;
  }
  $('friend-time-control').value=previous.timeControl||'untimed';
  $('friend-clock-mode').value=previous.clockMode||'manual';
