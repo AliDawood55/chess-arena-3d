@@ -1,6 +1,11 @@
 import {t,errorKey} from './i18n.js';
 import { loadProgression, clearProgression } from './progression.js';
 import {paintAvatar,prepareAvatar} from './avatars.js';
+import {createAccountSecurity,takeAccountLink} from './experience-journey-account.js';
+let accountLink=takeAccountLink();
+let pendingVerification=accountLink?.kind==='verify-email'?accountLink.token:null;
+if(pendingVerification)accountLink=null;
+let security;
 const $=id=>document.getElementById(id);
 let mode='login',user=null,busy=false,epoch=0,avatarBusy=false,verifyBusy=false;
 async function request(path,method='GET',body){
@@ -24,6 +29,7 @@ function describeAccount(){
   $('verify-email-section').hidden=!user||user.emailVerified;
   $('verify-request').disabled=verifyBusy||!user;
   $('verify-confirm').disabled=verifyBusy||!user;
+  security?.describe({registering:mode==='register',accountBusy:busy||avatarBusy||verifyBusy});
 }
 window.addEventListener('arena:language',()=>{
   describeAccount();
@@ -46,7 +52,7 @@ let avatarStatus='';
 function avatarMessage(key=''){avatarStatus=key;$('avatar-message').textContent=t(key);}
 window.addEventListener('arena:language',()=>avatarMessage(avatarStatus));
 async function changeAvatar(file){
-  if(!user||avatarBusy||busy)return;
+  if(!user||avatarBusy||busy||security?.isBusy())return;
   const id=user.id,version=epoch;
   avatarBusy=true;describeAccount();avatarMessage('Saving profile photo…');
   try{
@@ -65,7 +71,7 @@ let verifyStatus='';
 function verifyMessage(key=''){verifyStatus=key;$('verify-message').textContent=t(key);}
 window.addEventListener('arena:language',()=>verifyMessage(verifyStatus));
 async function verifyEmail(confirm){
- if(!user||verifyBusy||busy||user.emailVerified)return;
+ if(!user||verifyBusy||busy||security?.isBusy()||user.emailVerified)return;
  const id=user.id,version=epoch,token=$('verify-token').value.trim();
  if(confirm&&!/^[a-f0-9]{64}$/.test(token)){verifyMessage('Enter a valid verification token.');return;}
  verifyBusy=true;describeAccount();verifyMessage('Working…');
@@ -80,7 +86,8 @@ async function verifyEmail(confirm){
 $('verify-request').addEventListener('click',()=>void verifyEmail(false));
 $('verify-confirm').addEventListener('click',()=>void verifyEmail(true));
 $('profile-dialog').addEventListener('close',()=>{$('verify-token').value='';});
-function error(message=''){$('auth-error').textContent=t(message);$('auth-error').hidden=!message;}
+let formError='';
+function error(message=''){formError=message;$('auth-error').textContent=t(formError);$('auth-error').hidden=!formError;}
 const validation={
   username:'Use 3–24 English letters, numbers or underscores.',
   email:'Enter a valid email address.',
@@ -89,50 +96,64 @@ const validation={
 for(const [id,key] of Object.entries(validation)){
   const input=$(id);
   input.addEventListener('invalid',()=>input.setCustomValidity(t(key)));
-  input.addEventListener('input',()=>input.setCustomValidity(''));
+  input.addEventListener('input',()=>{input.setCustomValidity('');if(!busy&&formError)error();});
 }
-function setMode(next){
-  for(const id of Object.keys(validation))$(id).setCustomValidity('');
-  mode=next;const registering=mode==='register';
+function describeForm(){
+  const registering=mode==='register';
   $('auth-heading').textContent=registering?t('Join the Arena'):t('Welcome back');
   $('auth-description').textContent=registering?t('Create a player account. Passwords must contain at least 12 characters.'):t('Sign in to your Arena account.');
   $('username-field').hidden=!registering;$('username').required=registering;
   $('password').autocomplete=registering?'new-password':'current-password';
-  $('auth-submit').textContent=registering?t('Create account'):t('Sign in');
+  $('auth-submit').textContent=t(busy?(registering?'Creating account…':'Signing in…'):(registering?'Create account':'Sign in'));
   $('auth-switch').textContent=registering?t('Already registered? Sign in'):t('Create an account');
-  $('password').value='';error();
+  security?.describe({registering,accountBusy:busy||avatarBusy||verifyBusy});
 }
+function setMode(next){
+  for(const id of Object.keys(validation))$(id).setCustomValidity('');
+  mode=next;describeForm();$('password').value='';error();
+}
+window.addEventListener('arena:language',()=>{
+  describeForm();error(formError);
+  for(const [id,key] of Object.entries(validation))if($(id).validity.customError)$(id).setCustomValidity(t(key));
+});
 function open(next){
-  if(busy||$('account-dialog').open)return;setMode(next);$('account-dialog').showModal();(mode==='register'?$('username'):$('email')).focus();
+  if(busy||security?.isBusy()||$('account-dialog').open)return;setMode(next);$('account-dialog').showModal();(mode==='register'?$('username'):$('email')).focus();
 }
-function setBusy(value){busy=value;for(const id of ['auth-submit','auth-switch','auth-close','sign-out','sign-in','sign-up'])$(id).disabled=value;}
+function setBusy(value){
+  busy=value;
+  $('account-form').setAttribute('aria-busy',String(value));
+  for(const id of ['auth-submit','auth-switch','auth-close','sign-out','sign-in','sign-up'])$(id).disabled=value;
+  for(const id of Object.keys(validation))$(id).readOnly=value;
+  describeForm();
+}
 window.addEventListener('arena:request-auth',e=>open(e.detail?.mode==='register'?'register':'login'));
 $('sign-in').addEventListener('click',()=>open('login'));
 $('sign-up').addEventListener('click',()=>open('register'));
 $('auth-switch').addEventListener('click',()=>{setMode(mode==='register'?'login':'register');$(mode==='register'?'username':'email').focus();});
 $('auth-close').addEventListener('click',()=>$('account-dialog').close());
 $('account-dialog').addEventListener('cancel',event=>{if(busy)event.preventDefault();});
-$('account-dialog').addEventListener('close',()=>{$('password').value='';error();});
+$('account-dialog').addEventListener('close',()=>{if(!$('account-dialog').open){$('password').value='';error();if(!user)pendingVerification=null;}});
 $('account-form').addEventListener('submit',async event=>{
-  event.preventDefault();if(busy)return;
+  event.preventDefault();if(busy||security?.isBusy())return;
   const body={email:$('email').value,password:$('password').value};
   if(mode==='register')body.username=$('username').value;
   const current=++epoch;setBusy(true);error();
-  try{const profile=await request('/auth/'+mode,'POST',body);if(current===epoch){showAccount(profile);$('account-dialog').close();$('account-form').reset();}}
-  catch(e){error(e.status?errorKey(e):'Could not reach the account service. Please try again.');}
+  try{const profile=await request('/auth/'+mode,'POST',body);if(current===epoch){showAccount(profile);$('account-dialog').close();$('account-form').reset();if(pendingVerification)queueMicrotask(()=>$('profile').click());}}
+  catch(e){error(e.status===429?'Too many attempts. Try again later.':e.status?errorKey(e):'Could not reach the account service. Please try again.');}
   finally{$('password').value='';setBusy(false);}
 });
 $('profile').addEventListener('click',()=>{
-  if(!user)return;$('profile-username').textContent=user.username;$('profile-email').textContent=user.email;$('profile-dialog').showModal();loadProgression();
+  if(!user||security?.isBusy())return;$('profile-username').textContent=user.username;$('profile-email').textContent=user.email;if(!$('profile-dialog').open)$('profile-dialog').showModal();loadProgression();
+  if(pendingVerification){if(!user.emailVerified){$('verify-token').value=pendingVerification;$('verify-token').focus();}pendingVerification=null;}
 });
 $('sign-out').addEventListener('click',async()=>{
-  if(busy)return;const current=++epoch;setBusy(true);
+  if(busy||security?.isBusy())return;const current=++epoch;setBusy(true);
   try{await request('/auth/logout','POST');if(current===epoch)showAccount(null);}
   catch{if(current===epoch){accountMessage='Could not sign out. Please try again.';describeAccount();}}
   finally{setBusy(false);}
 });
 $('logout-all').addEventListener('click',async()=>{
-  if(!user||busy||!confirm(t('Sign out of every session, including this device?')))return;
+  if(!user||busy||security?.isBusy()||!confirm(t('Sign out of every session, including this device?')))return;
   const current=++epoch;
   setBusy(true);
   $('logout-error').textContent='';
@@ -142,5 +163,21 @@ $('logout-all').addEventListener('click',async()=>{
   }catch{$('logout-error').textContent=t('Could not sign out on all devices. Please retry.');}
   finally{setBusy(false);}
 });
+security=createAccountSecurity({
+ request,getUser:()=>user,isAccountBusy:()=>busy||avatarBusy||verifyBusy,
+ onChanged(profile){epoch++;showAccount(profile);loadProgression();},
+ async onReset(){
+  if(!user)return;
+  const current=++epoch;
+  try{const profile=await request('/me');if(current===epoch)showAccount(profile);}
+  catch(e){if(current===epoch&&e.status===401){$('profile-dialog').close();showAccount(null);}}
+ },
+ onReturnToLogin(){if(!user&&!$('account-dialog').open)open('login');}
+});
 const initial=epoch;
-request('/me').then(profile=>{if(initial===epoch)showAccount(profile);}).catch(e=>{if(initial===epoch)showAccount(null,e.status===401?undefined:'Account service unavailable · local play still available.');});
+request('/me').then(profile=>{if(initial===epoch)showAccount(profile);}).catch(e=>{if(initial===epoch)showAccount(null,e.status===401?undefined:'Account service unavailable · local play still available.');}).finally(()=>{
+ const link=accountLink;accountLink=null;
+ if(initial!==epoch){pendingVerification=null;return;}
+ if(link?.kind==='reset-password')security.openReset(link.token);
+ else if(pendingVerification){if(user)$('profile').click();else open('login');}
+});

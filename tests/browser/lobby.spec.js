@@ -56,9 +56,9 @@ test('friend mode requires a real account and resumes the chosen mode after regi
   await expect(page.locator('#match-screen')).toBeHidden();
   await page.locator('#auth-switch').click();
   const suffix=randomUUID().slice(0,8),username='Lobby_'+suffix;
-  await page.getByLabel('Username',{exact:true}).fill(username);
-  await page.getByLabel('Email',{exact:true}).fill('lobby_'+suffix+'@example.test');
-  await page.getByLabel('Password',{exact:true}).fill('test-only-lobby-password-123');
+  await page.locator('#account-dialog').getByLabel('Username',{exact:true}).fill(username);
+  await page.locator('#account-dialog').getByLabel('Email',{exact:true}).fill('lobby_'+suffix+'@example.test');
+  await page.locator('#account-dialog').getByLabel('Password',{exact:true}).fill('test-only-lobby-password-123');
   await page.locator('#auth-submit').click();
   await expect(page.locator('#account-name')).toHaveText(username);
   await expect(page.locator('#account-dialog')).toBeHidden();

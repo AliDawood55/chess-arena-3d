@@ -1,5 +1,6 @@
 import {t,isolate} from './i18n.js';
 import {paintAvatar} from './avatars.js';
+import {timeControls,prioritizeRecentGames} from './experience-journey.js';
 const $=id=>document.getElementById(id);
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function get(path){
@@ -9,6 +10,19 @@ async function get(path){
 }
 export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline}){
  let signedIn=false,generation=0,player,records;
+ const timeSelect=$('public-time-control'),competitionSelect=$('public-competition');
+ const timeHint=document.createElement('p');timeHint.id='public-time-hint';timeHint.className='mode-meta';
+ timeSelect.after(timeHint);
+ for(const control of [timeSelect,competitionSelect]){
+  const described=(control.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean);
+  control.setAttribute('aria-describedby',[...new Set([...described,timeHint.id])].join(' '));
+ }
+ function describeTime(){
+  const time=timeControls[timeSelect.value];
+  timeHint.textContent=(time?t('Each player gets {0} minutes, plus {1} seconds after each move.',time.minutes,time.increment)+' ':'')+t('Opponents must select the same match type and time control.');
+ }
+ timeSelect.addEventListener('change',describeTime);competitionSelect.addEventListener('change',describeTime);
+ describeTime();
  function describePlayer(){
    const account=player;
    paintAvatar($('account-avatar'),account.username,account.avatar,t('G'));
@@ -20,6 +34,7 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline}){
    if(!signedIn)$('ranked-access').textContent=t('Ranked requires a verified email and enabled service.');
  }
  window.addEventListener('arena:language',()=>{
+   describeTime();
    if(!player)return;
    describePlayer();
    if(records)paint(...records);
@@ -39,7 +54,7 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline}){
  }
  async function refresh(){
    const current=++generation;clear();records=null;
-   describeLoading();
+   describeTime();describeLoading();
    if(!signedIn)return;
    const [progress,matches]=await Promise.allSettled([get('/me/progression'),get('/games')]);
    if(current!==generation||!signedIn)return;
@@ -56,12 +71,15 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline}){
      $('ranked-access').textContent=t(p.ranked.enabled?(p.ranked.eligible?'Ranked is available · real Elo results.':p.ranked.restricted?'Ranked access is temporarily restricted.':'Verify your email to play ranked.'):'Ranked matchmaking is not open yet.');
    }else $('lobby-stats-message').textContent=t('Progress unavailable. Open your profile to retry.');
    if(matches.status==='fulfilled'&&Array.isArray(matches.value)){
-     const recent=matches.value.filter(g=>typeof g.id==='string'&&idPattern.test(g.id)).slice(0,4);
+     const recent=prioritizeRecentGames(matches.value.filter(g=>g&&typeof g.id==='string'&&idPattern.test(g.id)));
      $('lobby-recent-message').textContent=recent.length?t('Select a match to open its saved board.'):t('No online games yet. Find an opponent or invite a friend.');
      for(const game of recent){
        const button=document.createElement('button'),name=document.createElement('strong'),meta=document.createElement('span');
        button.type='button';button.className='subtle recent-match';name.textContent=t('{0} vs {1}',isolate(game.white),game.black?isolate(game.black):t('Waiting for friend'));
-       meta.textContent=(game.state==='finished'?t('View result'):game.state==='waiting'?t('Waiting'):t('Resume'))+(game.result?' · '+isolate(game.result):'');
+       const mode=game.competition==='ranked'?t('Ranked · Elo'):game.competition==='casual'?t('Casual'):t('Private game');
+       const time=typeof game.timeControl==='string'&&/^\d{1,2}\+\d{1,2}$/.test(game.timeControl)?isolate(game.timeControl):t('Untimed match');
+       meta.textContent=[t(game.state==='finished'?'View result':game.state==='waiting'?'Open pending invitation':'Resume active match'),mode,time,...(game.result?[isolate(game.result)]:[])].join(' · ');
+       button.dataset.matchState=game.state;
        button.append(name,meta);button.addEventListener('click',()=>onResume(game.id));$('lobby-recent').append(button);
      }
    }else $('lobby-recent-message').textContent=t('Match history unavailable. Try again from the friend match screen.');

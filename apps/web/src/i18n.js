@@ -1,10 +1,12 @@
 import {arabic} from './arabic.js';
+import {journeyArabic} from './experience-journey-arabic.js';
+const translations={...arabic,...journeyArabic};
 
 export let language='en';
 
 // English source phrases double as keys. Only trusted templates are formatted.
 export function t(key,...values){
-  const phrase=language==='ar'&&Object.hasOwn(arabic,key)?arabic[key]:key;
+  const phrase=language==='ar'&&Object.hasOwn(translations,key)?translations[key]:key;
   return values.length?phrase.replace(/\{(\d+)\}/g,(_,i)=>values[i]):phrase;
 }
 
@@ -24,14 +26,14 @@ export function setupLanguage(initial){
   const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
   while(walker.nextNode()){
     const node=walker.currentNode,original=node.data,key=original.trim();
-    if(Object.hasOwn(arabic,key))bindings.push(()=>{
+    if(Object.hasOwn(translations,key))bindings.push(()=>{
       if(node.isConnected)node.data=original.replace(key,()=>t(key));
     });
   }
   for(const attr of ['aria-label','title']){
     for(const node of document.querySelectorAll('['+attr+']')){
       const key=node.getAttribute(attr);
-      if(Object.hasOwn(arabic,key))bindings.push(()=>node.setAttribute(attr,t(key)));
+      if(Object.hasOwn(translations,key))bindings.push(()=>node.setAttribute(attr,t(key)));
     }
   }
   setLanguage(initial);
@@ -48,5 +50,5 @@ export function setLanguage(next){
 
 // Server and transport errors are untrusted. Only show recognized messages.
 export function errorKey(error,fallback='Request failed.'){
-  return Object.hasOwn(arabic,error?.message)?error.message:fallback;
+  return Object.hasOwn(translations,error?.message)?error.message:fallback;
 }
