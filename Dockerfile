@@ -23,6 +23,6 @@ ENV NODE_ENV=production API_HOST=0.0.0.0 PORT=3000
 EXPOSE 3000
 CMD ["node","apps/api/dist/main.js"]
 
-FROM nginx:1.28-alpine AS gateway
+FROM nginx:1.31-alpine AS gateway
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 COPY deploy/nginx-staging.conf /etc/nginx/conf.d/default.conf

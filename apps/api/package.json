@@ -11,10 +11,10 @@
     "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@nestjs/common": "^11.0.0",
-    "@nestjs/core": "^11.0.0",
-    "@nestjs/platform-express": "^11.0.0",
-    "express": "5.2.1",
+    "@nestjs/common": "^12.7.3",
+    "@nestjs/core": "^12.7.3",
+    "@nestjs/platform-express": "^12.7.3",
+    "express": "5.3.0",
     "argon2": "^0.45.3",
     "pg": "^8.13.1",
     "reflect-metadata": "^0.2.2",

@@ -76,3 +76,6 @@ still receive the 503 and then a real 200. No changes to application
 timeouts, security policy, or runtime code. Existing preview artifacts
 may omit these three PNGs by default; other screenshot tests are intact.
 Full exact-head CI is required before merge.
+
+## Final dependency reconciliation
+The individually validated PRs #51 (NGINX 1.31), #63 (player journey), #64 (visual design), and #61 (NestJS 12.7.3) were merged on user instruction. Main is 12c22cc1b12639fbf760ea91790d1035908def19 before this integration. PR #62 (Express 5.3.0) conflicts with #61 in the shared manifest and lockfile. Retain all NestJS 12 locked entries, apply the reviewed Express 5.3.0 package entries without dropping another dependency, and use the exact Express manifest pin in both the manifest and workspace lock metadata (the old bot lock declared ^5.3.0). Retain the exact NGINX Dockerfile and existing integration-specific frontend fixes. Both original Express and current main heads are parents of this candidate. No untested combined lockfile is to be merged: npm ci, security audit, full API, browser and distributed CI must pass on this final head. Separate PR checks do not establish combined compatibility.
