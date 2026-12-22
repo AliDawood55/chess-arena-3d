@@ -1,3 +1,4 @@
+import {MobileAuthController} from './mobile-auth-controller.js';
 import {boundary} from './http.js';
 import 'reflect-metadata';
 import { Body, Controller, ForbiddenException, Get, HttpCode, Module, Post, Req, Res } from '@nestjs/common';
@@ -79,7 +80,7 @@ class AccountController {
     this.origin(req);await this.accounts.logout(this.token(req));res.clearCookie(this.settings.cookieName,this.cookie());
   }
 }
-@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController,FairPlayController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking,FairPlay]})
+@Module({controllers:[MobileAuthController,AccountController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController,FairPlayController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking,FairPlay]})
 class AppModule {}
 
 export async function startApp(port=3000,host='127.0.0.1'){

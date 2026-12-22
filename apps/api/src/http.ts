@@ -1,3 +1,4 @@
+import {nativeAuthEnabled,nativeOrigins,nativeAuthPaths} from './mobile-http-policy.js';
 import type {Request,Response,NextFunction} from 'express';
 import {json} from 'express';
 import {createHash,randomUUID} from 'node:crypto';
@@ -38,7 +39,19 @@ export function boundary(db:Database,metrics:Metrics){
     // foreign browser contexts before authentication, SQL or body parsing.
     // Native/test clients without these headers remain supported.
     const origin=req.headers?.origin,site=req.headers?.['sec-fetch-site'];
-    if((origin!==undefined&&origin!==settings.appOrigin)||
+    const native=req.path.startsWith('/api/v1/mobile/');
+    if(native&&nativeAuthEnabled()){
+      if(!nativeAuthPaths.has(req.path))return res.status(404).json({message:'Not found'});
+      if(typeof origin!=='string'||!nativeOrigins.has(origin)||req.headers.cookie!==undefined)return res.status(403).json({message:'Origin not allowed'});
+      res.set({'Access-Control-Allow-Origin':origin,'Vary':'Origin','Cross-Origin-Resource-Policy':'cross-origin'});
+      const expected=req.path.endsWith('/me')?'GET':'POST';
+      if(req.method==='OPTIONS'){
+        const headers=(req.get('Access-Control-Request-Headers')||'').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean);
+        if(req.get('Access-Control-Request-Method')!==expected||headers.some(x=>!['authorization','content-type'].includes(x)))return res.status(403).end();
+        res.set({'Access-Control-Allow-Methods':expected,'Access-Control-Allow-Headers':'Authorization, Content-Type'});return res.status(204).end();
+      }
+      if(req.method!==expected)return res.status(405).end();
+    }else if((origin!==undefined&&origin!==settings.appOrigin)||
        (site!==undefined&&site!=='same-origin'&&site!=='none')){
       return res.status(403).json({message:'Origin not allowed'});
     }
@@ -55,13 +68,13 @@ export function boundary(db:Database,metrics:Metrics){
     const release=()=>{if(!released){released=true;inflight--;}};
     res.once('finish',release);res.once('close',release);
     if(req.method!=='POST')return next();
-    if(req.headers.origin!==settings.appOrigin)return res.status(403).json({message:'Origin not allowed'});
+    if(!(native&&nativeAuthEnabled())&&req.headers.origin!==settings.appOrigin)return res.status(403).json({message:'Origin not allowed'});
     if((req.headers['transfer-encoding']||Number(req.headers['content-length']))&&!req.is('application/json')){
       return res.status(415).json({message:'JSON required'});
     }
-    if(settings.sharedLimits){
+    if(settings.sharedLimits||(native&&nativeAuthEnabled())){
       try{
-        const auth=/\/auth\/(register|login|password\/change|email\/(?:request|confirm)|password\/reset\/(?:request|confirm))\/?$/i.test(req.path);
+        const auth=native||/\/auth\/(register|login|password\/change|email\/(?:request|confirm)|password\/reset\/(?:request|confirm))\/?$/i.test(req.path);
         if(!await consume(db,(auth?'account:':'write:')+req.ip,auth?20:120,auth?900:60)){
           return res.status(429).json({message:'Too many requests. Try again later.'});
         }
