@@ -42,9 +42,13 @@ export class Games {
     try{await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result;}
     catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
   }
-  private async row(client:PoolClient,id:string,write=false){
-    const query='SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.id=$1 '+(write?'FOR UPDATE OF g':'FOR SHARE OF g');
-    const {rows}=await client.query<GameRow>(query,[id]);
+  private async row(client:PoolClient,id:string,write=false,user?:string){
+    // On player-facing paths, exclude nonmembers in SQL before acquiring
+    // a row lock. Keep the internal expiry and capability-invite paths
+    // explicit: those callers have a separate authorization mechanism.
+    const membership=user===undefined?'':' AND (g.white_id=$2 OR g.black_id=$2)';
+    const query='SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.id=$1'+membership+' '+(write?'FOR UPDATE OF g':'FOR SHARE OF g');
+    const {rows}=await client.query<GameRow>(query,user===undefined?[id]:[id,user]);
     if(!rows[0])throw new NotFoundException('Game not found');
     return rows[0];
   }
@@ -164,7 +168,7 @@ export class Games {
   // Release the shared transaction before rechecking expiry under FOR UPDATE.
   private async readSnapshot(user:string,id:string,known:string|undefined,write:boolean){
     return this.tx(async client=>{
-      let game=await this.row(client,id,write);
+      let game=await this.row(client,id,write,user);
       member(game,user);
       const at=game.clock_preset==='untimed'?undefined:await this.now(client);
       const clock=at?readClock(game,at):null;
@@ -205,7 +209,7 @@ export class Games {
     const from=data.from,to=data.to,promotion=data.promotion;
     if(typeof from!=='string'||typeof to!=='string'||!square.test(from)||!square.test(to)||(promotion!==undefined&&(typeof promotion!=='string'||!['q','r','b','n'].includes(promotion))))throw new BadRequestException('Invalid move');
     return this.tx(async client=>{
-      let g=await this.row(client,id,true);member(g,user);
+      let g=await this.row(client,id,true,user);member(g,user);
       const at=await this.now(client),wasActive=g.state==='active';
       g=await this.expire(client,g,at);
       if(wasActive&&g.state==='finished')return this.snapshot(client,g,user,at);
@@ -246,7 +250,7 @@ export class Games {
     id=validId(id);const data=body(input),expected=version(data.expectedVersion);
     if(Object.keys(data).length!==1)throw new BadRequestException('Only expectedVersion is accepted');
     return this.tx(async client=>{
-      let g=await this.row(client,id,true);member(g,user);
+      let g=await this.row(client,id,true,user);member(g,user);
       const at=await this.now(client);g=await this.expire(client,g,at);
       if(g.state==='finished')return this.snapshot(client,g,user,at);
       if(g.version!==expected)throw new ConflictException('Game version changed; refresh and try again');
@@ -262,7 +266,7 @@ export class Games {
   async resign(user:string,id:string,input:unknown){
     id=validId(id);const expected=version(body(input).expectedVersion);
     return this.tx(async client=>{
-      let g=await this.row(client,id,true);member(g,user);
+      let g=await this.row(client,id,true,user);member(g,user);
       const at=await this.now(client);g=await this.expire(client,g,at);
       if(g.state==='finished')return this.snapshot(client,g,user,at);
       const clock=readClock(g,at);

@@ -97,6 +97,13 @@ export class Accounts {
   async login(input:unknown,oldToken:string|null) {
     const data=fields(input), email=emailOf(data.email),password=data.password;
     if(!email||!validPassword(password))throw new UnauthorizedException('Invalid email or password');
+    // A per-IP budget alone cannot bound guesses against one identity
+    // from multiple addresses. Apply the same shared, normalized key to
+    // existent and nonexistent emails before performing expensive hashing.
+    let allowed:boolean;
+    try{allowed=await consume(this.db,'login-identity:'+email,20,900);}
+    catch{throw new ServiceUnavailableException('Service temporarily unavailable');}
+    if(!allowed)throw new HttpException('Too many attempts. Try again later.',429);
     const {rows}=await this.db.pool.query<UserRow>('SELECT * FROM users WHERE email=$1',[email]);
     const user=rows[0];
     const ok=await this.withHash(async()=>{

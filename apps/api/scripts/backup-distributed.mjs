@@ -134,6 +134,8 @@ export async function verifyBackup(directory,verify=async()=>{}){
   const counts=await tableCounts(id,'arena_restore');
   const version=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='016_fair_play.sql'");
   if(version!=='1')throw Error('Expected integrated schema migration 016 not found; use the matching release verifier');
+  const deadlineIndex=await sql(id,'arena_restore',"SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE i.indrelid='public.games'::regclass AND c.relname='games_active_clock_due_idx' AND i.indisvalid AND i.indisready");
+  if(deadlineIndex!=='1')throw Error('Restored clock deadline index missing or invalid');
   const trigger=await sql(id,'arena_restore',"SELECT count(*) FROM pg_trigger WHERE tgrelid='public.games'::regclass AND tgname='arena_game_version_changed' AND tgenabled='O'");
   if(trigger!=='1')throw Error('Restored game events trigger missing or disabled');
   const badConstraints=await sql(id,'arena_restore',"SELECT count(*) FROM pg_constraint WHERE connamespace='public'::regnamespace AND NOT convalidated");

@@ -1,0 +1,67 @@
+name: Pre-release security checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * 1'
+permissions:
+  contents: read
+jobs:
+  npm-advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audit exact locked dependency tree (including dev dependencies)
+        run: npm audit --audit-level=high --json > "$RUNNER_TEMP/npm-security-audit.json"
+      - name: Retain advisory report even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-security-audit
+          path: ${{ runner.temp }}/npm-security-audit.json
+          if-no-files-found: error
+          retention-days: 14
+  api-security-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: arena
+          POSTGRES_PASSWORD: arena_security_ci_only
+          POSTGRES_DB: arena
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arena -d arena"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://arena:arena_security_ci_only@127.0.0.1:5432/arena
+      APP_ORIGIN: http://127.0.0.1:5173
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run db:migrate
+      - run: npm run build --workspace=@arena/api
+      - name: Run targeted auth, session, recovery and access-control regressions
+        run: >-
+          node --test --test-concurrency=1
+          apps/api/test/security-hardening.test.mjs
+          apps/api/test/boundary.test.mjs
+          apps/api/test/accounts.test.mjs
+          apps/api/test/account-challenges.test.mjs
+          apps/api/test/password-change.test.mjs
