@@ -44,6 +44,25 @@ class AccountController {
     const result=await this.accounts.changePassword(body,this.token(req));
     res.cookie(this.settings.cookieName,result.token,{...this.cookie(),maxAge:SESSION_MS});return result.user;
   }
+  private clientIp(req:Request){return req.ip||req.socket.remoteAddress||'unknown';}
+  @Post('auth/email/request') @HttpCode(202)
+  async requestEmail(@Body() body:unknown,@Req() req:Request){
+    this.origin(req);await this.accounts.requestEmailVerification(body??{},this.token(req),this.clientIp(req));
+    return {accepted:true};
+  }
+  @Post('auth/email/confirm') @HttpCode(200)
+  async confirmEmail(@Body() body:unknown,@Req() req:Request){
+    this.origin(req);return this.accounts.confirmEmailVerification(body,this.token(req),this.clientIp(req));
+  }
+  @Post('auth/password/reset/request') @HttpCode(202)
+  async requestReset(@Body() body:unknown,@Req() req:Request){
+    this.origin(req);await this.accounts.requestPasswordReset(body,this.clientIp(req));
+    return {accepted:true};
+  }
+  @Post('auth/password/reset/confirm') @HttpCode(204)
+  async confirmReset(@Body() body:unknown,@Req() req:Request){
+    this.origin(req);await this.accounts.confirmPasswordReset(body,this.clientIp(req));
+  }
   @Get('me') me(@Req() req:Request){return this.accounts.me(this.token(req));}
   @Post('auth/logout-all') @HttpCode(204)
   async logoutAll(@Req() req:Request,@Res({passthrough:true}) res:Response) {
