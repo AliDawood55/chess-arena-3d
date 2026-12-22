@@ -24,6 +24,7 @@ public class LoopbackTest {
     private OkHttpClient http;
     private NativeExchange client;
     private String cookie;
+    private volatile String lastBearer;
     private static String uuid(){return UUID.randomUUID().toString();}
     private static String name(){return "arena"+uuid().substring(0,9).replace("-","");}
     private static JsonObject account(String name,String pass){
@@ -43,6 +44,7 @@ public class LoopbackTest {
     }
     private NativeExchange fresh(){
         return new NativeExchange(new MobileApi((spec,sink,cancel)->{
+            if(spec.bearer!=null)lastBearer=spec.bearer;
             if(spec.op==MobileApi.Op.REFRESH)rotations.incrementAndGet();
             var request=NativeHttps.requestBuilder(spec).url(HOST+spec.path).build();
             NativeHttps.transfer(http.newCall(request),spec.op,sink,cancel);
@@ -57,6 +59,12 @@ public class LoopbackTest {
             android.os.SystemClock.sleep(100);
         }while(System.nanoTime()<end);
         fail("WebView condition timed out");
+    }
+    private void connect(ActivityScenario<MainActivity> app)throws Exception{
+        // An evaluateJavascript submitted to the outgoing document may never call back.
+        var ready=new CompletableFuture<Void>();
+        app.onActivity(a->new RendererBridge(a,client).connected.thenRun(()->ready.complete(null)));
+        ready.get(10,TimeUnit.SECONDS);
     }
     private JsonElement send(String operation,JsonObject params,JsonObject body)throws Exception{
         var input=object("operation",operation);
@@ -88,6 +96,12 @@ public class LoopbackTest {
     private JsonObject version(JsonObject g){
         var body=object();body.add("expectedVersion",g.get("version"));return body;
     }
+    private void revoked(String bearer)throws Exception{
+        try(Response response=http.newCall(new Request.Builder().url(HOST+"/api/v1/mobile/me")
+                .header("Authorization","Bearer "+bearer).build()).execute()){
+            assertEquals(401,response.code());
+        }
+    }
     private void game()throws Exception{
         web("auth/register",account(name(),uuid()));
         var created=call("games.create",object("timeControl","5+0","clockMode","manual")).getAsJsonObject();
@@ -110,9 +124,15 @@ public class LoopbackTest {
             assertTrue(pressed.get("clock").isJsonObject());
             var same=param.deepCopy();same.add("knownVersion",pressed.get("version"));
             assertTrue(send("games.snapshot",same,null).getAsJsonObject().get("unchanged").getAsBoolean());
+            cancel.cancel(); // disconnect before peer mutation
             var reply=version(pressed);reply.addProperty("from","e7");reply.addProperty("to","e5");reply.addProperty("clientMoveId",uuid());
             var second=web("games/"+id+"/moves",reply);
             var handoff=web("games/"+id+"/clock/press",version(second));
+            var recovered=new MobileApi.Cancel();
+            var resumed=new LinkedBlockingQueue<Integer>();
+            timer.submit(()->{client.events(id,recovered,timer,resumed::add);return true;});
+            try{assertEquals(Integer.valueOf(-1),resumed.poll(8,TimeUnit.SECONDS));}
+            finally{recovered.cancel();}
             var full=send("games.snapshot",param,null).getAsJsonObject();
             assertEquals(handoff.get("fen"),full.get("fen"));assertEquals(2,full.getAsJsonArray("moves").size());
             send("games.resign",param,version(full));
@@ -148,9 +168,9 @@ public class LoopbackTest {
         try{
             try(var app=ActivityScenario.launch(MainActivity.class)){
                 until(app,"document.documentElement?.dataset.nativeBridge==='unavailable' && !!document.getElementById('sign-up')");
-                app.onActivity(activity->new RendererBridge(activity,client));
+                connect(app);
                 until(app,"document.documentElement?.dataset.nativeBridge==='ready' && !!document.getElementById('sign-up')");
-                until(app,"(()=>{const el=id=>document.getElementById(id);if(el('sign-up').disabled)return false;el('sign-up').click();"+
+                until(app,"(()=>{const el=id=>document.getElementById(id);if(el('sign-up').disabled)return false;if(!el('account-dialog').open)el('sign-up').click();if(!el('account-dialog').open)return false;"+
                     "el('username').value='"+a+"';el('email').value='"+a+"@example.test';el('password').value='"+password+"';el('auth-submit').click();return true})()");
                 until(app,"!document.getElementById('profile').hidden");
                 assertNotNull(vault.retrieve());
@@ -158,6 +178,8 @@ public class LoopbackTest {
                 app.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
                 until(app,"!document.getElementById('profile').hidden");
             }
+            call("account.me",null);
+            String stale=lastBearer;
             client=fresh();
             var reads=Executors.newFixedThreadPool(3);
             try{
@@ -165,7 +187,14 @@ public class LoopbackTest {
                 for(int i=0;i<3;i++)jobs.add(reads.submit(()->call("account.me",null)));
                 for(var job:jobs)assertTrue(job.get().isJsonObject());
                 assertEquals(1,rotations.get());
+                revoked(stale);
             }finally{reads.shutdownNow();}
+            try(var restored=ActivityScenario.launch(MainActivity.class)){
+                until(restored,"document.documentElement?.dataset.nativeBridge==='unavailable' && !!document.getElementById('profile')");
+                connect(restored);
+                until(restored,"document.documentElement?.dataset.nativeBridge==='ready' && document.getElementById('profile')?.hidden===false");
+                assertEquals(1,rotations.get());
+            }
             var avatar=object();avatar.add("avatar",JsonNull.INSTANCE);call("account.avatar",avatar);
             call("account.progression",null);
             var boards=call("account.boards",null).getAsJsonObject();
@@ -176,7 +205,16 @@ public class LoopbackTest {
             call("auth.verifyConfirm",object("token",mail()));
             web("auth/email/request",object());web("auth/email/confirm",object("token",mail()));
             match("ranked");
-            call("auth.logout",object());assertNull(vault.retrieve());
+            String revokedBearer=lastBearer;
+            call("auth.logout",object());assertNull(vault.retrieve());revoked(revokedBearer);
+            call("auth.login",credentials);
+            File marker=new File(runner.getTargetContext().getFilesDir(),"arena-expire");
+            assertTrue(marker.createNewFile());
+            for(int i=0;i<120&&marker.exists();i++)android.os.SystemClock.sleep(100);
+            assertFalse(marker.exists());
+            try{call("account.me",null);fail("Expired bearer");}
+            catch(MobileApi.Failure expired){assertEquals(401,expired.status);}
+            assertNull(vault.retrieve());
             call("auth.login",credentials);call("auth.logoutAll",object());assertNull(vault.retrieve());
             call("auth.login",credentials);
             call("auth.changePassword",object("currentPassword",password,"newPassword",uuid()));assertNull(vault.retrieve());

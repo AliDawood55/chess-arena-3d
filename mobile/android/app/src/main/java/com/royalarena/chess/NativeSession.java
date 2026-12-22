@@ -42,6 +42,8 @@ final class NativeSession {
         this.worker = worker;
     }
 
+    synchronized boolean current(String bearer) {return cached!=null&&cached.token.equals(bearer);}
+
     synchronized void restore(Access access) {
         if(closed || pending!=null || cached!=null)throw new IllegalStateException();
         cached=access;

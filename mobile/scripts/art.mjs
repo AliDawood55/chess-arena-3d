@@ -33,8 +33,7 @@ function render(file,w,h,scale,fill){
 for(const file of readdirSync(android,{recursive:true}).filter(f=>f.endsWith('.png'))){
   const data=readFileSync(android+file);
   const w=data.readUInt32BE(16),h=data.readUInt32BE(20);
-  if(file.endsWith('splash.png'))render(android+file,w,h,.3,'#fff9ef');
-  else render(android+file,w,h,file.endsWith('foreground.png')?.62:1);
+  if(file.endsWith('ic_launcher_foreground.png'))render(android+file,w,h,.62);
 }
 render(ios+'AppIcon.appiconset/AppIcon-512@2x.png',1024,1024,.88,'#123f36');
 for(const file of readdirSync(ios+'Splash.imageset').filter(f=>f.endsWith('.png')))

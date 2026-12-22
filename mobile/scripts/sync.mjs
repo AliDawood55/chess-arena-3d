@@ -26,9 +26,7 @@ if(html){
   if(!html.includes('<head>'))throw Error('Missing head');
   writeFileSync(dest+'/index.html',html.replace('<head>','<head><meta http-equiv="Content-Security-Policy" content="'+policy+'"><script defer src="/native-shell.js"></script>'));
   cpSync('scripts/native-shell.js',dest+'/native-shell.js');
-  if(variant==='native-bridge-test'){
-    writeFileSync(dest+'/index.html',readFileSync(dest+'/index.html','utf8').replace('</head>',"<style>#scene canvas{object-fit:contain}#match-screen[data-view='2d'] #scene{visibility:hidden}#match-screen[data-view='2d'] #loading{display:none}</style></head>"));
-  }
+  writeFileSync(dest+'/index.html',readFileSync(dest+'/index.html','utf8').replace('</head>',"<style>#scene canvas{object-fit:contain}#match-screen[data-view='2d'] #scene{visibility:hidden}#match-screen[data-view='2d'] #loading{display:none}</style></head>"));
   validateDist(dest);
   verifyInventory(dest);
 }else{

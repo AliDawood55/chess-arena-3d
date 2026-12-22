@@ -1,3 +1,36 @@
+# Android bridge-test profile
+
+## Reviewed PR 68 renderer on API 37
+
+Five fresh instrumentation launches per layout on the isolated RoyalTest x86_64 SwiftShader emulator. Portrait 1080 x 2400 and landscape 2400 x 1080 at 420 dpi. Tablet 2400 x 1600 at 260 dpi. Each launch measures a first Royal scene load and a warm switch to that same scene. Filesystem and shader caches are not purged. The first column measures activity launch through document readiness. 2D measures local game entry. Other times in milliseconds. PSS is the app process after the warm switch, excluding separate WebView renderer processes. Use scripts/benchmark.ps1 then node scripts/profile-report.mjs from mobile.
+
+| Layout | Activity | 2D | Cold 3D | Warm 3D | Back to flat | Max gap | Redraw Hz | PSS MiB | Parse | First Royal CPU | Environment |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| portrait 1 | 8765 | 17 | 5212 | 36 | 167 | 2960 | 10.35 | 149.4 | 160 | 656 | 2123 |
+| portrait 2 | 4748 | 8 | 5179 | 27 | 208 | 2811 | 9.57 | 150.7 | 154 | 758 | 1614 |
+| portrait 3 | 4010 | 17 | 5230 | 19 | 175 | 2754 | 10.77 | 150.3 | 251 | 824 | 1617 |
+| portrait 4 | 5101 | 9 | 4672 | 17 | 184 | 2265 | 10.99 | 150.2 | 175 | 754 | 1528 |
+| portrait 5 | 4108 | 7 | 5430 | 100 | 192 | 2968 | 10.4 | 151.2 | 156 | 792 | 1825 |
+| **portrait median** | 4748 | 9 | 5212 | 27 | 184 | 2811 | 10.4 | 150.3 | 160 | 758 | 1617 |
+| landscape 1 | 2439 | 6 | 6772 | 22 | 191 | 4583 | 10.51 | 150.7 | 146 | 666 | 1740 |
+| landscape 2 | 4186 | 7 | 4970 | 71 | 42 | 2641 | 9.71 | 150.5 | 157 | 828 | 1585 |
+| landscape 3 | 5276 | 16 | 5362 | 18 | 213 | 3035 | 9.34 | 150.7 | 172 | 709 | 1968 |
+| landscape 4 | 5025 | 17 | 5498 | 177 | 59 | 2892 | 9.95 | 151 | 154 | 903 | 1940 |
+| landscape 5 | 4411 | 21 | 5781 | 92 | 69 | 3177 | 8.57 | 150.1 | 178 | 932 | 1769 |
+| **landscape median** | 4411 | 16 | 5498 | 71 | 69 | 3035 | 9.71 | 150.7 | 157 | 828 | 1769 |
+| tablet 1 | 7346 | 12 | 5846 | 21 | 318 | 3100 | 6.14 | 149.1 | 217 | 863 | 1583 |
+| tablet 2 | 5223 | 16 | 5435 | 20 | 312 | 2762 | 6.83 | 150.1 | 237 | 901 | 1554 |
+| tablet 3 | 5627 | 9 | 5962 | 21 | 308 | 3485 | 6.82 | 150.3 | 150 | 810 | 2163 |
+| tablet 4 | 4910 | 15 | 5250 | 125 | 44 | 2847 | 6.71 | 150.1 | 136 | 962 | 1717 |
+| tablet 5 | 5907 | 23 | 7411 | 133 | 41 | 4680 | 6.21 | 147.1 | 156 | 858 | 2703 |
+| **tablet median** | 5627 | 15 | 5846 | 21 | 308 | 3100 | 6.71 | 150.1 | 156 | 863 | 1717 |
+
+The profile requests 3D from 2D, immediately plays e2-e4, checks the move list and waits for the Royal assets. It counts framebuffer clears during a four-second keyboard redraw sequence. Hz is a redraw proxy, not presented FPS. Warm timing includes two animation callbacks. All runs loaded 14 GLBs. The three screenshot runs were separate and are excluded from this table.
+
+The mobile entry adapter keeps the flat board interactive during asynchronous asset loading, and prevents a half-initialized canvas stretching across a rotation. Synchronous context creation, environment processing and initial rendering still stall input for seconds on this software GPU. An immediate legal move does not prove continuous interactivity. Test actual devices before setting a frame budget. A shared renderer change is needed to split synchronous initialization work. No visual quality settings, geometry or textures changed. No battery, thermal or physical-device claims. The historical measurements below used a different web build and are not a controlled comparison.
+
+---
+
 # Android native profile ? 2026-12-22
 
 ## Method

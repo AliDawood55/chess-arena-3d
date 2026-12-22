@@ -2,6 +2,4 @@
 <resources>
     <string name="app_name">Royal Arena</string>
     <string name="title_activity_main">Royal Arena</string>
-    <string name="package_name">com.royalarena.chess</string>
-    <string name="custom_url_scheme">com.royalarena.chess</string>
 </resources>

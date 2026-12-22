@@ -20,6 +20,6 @@
         <item name="windowSplashScreenBackground">#FFF9EF</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
-        <item name="android:background">@drawable/splash</item>
+        <item name="android:background">#FFF9EF</item>
     </style>
 </resources>

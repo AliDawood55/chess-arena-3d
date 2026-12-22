@@ -16,7 +16,7 @@ try{
   Invoke-TestDevice shell wm user-rotation lock $angle
   foreach($n in 1..5){
    $log=".tools/$layout-$n.log"
-   Invoke-TestDevice shell am instrument -w -e class com.royalarena.chess.ProfileTest $runner > $log
+   Invoke-TestDevice shell am instrument -w -e class 'com.royalarena.chess.ProfileTest#automaticGraphics' $runner > $log
    if(!(Select-String -Quiet 'OK \(1 test\)' $log)){throw "Failed $log"}
    $summary=((Select-String 'RoyalProfile ' $log).Line -split 'RoyalProfile ')[1]|ConvertFrom-Json
    if(!$summary.royal.drawCalls){throw 'No profiler'}

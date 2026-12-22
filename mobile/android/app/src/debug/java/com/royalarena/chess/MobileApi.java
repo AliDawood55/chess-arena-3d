@@ -67,7 +67,7 @@ final class MobileApi implements NativeSession.Exchange {
 
     static final class Failure extends IOException {
         final int status;
-        Failure(int status) { super("Mobile request failed"); this.status=status; }
+        Failure(int status) { super("Mobile HTTP "+status); this.status=status; }
     }
 
     static final class Request {

@@ -16,26 +16,29 @@ final class RendererBridge implements MainActivity.DocumentObserver {
     private final ScheduledExecutorService clock=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Cancel> pending=new HashMap<>();
     private JavaScriptReplyProxy caller;
+    final CompletableFuture<Void> connected=new CompletableFuture<>();
     private boolean loaded,closed,active=true;
     private String generation,stream;
     private static final String ORIGIN="https://localhost",PORT="royalArenaV1";
 
     RendererBridge(MainActivity activity,NativeExchange exchange){
         if(activity.observer!=null)throw new IllegalStateException();
-        if(!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
-            throw new IllegalStateException("Document channel unavailable");
         this.exchange=exchange;
         web=activity.getBridge().getWebView();
-        WebViewCompat.addWebMessageListener(web,PORT,Collections.singleton(ORIGIN),(view,msg,origin,main,reply)->{
+        if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
+            WebViewCompat.addWebMessageListener(web,PORT,Collections.singleton(ORIGIN),this::message);
+        }else throw new IllegalStateException("Document channel unavailable");
+        activity.observer=this;
+        web.reload();
+    }
+    private void message(WebView view, WebMessageCompat msg, android.net.Uri origin,
+                         boolean main, JavaScriptReplyProxy reply){
             if(!main||view!=web||!ORIGIN.equals(origin.toString())||!trusted()||
                 msg.getType()!=WebMessageCompat.TYPE_STRING)return;
             String json=msg.getData();
             if(json==null||json.length()>32768)return;
             try{accept(parse(json.getBytes(UTF_8)),reply);}
             catch(Exception malformed){close();}
-        });
-        activity.observer=this;
-        web.reload();
     }
     private boolean trusted(){return loaded&&!closed&&active&&(ORIGIN+"/").equals(web.getUrl());}
     public void started(){if(loaded)close();loaded=true;}
@@ -65,7 +68,7 @@ final class RendererBridge implements MainActivity.DocumentObserver {
             check(caller==null&&id.equals(gen)&&packet.get("input").isJsonNull());
             caller=reply;generation=gen;
             JsonObject answer=new JsonObject();answer.addProperty("contractVersion",1);
-            post(id,answer,false);return;
+            post(id,answer,false);connected.complete(null);return;
         }
         check(caller==reply&&gen.equals(generation));
         boolean events=kind.equals("openEvents");

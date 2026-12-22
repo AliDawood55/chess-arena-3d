@@ -16,11 +16,11 @@ const modes=['native-bundled','native-test','native-bridge-test'];
 process.chdir(web);
 for(const mode of modes){
  if(process.argv[2]&&process.argv[2]!==mode)continue;
- const plugins=mode==='native-bridge-test'?[{
+ const plugins=[{
   name:'arena-mobile-test-entry',enforce:'pre',
   transform(code,id){
    // Instrument the reviewed profiler only in the test artifact.
-   if(id.endsWith('/src/board.js'))return replace(code,"import.meta.env.MODE==='renderer-profile'","true");
+   if(mode==='native-bridge-test' && id.endsWith('/src/board.js'))return replace(code,"import.meta.env.MODE==='renderer-profile'","true");
    if(!id.endsWith('/src/main.js'))return;
    // Adapt the in-memory composition root. Keep a single game and the existing
    // flat-board handlers alive until Royal assets finish installing.
@@ -43,7 +43,7 @@ for(const mode of modes){
     }else surface.hidden=true;`);
    return code;
   }
- }]:[];
+ }];
  await build({mode,plugins,logLevel:'error'});
  console.log(mode,await verifyNativeOutput(nativeOutput(mode),join(web,'public')));
 }

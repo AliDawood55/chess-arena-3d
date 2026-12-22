@@ -133,7 +133,9 @@ final class NativeExchange {
                 default -> api.fetch(req,cancel);
             };
         }catch(Failure failure){
+            // Do not clear a newer login or a concurrently rotated bearer.
             if(terminal&&failure.status>=500)invalidate(stamp);
+            if(failure.status==401&&bearer!=null)reject(stamp,bearer);
             throw failure;
         }catch(IOException uncertain){
             if(terminal)invalidate(stamp);
@@ -164,6 +166,9 @@ final class NativeExchange {
             }
         }
         return result(op.success(),output);
+    }
+    private synchronized void reject(long stamp,String bearer)throws Exception{
+        if(stamp==epoch&&session!=null&&session.current(bearer))clear();
     }
     private synchronized void invalidate(long stamp)throws Exception{if(stamp==epoch)clear();}
     // Forward only hints. The shared room controller owns reconnection and snapshots.
