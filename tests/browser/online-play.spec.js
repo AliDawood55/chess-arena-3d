@@ -37,12 +37,31 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   const pa=await open(left,a),pb=await open(right,b,'ar');
   const aa=await upload(pa,'#aa5533'),ba=await upload(pb,'#2255bb');
   expect(aa).not.toBe(ba);
-  for(const page of [pa,pb])await page.locator('#public-time-control').selectOption('15+10');
+  await pa.locator('#public-time-control').selectOption('15+10');
+  await pb.locator('#public-time-control').selectOption('5+3');
+  await expect(pa.locator('#public-time-hint')).toContainText('Each player gets 15 minutes, plus 10 seconds');
+  await expect(pb.locator('#public-time-hint')).toContainText('نظام الوقت نفسيهما');
+  const firstJoin=pa.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/join')&&r.status()===200);
   await pa.locator('#play-online').click();
+  const firstTicket=await (await firstJoin).json();expect(firstTicket.state).toBe('waiting');
   await expect(pa.locator('#online-search-dialog')).toBeVisible();
   await expect(pa.locator('#search-self-avatar img')).toHaveAttribute('src',aa);
   await expect(pa.locator('#online-search-status')).toHaveText('Searching for a real opponent…');
+  await expect(pa.locator('#search-compatibility')).toContainText('same match type and time control');
+  await expect(pa.locator('#search-countdown')).toHaveText(/^Search time remaining: [0-2]:[0-5][0-9]$/);
   await pa.screenshot({path:'test-results/online-search.png'});
+  // Two real accounts, mismatched presets: both tickets must wait.
+  const secondJoin=pb.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/join')&&r.status()===200);
+  await pb.locator('#play-online').click();
+  const secondTicket=await (await secondJoin).json();
+  expect(secondTicket.state).toBe('waiting');expect(secondTicket.gameId).toBeNull();
+  expect((await (await left.request.get(origin+'/api/v1/matchmaking/'+firstTicket.requestId)).json()).state).toBe('waiting');
+  await expect(pb.locator('#search-time-description')).toContainText('5 دقائق');
+  await pb.locator('#search-cancel').click();
+  await expect(pb.locator('#online-search-dialog')).toHaveAttribute('data-search-phase','cancelled');
+  await pb.locator('#search-cancel').click();
+  await expect(pb.locator('#online-search-dialog')).toBeHidden();
+  await pb.locator('#public-time-control').selectOption('15+10');
   await pb.locator('#play-online').click();
   for(const page of [pa,pb]){
    await expect(page.locator('#online-search-dialog')).toBeHidden();

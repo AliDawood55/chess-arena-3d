@@ -1,5 +1,6 @@
 import {t,isolate} from './i18n.js';
 import {paintAvatar} from './avatars.js';
+import {timeControls} from './experience-journey.js';
 const $=id=>document.getElementById(id);
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function get(path){
@@ -9,6 +10,19 @@ async function get(path){
 }
 export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline}){
  let signedIn=false,generation=0,player,records;
+ const timeSelect=$('public-time-control'),competitionSelect=$('public-competition');
+ const timeHint=document.createElement('p');timeHint.id='public-time-hint';timeHint.className='mode-meta';
+ timeSelect.after(timeHint);
+ for(const control of [timeSelect,competitionSelect]){
+  const described=(control.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean);
+  control.setAttribute('aria-describedby',[...new Set([...described,timeHint.id])].join(' '));
+ }
+ function describeTime(){
+  const time=timeControls[timeSelect.value];
+  timeHint.textContent=(time?t('Each player gets {0} minutes, plus {1} seconds after each move.',time.minutes,time.increment)+' ':'')+t('Opponents must select the same match type and time control.');
+ }
+ timeSelect.addEventListener('change',describeTime);competitionSelect.addEventListener('change',describeTime);
+ describeTime();
  function describePlayer(){
    const account=player;
    paintAvatar($('account-avatar'),account.username,account.avatar,t('G'));
@@ -20,6 +34,7 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline}){
    if(!signedIn)$('ranked-access').textContent=t('Ranked requires a verified email and enabled service.');
  }
  window.addEventListener('arena:language',()=>{
+   describeTime();
    if(!player)return;
    describePlayer();
    if(records)paint(...records);
