@@ -106,7 +106,7 @@ export class MobileSessions {
 }
 
 // Internal transaction guard for game mutations. Caller must already be in
-// the game transaction, after locking the member-scoped game row.
+// the game transaction, after all business SQL and immediately before COMMIT.
 // Never authorize a caller-supplied user ID without the matching proof.
 export async function requireMobileGameSession(client:PoolClient,userId:string,accessToken:unknown){
  if(typeof accessToken!=='string'||!accessPattern.test(accessToken))throw denied();

@@ -7,6 +7,8 @@ import { Accounts } from './accounts.js';
 import { Database } from './database.js';
 import { config } from './config.js';
 import { Progression } from './progression.js';
+import {requireMobileGameSession} from './mobile-sessions.js';
+type NativeProof={userId:string;accessToken:string};
 import {parsePreset,parseClockMode,presetSettings,readClock,flagResult,type ClockRow} from './clock.js';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,9 +39,15 @@ function summary(g:GameRow,user:string){
 @Injectable()
 export class Games {
   constructor(private readonly db:Database,private readonly progression:Progression){}
-  private async tx<T>(fn:(client:PoolClient)=>Promise<T>):Promise<T>{
+  private async tx<T>(fn:(client:PoolClient)=>Promise<T>,native?:NativeProof):Promise<T>{
     const client=await this.db.pool.connect();
-    try{await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result;}
+    try{
+      await client.query('BEGIN');const result=await fn(client);
+      // Last lock in the transaction. No game, user, rating or presence
+      // work may follow it. Revocation wins or waits for this commit.
+      if(native)await requireMobileGameSession(client,native.userId,native.accessToken);
+      await client.query('COMMIT');return result;
+    }
     catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
   }
   private async row(client:PoolClient,id:string,write=false,user?:string){
@@ -154,7 +162,7 @@ export class Games {
       const {rows}=await client.query<{n:number}>("SELECT count(*)::int AS n FROM games WHERE (white_id=$1 OR black_id=$1) AND (state='active' OR (state='waiting' AND created_at>now()-interval '30 minutes'))",[user]);
       if(rows[0].n>=5)throw new ConflictException('Finish or cancel a match before creating another');
   }
-  async create(user:string,input:unknown={}){
+  async create(user:string,input:unknown={},nativeAccess?:string){
     const data=body(input),preset=parsePreset(data.timeControl),settings=presetSettings(preset),mode=parseClockMode(data.clockMode,preset);
     return this.tx(async client=>{
       await this.reserveSeat(client,user);
@@ -162,7 +170,7 @@ export class Games {
       await client.query("INSERT INTO games(id,white_id,state,initial_fen,current_fen,clock_preset,white_ms,black_ms,clock_mode) VALUES($1,$2,'waiting',$3,$3,$4,$5,$5,$6)",[id,user,fen,preset,settings?.initialMs??null,mode]);
       await client.query('INSERT INTO game_invites(token_hash,game_id,expires_at) VALUES($1,$2,$3)',[digest(token),id,expiresAt]);
       return {game:await this.snapshot(client,await this.row(client,id,true),user),invitation:{token,expiresAt:expiresAt.toISOString()}};
-    });
+    },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
   }
   async previewInvite(user:string,input:unknown){
     const data=body(input),token=data.token;
@@ -176,7 +184,7 @@ export class Games {
     if(!rows[0])throw new NotFoundException('Invitation unavailable');
     return rows[0];
   }
-  async redeem(user:string,input:unknown){
+  async redeem(user:string,input:unknown,nativeAccess?:string){
     const token=body(input).token;
     if(typeof token!=='string'||!tokenPattern.test(token))throw new BadRequestException('Invalid invitation');
     return this.tx(async client=>{
@@ -191,11 +199,11 @@ export class Games {
       await client.query("UPDATE games SET black_id=$2,state='active',version=version+1,turn_started_at=CASE WHEN clock_preset<>'untimed' THEN clock_timestamp() ELSE NULL END WHERE id=$1",[g.id,user]);
       await client.query('UPDATE game_invites SET redeemed_by=$2,redeemed_at=now() WHERE game_id=$1',[g.id,user]);
       return this.snapshot(client,await this.row(client,g.id,true),user);
-    });
+    },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
   }
   // Read-only polls share locks; only an actual flag needs a write lock.
   // Release the shared transaction before rechecking expiry under FOR UPDATE.
-  private async readSnapshot(user:string,id:string,known:string|undefined,write:boolean){
+  private async readSnapshot(user:string,id:string,known:string|undefined,write:boolean,nativeAccess?:string){
     return this.tx(async client=>{
       let game=await this.row(client,id,write,user);
       member(game,user);
@@ -207,7 +215,7 @@ export class Games {
       }
       if(known===String(game.version))return {...summary(game,user),clock:at?readClock(game,at):null,unchanged:true};
       return this.snapshot(client,game,user,at);
-    });
+    },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
   }
   // Presence is shared and best effort. Coalesce heartbeats to at most one
   // persisted update per seat every 5s, even when requests hit different APIs.
@@ -226,14 +234,15 @@ export class Games {
       return rows[0]?.present??null;
     }catch{return null;}
   }
-  async get(user:string,id:string,known?:string){
+  async get(user:string,id:string,known?:string,nativeAccess?:string){
     const gameId=validId(id);
-    const result=await this.readSnapshot(user,gameId,known,false)??await this.readSnapshot(user,gameId,known,true);
+    const result=await this.readSnapshot(user,gameId,known,false,nativeAccess)??await this.readSnapshot(user,gameId,known,true,nativeAccess);
     if(!result)throw Error('Missing game snapshot');
-    const opponentPresent=result.state==='active'&&result.myColor?await this.presence(gameId,result.myColor):null;
+    // Native presence is intentionally not written outside its authorized transaction.
+    const opponentPresent=nativeAccess===undefined&&result.state==='active'&&result.myColor?await this.presence(gameId,result.myColor):null;
     return {...result,opponentPresent};
   }
-  async move(user:string,id:string,input:unknown){
+  async move(user:string,id:string,input:unknown,nativeAccess?:string){
     id=validId(id);const data=body(input),expected=version(data.expectedVersion),moveId=validId(data.clientMoveId);
     const from=data.from,to=data.to,promotion=data.promotion;
     if(typeof from!=='string'||typeof to!=='string'||!square.test(from)||!square.test(to)||(promotion!==undefined&&(typeof promotion!=='string'||!['q','r','b','n'].includes(promotion))))throw new BadRequestException('Invalid move');
@@ -273,9 +282,9 @@ export class Games {
       await client.query("UPDATE games SET current_fen=$2,version=version+1,state=$3::varchar,result=$4,reason=$5,ended_at=CASE WHEN $3::varchar='finished' THEN $6::timestamptz ELSE NULL END,white_ms=$7,black_ms=$8,turn_started_at=CASE WHEN $3::varchar='active' AND clock_preset<>'untimed' THEN $6::timestamptz ELSE NULL END,awaiting_clock_press=$9 WHERE id=$1",[id,chess.fen(),result?'finished':'active',result,reason,at,whiteMs,blackMs,awaiting]);
       if(result)await this.progression.settleFinishedGame(client,id);
       return this.snapshot(client,await this.row(client,id,true),user);
-    });
+    },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
   }
-  async pressClock(user:string,id:string,input:unknown){
+  async pressClock(user:string,id:string,input:unknown,nativeAccess?:string){
     id=validId(id);const data=body(input),expected=version(data.expectedVersion);
     if(Object.keys(data).length!==1)throw new BadRequestException('Only expectedVersion is accepted');
     return this.tx(async client=>{
@@ -290,9 +299,9 @@ export class Games {
       const blackMs=clock.blackMs+(clock.running==='b'?clock.incrementMs:0);
       await client.query("UPDATE games SET white_ms=$2,black_ms=$3,turn_started_at=$4,awaiting_clock_press=false,version=version+1 WHERE id=$1",[id,whiteMs,blackMs,at]);
       return this.snapshot(client,await this.row(client,id,true),user,at);
-    });
+    },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
   }
-  async resign(user:string,id:string,input:unknown){
+  async resign(user:string,id:string,input:unknown,nativeAccess?:string){
     id=validId(id);const expected=version(body(input).expectedVersion);
     return this.tx(async client=>{
       let g=await this.row(client,id,true,user);member(g,user);
@@ -304,7 +313,7 @@ export class Games {
       await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason=$3,ended_at=$4,white_ms=$5,black_ms=$6,turn_started_at=NULL,awaiting_clock_press=false WHERE id=$1",[id,result,g.state==='waiting'?'cancelled':'resign',at,clock?.whiteMs??null,clock?.blackMs??null]);
       if(result)await this.progression.settleFinishedGame(client,id);
       return this.snapshot(client,await this.row(client,id,true),user);
-    });
+    },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
   }
 }
 
