@@ -84,10 +84,11 @@ class AccountController {
 @Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController,FairPlayController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking,FairPlay]})
 class AppModule {}
 
-export async function startApp(port=3000,host='127.0.0.1',options:{testNativeAuth?:boolean}={}){
+export async function startApp(port=3000,host='127.0.0.1',options:{testNativeAuth?:boolean;testTls?:{key:Buffer;cert:Buffer}}={}){
   const settings=config();
   if(options.testNativeAuth&&(process.env.NODE_ENV!=='test'||host!=='127.0.0.1'))throw new Error('Native auth is restricted to loopback tests');
-  const app=await NestFactory.create(AppModule,{bodyParser:false,logger:settings.production?false:['error','warn']});
+  if(options.testTls&&(!options.testNativeAuth||process.env.NODE_ENV!=='test'||host!=='127.0.0.1'))throw new Error('Native TLS is restricted to explicit loopback tests');
+  const app=await NestFactory.create(AppModule,{bodyParser:false,logger:settings.production?false:['error','warn'],...(options.testTls?{httpsOptions:{...options.testTls,minVersion:'TLSv1.2' as const}}:{})});
   app.getHttpAdapter().getInstance().disable('x-powered-by');
   if(settings.proxyIp)app.getHttpAdapter().getInstance().set('trust proxy',settings.proxyIp);
   else if(process.env.TRUST_LOOPBACK_PROXY==='1')app.getHttpAdapter().getInstance().set('trust proxy','loopback');
