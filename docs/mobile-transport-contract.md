@@ -335,3 +335,7 @@ clock to exercise the delayed-timer and delayed-digest cases.
 The two shared workflows now pin backend 9876122, which centralizes
 native request admission before database-backed business operations.
 The new tests and latest combined workflow must pass before acceptance.
+
+## Account test compatibility
+
+Both shared CI workflows pin backend 19a82f7. Recovery and erasure regressions now run in separate migrated PostgreSQL schemas, preserving the direct native request policy and real rate limits instead of relying on forwarded headers. Latest combined acceptance remains gated on CI.

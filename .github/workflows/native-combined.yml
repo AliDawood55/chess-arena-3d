@@ -28,7 +28,7 @@ jobs:
       CI_ROYAL_REQUIRED: '1'
       BASE_SHA: 2bdc7c86eae7545e02aac5e44ec1ce67ca0f4e32
       PWA_SHA: 475d84e2361cb66ed808c4b29b8d16c7bd0202f1
-      BACKEND_SHA: 98761221f79fb1c27e1b43244a740bdafa97226e
+      BACKEND_SHA: 19a82f759d51d982b551dd2f697c57549b548b06
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,7 +44,7 @@ jobs:
       - name: Checkout reviewed backend snapshot
         uses: actions/checkout@v7
         with:
-          ref: 98761221f79fb1c27e1b43244a740bdafa97226e
+          ref: 19a82f759d51d982b551dd2f697c57549b548b06
           path: .combined-backend
           fetch-depth: 0
           persist-credentials: false
