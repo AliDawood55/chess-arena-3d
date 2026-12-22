@@ -83,9 +83,13 @@ export function createFlatBoard(host,onSquare){
  });
  build();host.dataset.orientation='w';host.dataset.motion='idle';boardStyle(host,DEFAULT_BOARD);
  return {
-  update(position,selected,legal,history=[]){
+  point(square){
+   const r=cells.get(square).button.getBoundingClientRect();
+   return {x:r.left+r.width/2,y:r.top+r.height/2};
+  },
+  update(position,selected,legal,history=[],review=false){
    const prior=last;last={board:position,selected,legal,history};
-   if(prior&&boardKey(prior.board)!==boardKey(position)){
+   if(!review&&prior&&boardKey(prior.board)!==boardKey(position)){
     const steps=planTransitions(prior.board,position,prior.history,history);
     if(steps?.length===1)cue(steps[0].sound);
    }

@@ -35,6 +35,10 @@ test('two accounts join via private link, see the same move, reconnect and resig
     await right.locator('#join-match').click();
     const joined=await (await accepted).json();
     expect(joined.state).toBe('active');expect(joined.myColor).toBe('b');
+    for(const page of [left,right]){
+      await expect(page.locator('#analyse')).toHaveCount(0);
+      await expect(page.locator('#review')).toBeHidden();
+    }
     await expect(right.locator('#status')).toHaveText('White to move');
     await expect(left.locator('#status')).toHaveText('White to move');
     await expect(left.locator('#friend-players')).toContainText(bName);
@@ -122,6 +126,21 @@ test('two accounts join via private link, see the same move, reconnect and resig
     await expect(left.locator('#reward-toast')).toBeHidden();
     await expect(right.locator('#reward-toast')).toBeHidden();
     await expect(left.locator('#result-title')).toHaveText('White wins');
+    const writes=[];
+    right.on('request',request=>{
+      if(request.method()!=='GET'&&request.url().includes('/api/v1/'))writes.push(request.method());
+    });
+    await right.click('#review');
+    await right.click('#replay-first');
+    await expect(right.locator('#flat-grid button').first()).toHaveAttribute('data-square','h1');
+    await expect(right.locator('[data-square=e7]')).toHaveAccessibleName('e7, Black pawn');
+    await right.click('#replay-next');
+    await expect(right.locator('#analyse')).toBeEnabled();
+    await right.click('#replay-last');
+    await expect(right.locator('[data-square=e5]')).toHaveAccessibleName('e5, Black pawn');
+    await right.click('#replay-close');
+    await expect(right.locator('#result-title')).toHaveText('White wins');
+    expect(writes).toEqual([]);
     await left.locator('#result-home').click();
     await left.getByRole('button',{name:'My profile'}).click();
     await expect(left.locator('#progression-data')).toBeVisible();

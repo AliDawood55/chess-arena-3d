@@ -279,6 +279,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
    controls.update();
    print.update(preferences.coordinates,black);
    overlay.draw(camera);
+   projectionChanged?.();
    if(import.meta.env.DEV&&renderer.shadowMap.enabled&&renderer.shadowMap.needsUpdate)metrics.shadowUpdates++;
    renderer.render(scene,camera);
    if(import.meta.env.DEV){
@@ -406,10 +407,18 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
    if(queue.length)startNext();else host.dataset.motion='idle';
   }
  }
- function update(position,selected,legal,history=[]){
+ let projectionChanged;
+ function point(square){
+   const [x,z]=pos(square),p=new THREE.Vector3(x,BOARD_Y+.08,z).project(camera);
+   const rect=host.getBoundingClientRect();
+   return {x:rect.left+(1+p.x)*rect.width/2,y:rect.top+(1-p.y)*rect.height/2};
+ }
+ function update(position,selected,legal,history=[],review=false){
   const prior=last;
   last={board:position,selected,legal,history};
-  if(!prior){snap(position);}
+  if(review){
+   if(!prior||activeMotion||boardKey(prior.board)!==boardKey(position)||prior.history.length!==history.length)snap(position);
+  }else if(!prior){snap(position);}
   else{
    const steps=planTransitions(prior.board,position,prior.history,history);
    if(steps===null){snap(position);}
@@ -517,6 +526,6 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
    host.dataset.clockUploads=String(clock.uploads);
   }
  }
- return {syncClock,resetCamera:()=>controls.reset(),configure,orient,update,resetMotion,setTheme,isAnimating:()=>!!activeMotion};
+ return {point,onProjection:callback=>{projectionChanged=callback;},syncClock,resetCamera:()=>controls.reset(),configure,orient,update,resetMotion,setTheme,isAnimating:()=>!!activeMotion};
 
 }
