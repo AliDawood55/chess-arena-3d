@@ -11,7 +11,10 @@ let mode='login',user=null,busy=false,epoch=0,avatarBusy=false,verifyBusy=false;
 async function request(path,method='GET',body){
   const response=await fetch('/api/v1'+path,{method,credentials:'same-origin',signal:AbortSignal.timeout(15000),headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   if(response.status===204)return null;
-  if(!response.headers.get('content-type')?.includes('application/json'))throw new Error('Account service unavailable. Local play is still available.');
+  if(!response.headers.get('content-type')?.includes('application/json')){
+    const error=new Error('Account service unavailable. Local play is still available.');
+    error.status=response.ok?undefined:response.status;throw error;
+  }
   const data=await response.json();
   if(!response.ok){const error=new Error(response.status>=500?'Account service unavailable. Please try again later.':(typeof data.message==='string'?data.message:'Request failed.'));error.status=response.status;throw error;}
   return data;

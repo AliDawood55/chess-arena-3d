@@ -101,7 +101,12 @@ label{font-weight:650;color:#3c4942}
 .stat-grid strong,.progress-heading strong,.progress-stats strong{color:var(--accent);font:600 1.32rem/1.2 system-ui;font-variant-numeric:tabular-nums}
 .recent-match{border-color:var(--line);line-height:1.4;text-align:start}
 .recent-match strong{min-width:0;overflow-wrap:anywhere}
-.recent-match span{flex:none;color:var(--accent)}
+.recent-match span{flex:0 1 auto;min-width:0;max-width:100%;color:var(--accent);white-space:normal;overflow-wrap:anywhere;text-align:start}
+#lobby-recent .recent-match[data-match-state=active]{border-inline-start:3px solid var(--accent)}
+#lobby-recent .recent-match[data-match-state=waiting]{border-inline-start:3px solid var(--bronze)}
+@media(max-width:700px){
+  #lobby-recent .recent-match{align-items:stretch;flex-direction:column;gap:5px}
+}
 .recent-list{gap:6px}
 #lobby-recent .recent-match{margin-top:4px;background:var(--wash);border:0}
 .board-collection-panel{background:#fdf7e9;border-color:#e3d5ba}
@@ -247,3 +252,12 @@ dialog .muted,#layout-guide,.auth-field label{color:var(--muted);line-height:1.4
 @media(max-height:500px) and (orientation:landscape){
   .match-screen[data-presentation=competitive]:not(.reviewing) #scene{top:40px}
 }
+
+/* Integration: dynamically generated account security UI uses the same tokens. */
+dialog.experience-journey-account{width:min(460px,calc(100vw - 24px));max-width:calc(100vw - 24px);overflow-x:hidden;scroll-padding:16px}
+.experience-journey-account .auth-field{display:grid;gap:5px;min-width:0}
+.experience-journey-account input,.experience-journey-account button{width:100%;min-width:0}
+.experience-journey-account button{white-space:normal;overflow-wrap:anywhere}
+.experience-journey-account [role=status]{overflow-wrap:anywhere;line-height:1.5;color:var(--ink)}
+.experience-journey-account [role=status]:empty{display:none}
+#search-details>*{margin:0;min-width:0;overflow-wrap:anywhere}
