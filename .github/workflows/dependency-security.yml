@@ -22,7 +22,7 @@ jobs:
         run: npm audit --audit-level=high --json > "$RUNNER_TEMP/npm-security-audit.json"
       - name: Retain advisory report even on failure
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: npm-security-audit
           path: ${{ runner.temp }}/npm-security-audit.json

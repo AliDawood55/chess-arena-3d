@@ -49,7 +49,7 @@ jobs:
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Retain aggregate measurement report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: multi-room-pool-${{ matrix.pool }}
           path: ${{ runner.temp }}/arena-load-${{ matrix.pool }}.json

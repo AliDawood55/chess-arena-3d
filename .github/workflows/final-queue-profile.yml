@@ -48,7 +48,7 @@ jobs:
             cat "$ARENA_FINAL_REPORT"
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: final-queue-pool-${{ matrix.pool }}
           path: ${{ runner.temp }}/final-queue-${{ matrix.pool }}.json
