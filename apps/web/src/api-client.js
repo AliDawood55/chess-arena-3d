@@ -6,11 +6,11 @@ import {createNativeTransport} from './native-api-transport.js';
 const API_PREFIX='/api/v1';
 // Vite's explicit build mode is the only selector. Remote web builds
 // never discover plugins or switch transports from URL/storage/globals.
-export const nativeTransportSelected=import.meta.env?.MODE==='native-test';
+export const nativeTransportSelected=import.meta.env?.MODE==='native-test'||import.meta.env?.MODE==='native-bridge-test';
 const bundledOffline=import.meta.env?.MODE==='native-bundled';
 let nativeTransport=null;
 export function installNativeTestExchange(exchange){
- if(!nativeTransportSelected||nativeTransport)throw new Error('Native test transport installation denied');
+ if(!nativeTransportSelected||nativeTransport||(typeof window!=='undefined'&&window.self!==window.top))throw new Error('Native test transport installation denied');
  nativeTransport=createNativeTransport(exchange);
 }
 const routePattern=/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*(?:\?[^#\s\\\x00-\x1f\x7f]*)?$/;

@@ -173,3 +173,47 @@ Native room lifecycle transitions also increment an epoch: responses from
 before a suspend/network transition cannot clear the reconnect gate or
 apply an old snapshot. Duplicate lifecycle hints are ignored. The room
 controller must fetch a current authoritative snapshot before new moves.
+
+
+## Explicit composition root and cross-branch test gate
+
+The native-test HTML now uses one entry module, native-entry.js. It starts
+the local provider, installs a version-1 exchange, loads main.js (including
+account event listeners), then auth.js. No racing initial /me, runtime host
+selection, global plugin discovery or token access. Missing, invalid or
+timed-out providers are unavailable and local play still starts. The
+bootstrap rejects subframes, runs only once and ignores late providers.
+A renderer check is not a substitute for native caller validation.
+
+Default native-test uses the null provider. For reviewed native-platform
+integration only, a separate explicit build is available:
+
+    npm run build:native-bridge-test --workspace=@arena/web
+
+The native owner must supply the exact repository file
+mobile/bridge/renderer-exchange.js (no arbitrary paths or symlinks).
+It exports getNativeExchange({signal}), returning null or a version-1
+exchange: {contractVersion:1,request,cancel,openEvents,closeEvents}. Both
+SSE methods must be present together, or both absent. Provider creation
+is local setup, not login/refresh, and has a 2s deadline. All earlier
+operation mapping, redaction, TLS, cancellation and native main-frame
+caller restrictions apply. There is no agreed plugin name in this PR;
+do not invent one. The provider and native plugin must be implemented
+and reviewed by the mobile owner. Until then the explicit bridge build
+fails at configuration. Its output dist-native-bridge-test is distinct
+from offline and unbound test outputs and is never a release artifact.
+Only package a freshly successful, verified build.
+
+A separate CI workflow checks out backend PR #70 at immutable revision
+721c735352de91065ccbf517fff3a2f7a02d6f3f and starts two actual loopback
+API instances against a new disposable PostgreSQL 17 database. It imports
+the real renderer adapter and real SSE decoder. A Node-only exchange
+fixture sends actual HTTP, holds disposable tokens outside the renderer
+adapter and redacts auth responses. No mock API success responses. Tests
+exercise auth, profile, invitation, legal move, idempotency, live version
+hint, snapshot, web compatibility, token rotation, queue, erasure and
+logout. This validates cross-branch protocol compatibility, not native
+TLS/Keychain/Keystore, actual WebView caller validation or device behavior.
+No branch/PR merge, shared database or staging access. Advance the pinned
+backend only after review and repeat the same test. All native device and
+production gates remain in effect.

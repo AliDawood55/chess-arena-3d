@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,symlink} from 'node:fs/promises';
 import {join,dirname} from 'node:path';
 import {tmpdir} from 'node:os';
-import {nativeMode,nativePublicAssets,stripWebEngineLinks,assertNativeChunk,verifyNativeOutput} from '../../apps/web/scripts/native-distribution.mjs';
+import {nativeMode,nativePublicAssets,stripWebEngineLinks,nativeTestEntry,assertNativeChunk,verifyNativeOutput} from '../../apps/web/scripts/native-distribution.mjs';
 import {ENGINE_AVAILABLE,parseUci,searchWasm} from '../../apps/web/src/wasm-engine-disabled.js';
 
 async function fixture(t){
@@ -26,6 +26,7 @@ async function fixture(t){
 }
 test('native distribution modes are exact and disabled engine never opens a worker',async()=>{
  assert.equal(nativeMode('native-bundled'),true);assert.equal(nativeMode('native-test'),true);
+ assert.equal(nativeMode('native-bridge-test'),true);
  assert.equal(nativeMode('production'),false);assert.equal(nativeMode('__proto__'),false);
  assert.equal(ENGINE_AVAILABLE,false);assert.deepEqual(parseUci('a7a8n'),{from:'a7',to:'a8',promotion:'n'});
  await assert.rejects(searchWasm([], 'hard',new AbortController().signal,100,()=>{throw Error('worker must not run');}),/unavailable/);
@@ -67,4 +68,14 @@ test('missing, altered and symlinked public files fail verification',async t=>{
  await assert.rejects(nativePublicAssets(f.pub),{code:'ENOENT'});
  await symlink(join(f.pub,'models/royal/bp.glb'),join(f.pub,file));
  await assert.rejects(nativePublicAssets(f.pub),/Invalid public asset/);
+});
+
+test('native test HTML has one explicit composition entry, not racing account scripts',()=>{
+ const main='<script type="module" src="/src/main.js"></script>',auth='<script type="module" src="/src/auth.js"></script>';
+ const html=main+'\n'+auth;
+ const result=nativeTestEntry(html);
+ assert.match(result,/\/src\/native-entry\.js/);
+ assert.doesNotMatch(result,/\/src\/(?:main|auth)\.js/);
+ assert.throws(()=>nativeTestEntry(html+auth),/Unexpected native application entry points/);
+ assert.throws(()=>nativeTestEntry(main),/Unexpected native application entry points/);
 });

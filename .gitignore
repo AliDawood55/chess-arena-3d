@@ -22,3 +22,6 @@ test-results/
 # Isolated engine-free web bundles (generated)
 /apps/web/dist-native/
 /apps/web/dist-native-test/
+
+/apps/web/dist-native-bridge-test/
+/.native-backend-test/

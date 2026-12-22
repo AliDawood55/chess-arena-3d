@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 
 export const webRoot=fileURLToPath(new URL('../',import.meta.url));
-export const nativeModes=Object.freeze({'native-bundled':'dist-native','native-test':'dist-native-test'});
+export const nativeModes=Object.freeze({'native-bundled':'dist-native','native-test':'dist-native-test','native-bridge-test':'dist-native-bridge-test'});
 export const nativeMode=mode=>Object.hasOwn(nativeModes,mode);
 const keys=[...['w','b'].flatMap(color=>[...'prnbqk'].map(piece=>color+piece)),'board','hall'];
 const modelFiles=keys.map(k=>'models/royal/'+k+'.glb');
@@ -59,11 +59,22 @@ export function assertNativeChunk(chunk){
  }
  if(forbidden.test(chunk.fileName))throw Error('Engine payload in native build: '+chunk.fileName);
 }
-export function nativeDistributionPlugin(publicRoot){
+// Keep web and offline entry points untouched. For native integration,
+ // reject a changed/duplicated HTML entry instead of racing auth startup.
+export function nativeTestEntry(html){
+ const main='<script type="module" src="/src/main.js"></script>';
+ const auth='<script type="module" src="/src/auth.js"></script>';
+ if(html.split(main).length!==2||html.split(auth).length!==2)throw Error('Unexpected native application entry points');
+ return html.replace(main,'<script type="module" src="/src/native-entry.js"></script>').replace(auth,'');
+}
+export function nativeDistributionPlugin(publicRoot,mode){
  return {
   name:'arena-native-engine-free',
   enforce:'post',
-  transformIndexHtml: {order:'pre',handler:stripWebEngineLinks},
+  transformIndexHtml: {order:'pre',handler:html=>{
+   const stripped=stripWebEngineLinks(html);
+   return mode==='native-test'||mode==='native-bridge-test'?nativeTestEntry(stripped):stripped;
+  }},
   async generateBundle(_options,bundle){
    for(const entry of Object.values(bundle))assertNativeChunk(entry);
    for(const [fileName,source] of await nativePublicAssets(publicRoot)){

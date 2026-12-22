@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "postbuild": "node scripts/compress-static.mjs",
     "build:native": "vite build --mode native-bundled && node scripts/verify-native-build.mjs native-bundled",
-    "build:native-test": "vite build --mode native-test && node scripts/verify-native-build.mjs native-test"
+    "build:native-test": "vite build --mode native-test && node scripts/verify-native-build.mjs native-test",
+    "build:native-bridge-test": "vite build --mode native-bridge-test && node scripts/verify-native-build.mjs native-bridge-test"
   },
   "dependencies": {
     "@arena/chess-core": "0.1.0",

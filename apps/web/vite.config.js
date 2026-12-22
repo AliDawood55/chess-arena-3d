@@ -1,5 +1,6 @@
 import {defineConfig} from 'vite';
 import {readFile} from 'node:fs/promises';
+import {lstatSync,realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {nativeMode,nativeOutput,nativeDistributionPlugin,webRoot} from './scripts/native-distribution.mjs';
@@ -32,14 +33,26 @@ export default defineConfig(({mode,command})=>{
  if(!nativeMode(mode))return {plugins:[engineHeaders()],server:{proxy,headers},preview:{proxy,headers}};
  // Do not expose the web public/engine tree through a native-mode dev server.
  if(command!=='build')throw Error('Native distributions require an explicit build');
+ const providerAliases=[];
+ if(mode==='native-bridge-test'){
+  // This file is owned by the native-platform branch. Do not accept an
+  // arbitrary path or a runtime URL, and fail if the handoff is missing.
+  const provider=fileURLToPath(new URL('../../mobile/bridge/renderer-exchange.js',import.meta.url));
+  let real;
+  try{if(lstatSync(provider).isFile())real=realpathSync(provider);}catch{}
+  const root=realpathSync(fileURLToPath(new URL('../../',import.meta.url)));
+  if(real!==join(root,'mobile','bridge','renderer-exchange.js'))throw Error('Reviewed native bridge provider is missing or not a regular repository file');
+  providerAliases.push({find:'./native-exchange-provider.js',replacement:real});
+ }
  return {
   publicDir:false,
   resolve:{alias:[
+   ...providerAliases,
    {find:'./wasm-engine.js',replacement:fileURLToPath(new URL('./src/wasm-engine-disabled.js',import.meta.url))},
    // Once PWA is integrated, the bundled build still must not install a SW.
    {find:'./pwa.js',replacement:fileURLToPath(new URL('./src/pwa-disabled.js',import.meta.url))}
   ]},
-  plugins:[nativeDistributionPlugin(join(webRoot,'public'))],
+  plugins:[nativeDistributionPlugin(join(webRoot,'public'),mode)],
   build:{outDir:nativeOutput(mode),emptyOutDir:true,sourcemap:false}
  };
 });
