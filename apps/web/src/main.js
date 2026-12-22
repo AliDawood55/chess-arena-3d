@@ -337,7 +337,13 @@ $('undo').addEventListener('click',event=>{
 });
 function resumeGame(id,publicMatch=false){
   if(!signedIn)return;
-  const url=new URL(location.href);url.hash='game='+encodeURIComponent(id);history.replaceState(null,'',url);
+  // The shared native controller keeps the verified WebView document URL
+  // unchanged. This fallback preserves the standalone web branch contract.
+  if(typeof friend.prepareResume==='function'){
+    if(!friend.prepareResume(id))return;
+  }else{
+    const url=new URL(location.href);url.hash='game='+encodeURIComponent(id);history.replaceState(null,'',url);
+  }
   enterGame('friend',{publicMatch});
 }
 const recovery=createMatchRecovery({onResume:resumeGame,canShow:()=>!playing,onChanged:()=>lobby.refresh({skipRecovery:true})});
