@@ -83,6 +83,10 @@ export class Accounts {
     if(result.rowCount!==1)throw new UnauthorizedException('Sign in first');
   }
   async register(input:unknown,oldToken:string|null) {
+    return this.withRegistration(input,async(client,user)=>({user,token:await this.newSession(client,user.id,oldToken)}));
+  }
+  // Native and web registration share validation, hashing and atomic issuance.
+  async withRegistration<T>(input:unknown,issue:(client:PoolClient,user:ReturnType<typeof profile>)=>Promise<T>):Promise<T>{
     const data=fields(input);const username=typeof data.username==='string'?data.username.trim():'';
     const email=emailOf(data.email);const password=data.password;
     if(!/^[A-Za-z0-9_]{3,24}$/.test(username)||!email||!validPassword(password))throw new BadRequestException('Use a username of 3–24 letters, digits or underscores, a valid email, and a 12–256 character password.');
@@ -90,7 +94,7 @@ export class Accounts {
     try {
       return await this.transaction(async client=>{
         const {rows}=await client.query<UserRow>('INSERT INTO users(id,username,username_normalized,email,password_hash) VALUES($1,$2,$3,$4,$5) RETURNING *',[randomUUID(),username,username.toLowerCase(),email,hash]);
-        return {user:profile(rows[0]),token:await this.newSession(client,rows[0].id,oldToken)};
+        return issue(client,profile(rows[0]));
       });
     } catch(error) {
       if((error as {code?:string}).code==='23505')throw new ConflictException('Email or username is unavailable');
@@ -133,12 +137,19 @@ export class Accounts {
     await client.query('DELETE FROM mobile_sessions WHERE user_id=$1',[userId]);
   }
   async changePassword(input:unknown,token:string|null){
+    return this.withPasswordChange(input,token,async(client,user)=>({user,token:await this.newSession(client,user.id,null)}));
+  }
+  async changeNativePassword(input:unknown,token:string,userId:string){
+    // Native password changes revoke every family and require explicit login.
+    await this.withPasswordChange(input,token,async()=>undefined,userId);
+  }
+  private async withPasswordChange<T>(input:unknown,token:string|null,issue:(client:PoolClient,user:ReturnType<typeof profile>)=>Promise<T>,nativeUser?:string){
     const data=fields(input),currentPassword=data.currentPassword,newPassword=data.newPassword;
     if(Object.keys(data).length!==2||!validPassword(currentPassword)||!validPassword(newPassword)){
       throw new BadRequestException('Provide currentPassword and a new 12–256 character password');
     }
     if(currentPassword===newPassword)throw new BadRequestException('Choose a different new password');
-    const user=await this.me(token);
+    const user=nativeUser===undefined?await this.me(token):await this.nativeMe(nativeUser,token??'');
     // Authenticated account-wide budget, independent of source IP, session
     // or replica. Count before expensive verification; fail closed on DB loss.
     let allowed:boolean;
@@ -155,14 +166,15 @@ export class Accounts {
     return this.transaction(async client=>{
       const locked=await this.lockUser(client,user.id);
       if(locked.password_hash!==observed)throw new UnauthorizedException('Sign in first');
-      await this.requireLockedSession(client,locked.id,token);
+      if(nativeUser===undefined)await this.requireLockedSession(client,locked.id,token);
+      else await requireMobileGameSession(client,locked.id,token);
       await client.query('UPDATE users SET password_hash=$2 WHERE id=$1',[locked.id,hash]);
       // Atomic replacement: the password and all prior sessions either
-      // change together or not at all. Only the requester receives a new
-      // session. No verification, rating or profile fields are changed.
+      // change together or not at all. Web receives a replacement session;
+      // native must sign in again. Verification, rating and profile are kept.
       await this.revokeAccountSessions(client,locked.id);
       await client.query('DELETE FROM account_challenges WHERE user_id=$1',[locked.id]);
-      return {user:profile(locked),token:await this.newSession(client,locked.id,null)};
+      return issue(client,profile(locked));
     });
   }
   private async challengeBudget(key:string,limit:number,seconds:number){
@@ -197,31 +209,33 @@ export class Accounts {
     const result=await client.query('DELETE FROM account_challenges WHERE user_id=$1 AND purpose=$2 AND email=$3 AND token_hash=$4 AND expires_at>clock_timestamp() RETURNING user_id',[user.id,purpose,user.email,digest(token)]);
     if(result.rowCount!==1)throw this.invalidChallenge();
   }
-  async requestEmailVerification(input:unknown,session:string|null,ip:string){
+  async requestEmailVerification(input:unknown,session:string|null,ip:string,nativeUser?:string){
     const directory=await this.challengeAdmission('verify-request',ip);
     if(Object.keys(fields(input)).length)throw new BadRequestException('No verification request fields accepted');
-    const user=await this.me(session);
+    const user=nativeUser===undefined?await this.me(session):await this.nativeMe(nativeUser,session??'');
     if(user.emailVerified)return;
     if(!await this.challengeBudget('verify-user:'+user.id,3,3600)){
       throw new HttpException('Too many attempts. Try again later.',429);
     }
     const message=await this.transaction(async client=>{
       const locked=await this.lockUser(client,user.id);
-      await this.requireLockedSession(client,locked.id,session);
+      if(nativeUser===undefined)await this.requireLockedSession(client,locked.id,session);
+      else await requireMobileGameSession(client,locked.id,session);
       return locked.verified_at?null:this.issueChallenge(client,locked,'verify_email');
     });
     // The token is committed before delivery. A transport failure never
     // marks the email verified; a later bounded request can replace it.
     if(message)await this.mail.send(directory,message);
   }
-  async confirmEmailVerification(input:unknown,session:string|null,ip:string){
+  async confirmEmailVerification(input:unknown,session:string|null,ip:string,nativeUser?:string){
     await this.challengeAdmission('verify-confirm',ip);
     const data=fields(input),token=data.token;
     if(Object.keys(data).length!==1||typeof token!=='string'||!tokenPattern.test(token))throw this.invalidChallenge();
-    const user=await this.me(session);
+    const user=nativeUser===undefined?await this.me(session):await this.nativeMe(nativeUser,session??'');
     return this.transaction(async client=>{
       const locked=await this.lockUser(client,user.id);
-      await this.requireLockedSession(client,locked.id,session);
+      if(nativeUser===undefined)await this.requireLockedSession(client,locked.id,session);
+      else await requireMobileGameSession(client,locked.id,session);
       await this.consumeChallenge(client,locked,'verify_email',token);
       const {rows}=await client.query<UserRow>('UPDATE users SET verified_at=COALESCE(verified_at,clock_timestamp()) WHERE id=$1 RETURNING *',[locked.id]);
       return profile(rows[0]);

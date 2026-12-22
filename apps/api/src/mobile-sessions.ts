@@ -51,17 +51,24 @@ export class MobileSessions {
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==2||!Object.hasOwn(input,'email')||!Object.hasOwn(input,'password'))throw new BadRequestException('Provide email and password');
   // HTTP admission, IP budget and exact native-origin policy are required
   // before exposing this internal service; identity budget/hash cap shared.
-  return this.accounts.withVerifiedLogin(input,async(client,user)=>{
+  return this.accounts.withVerifiedLogin(input,async(client,user)=>({user,...await this.issueFamily(client,user.id)}));
+ }
+ async register(input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==3||!['username','email','password'].every(key=>Object.hasOwn(input,key)))throw new BadRequestException('Provide username, email and password');
+  return this.accounts.withRegistration(input,async(client,user)=>({user,...await this.issueFamily(client,user.id)}));
+ }
+ // Called only while the existing account lock is held, or on a new user
+ // created in this same transaction. No temporary web cookie is minted.
+ private async issueFamily(client:PoolClient,userId:string){
    const now=await this.now(client);
-   await client.query('DELETE FROM mobile_sessions WHERE user_id=$1 AND (idle_expires_at<=$2 OR absolute_expires_at<=$2)',[user.id,now]);
-   const count=(await client.query<{n:number}>('SELECT count(*)::int AS n FROM mobile_sessions WHERE user_id=$1',[user.id])).rows[0].n;
+   await client.query('DELETE FROM mobile_sessions WHERE user_id=$1 AND (idle_expires_at<=$2 OR absolute_expires_at<=$2)',[userId,now]);
+   const count=(await client.query<{n:number}>('SELECT count(*)::int AS n FROM mobile_sessions WHERE user_id=$1',[userId])).rows[0].n;
    if(count>=MAX_FAMILIES)throw new ConflictException('Mobile session limit reached. Sign out of other sessions first.');
    const id=randomUUID(),accessToken=secret('ma_'),refreshToken=secret('mr_');
    const absolute=new Date(now.getTime()+ABSOLUTE_MS),idle=deadline(now,IDLE_MS,absolute),access=deadline(now,ACCESS_MS,idle);
-   await client.query('INSERT INTO mobile_sessions(id,user_id,access_hash,created_at,access_expires_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,user.id,hash(accessToken),now,access,idle,absolute]);
+   await client.query('INSERT INTO mobile_sessions(id,user_id,access_hash,created_at,access_expires_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,userId,hash(accessToken),now,access,idle,absolute]);
    await client.query('INSERT INTO mobile_refresh_tokens(token_hash,session_id,issued_at) VALUES($1,$2,$3)',[hash(refreshToken),id,now]);
-   return {user,...credentials(id,accessToken,refreshToken,access,idle,absolute)};
-  });
+   return credentials(id,accessToken,refreshToken,access,idle,absolute);
  }
  async authenticate(token:unknown){
   if(typeof token!=='string'||!accessPattern.test(token))throw denied();

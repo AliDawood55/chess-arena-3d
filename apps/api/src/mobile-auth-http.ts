@@ -15,7 +15,7 @@ import type {Matchmaking} from './matchmaking.js';
 
 // Test-only native HTTP contract. Native networking, not WebView fetch.
 // Origin absence is not authentication; credentials are always required.
-const paths=new Set(['/api/v1/mobile/auth/login','/api/v1/mobile/auth/refresh','/api/v1/mobile/auth/logout']);
+const paths=new Set(['/api/v1/mobile/auth/login','/api/v1/mobile/auth/register','/api/v1/mobile/auth/refresh','/api/v1/mobile/auth/logout','/api/v1/mobile/auth/password/reset/request','/api/v1/mobile/auth/password/reset/confirm']);
 const parse=json({limit:'16kb',inflate:false,strict:true});
 export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileSessions,events:GameEvents,games:Games,matchmaking:Matchmaking,progression:Progression){
  const gameHandler=nativeGameHandler(db,sessions,games);
@@ -42,9 +42,11 @@ export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileS
   }
   if(!req.is('application/json')){res.status(415).json({message:'JSON required'});return;}
   const ip=req.ip||req.socket.remoteAddress||'unknown';
-  const login=req.path.endsWith('/login');
+  const login=req.path.endsWith('/login'),register=req.path.endsWith('/register');
+  const resetRequest=req.path.endsWith('/password/reset/request'),resetConfirm=req.path.endsWith('/password/reset/confirm');
+  const accountAction=login||register||resetRequest||resetConfirm;
   try{
-   if(!await consume(db,(login?'account:':'mobile-refresh:')+ip,login?20:60,login?900:60)){
+   if(!await consume(db,(accountAction?'account:':'mobile-refresh:')+ip,accountAction?20:60,accountAction?900:60)){
     res.status(429).json({message:'Too many requests'});return;
    }
   }catch{res.status(503).json({message:'Service temporarily unavailable'});return;}
@@ -52,6 +54,9 @@ export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileS
    if(err){res.status(err.status===413?413:err.status===415?415:400).json({message:'Invalid request body'});return;}
    try{
     if(login){accounts.limit(ip);res.status(200).json(await sessions.login(req.body));return;}
+    if(register){accounts.limit(ip);res.status(201).json(await sessions.register(req.body));return;}
+    if(resetRequest){await accounts.requestPasswordReset(req.body,ip);res.status(202).json({accepted:true});return;}
+    if(resetConfirm){await accounts.confirmPasswordReset(req.body,ip);res.status(204).end();return;}
     const body=req.body;
     if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==1||!Object.hasOwn(body,'refreshToken')||
        typeof body.refreshToken!=='string'||!/^mr_[a-f0-9]{64}$/.test(body.refreshToken)){
@@ -61,7 +66,7 @@ export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileS
     await sessions.revoke(body.refreshToken);res.status(204).end();
    }catch(error){
     const status=error instanceof HttpException?error.getStatus():500;
-    res.status(status).json({message:status===401?'Sign in again':status===429?'Too many requests':status===409?'Mobile session limit reached':status===400?'Invalid request': 'Service temporarily unavailable'});
+    res.status(status).json({message:status===401?'Sign in again':status===429?'Too many requests':status===409?'Account or session conflict':status===400?'Invalid request': 'Service temporarily unavailable'});
    }
   });
  };

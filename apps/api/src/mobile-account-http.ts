@@ -10,7 +10,8 @@ import {consume} from './http.js';
 const root='/api/v1/mobile';
 const methods:ReadonlyMap<string,readonly string[]>=new Map([
  ['/me',['GET']],['/me/avatar',['POST']],['/me/progression',['GET']],
- ['/me/boards',['GET','POST']],['/leaderboard',['GET']],['/auth/logout-all',['POST']]
+ ['/me/boards',['GET','POST']],['/leaderboard',['GET']],['/auth/logout-all',['POST']],
+ ['/auth/email/request',['POST']],['/auth/email/confirm',['POST']],['/auth/password/change',['POST']]
 ]);
 const parse=json({limit:'16kb',inflate:false,strict:true});
 function pagination(raw:string){
@@ -38,9 +39,11 @@ export function nativeAccountHandler(db:Database,accounts:Accounts,sessions:Mobi
    const status=error instanceof HttpException?error.getStatus():503;
    res.status(status).json({message:status===401?'Sign in again':status===403?'Not allowed':status===400?'Invalid account request':status===429?'Too many requests':'Service temporarily unavailable'});
   };
+  const ip=req.ip||req.socket.remoteAddress||'unknown';
   try{
-   if(!await consume(db,'native-account-ip:'+(req.ip||req.socket.remoteAddress||'unknown'),120,60)){res.status(429).json({message:'Too many requests'});return true;}
+   if(!await consume(db,'native-account-ip:'+ip,120,60)){res.status(429).json({message:'Too many requests'});return true;}
    const {userId}=await sessions.authenticate(token);
+   if((path.startsWith('/auth/email/')||path==='/auth/password/change')&&!await consume(db,'account:'+ip,20,900)){res.status(429).json({message:'Too many requests'});return true;}
    if(!await consume(db,'native-account:'+userId,60,60)){res.status(429).json({message:'Too many requests'});return true;}
    if(read){
     if(path==='/me'){res.json(await accounts.nativeMe(userId,token));return true;}
@@ -54,6 +57,9 @@ export function nativeAccountHandler(db:Database,accounts:Accounts,sessions:Mobi
    parse(req,res,async(err?:{status?:number})=>{
     if(err){res.status(err.status===413?413:err.status===415?415:400).json({message:'Invalid request body'});return;}
     try{
+     if(path==='/auth/email/request'){await accounts.requestEmailVerification(req.body,token,ip,userId);res.status(202).json({accepted:true});return;}
+     if(path==='/auth/email/confirm'){res.json(await accounts.confirmEmailVerification(req.body,token,ip,userId));return;}
+     if(path==='/auth/password/change'){accounts.limit(ip);await accounts.changeNativePassword(req.body,token,userId);res.status(204).end();return;}
      if(path==='/auth/logout-all'){
       if(!req.body||typeof req.body!=='object'||Array.isArray(req.body)||Object.keys(req.body).length!==0)throw new BadRequestException('Expected empty object');
       await accounts.logoutAll(token,userId);res.status(204).end();return;
