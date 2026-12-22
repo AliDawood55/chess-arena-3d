@@ -341,8 +341,8 @@ export class Accounts {
         await client.query('DELETE FROM game_invites WHERE redeemed_by=$1 OR game_id IN (SELECT id FROM games WHERE white_id=$1 OR black_id=$1)',[userId]);
         await client.query('DELETE FROM game_presence WHERE game_id IN (SELECT id FROM games WHERE white_id=$1 OR black_id=$1)',[userId]);
         const placeholder='Deleted_'+randomBytes(8).toString('hex');
-        await client.query(`UPDATE users SET username=$2,username_normalized=lower($2),
-          email=lower($2)||'@deleted.invalid',password_hash='!deleted!',avatar_jpeg=NULL,
+        await client.query(`UPDATE users SET username=$2::text,username_normalized=lower($2::text),
+          email=lower($2::text)||'@deleted.invalid',password_hash='!deleted!',avatar_jpeg=NULL,
           verified_at=NULL,ranked_restricted_until=NULL,selected_board_level=1,
           created_at=statement_timestamp(),deleted_at=statement_timestamp()
           WHERE id=$1`,[userId,placeholder]);
