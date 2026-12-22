@@ -167,6 +167,7 @@ test('cancel search and reload do not silently create a replacement search',asyn
   await page.locator('#sign-in').click();
   await page.locator('#account-forgot-password').click();
   await expect(page.locator('#account-reset-request-form')).toBeVisible();
+  await expect(page.locator('#account-reset-dialog').getByRole('textbox',{name:'Email for account recovery',exact:true})).toBeFocused();
   await page.locator('#account-reset-use-token').click();
   await expect(page.locator('#account-reset-confirm-form')).toBeVisible();
   await page.locator('#account-reset-close').click();
