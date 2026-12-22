@@ -36,3 +36,21 @@ SurfaceFlinger timestats for the final MainActivity layer reported 464 frames an
 ## Next device gate
 
 Use real low-end and recent Android hardware, iPhone and iPad. Compare idle and active runs with the same brightness, quality, battery and thermal starting state. Collect Perfetto or Instruments traces with WebView process memory, frame timing, energy and thermal changes. Profile network recovery and background transitions with disposable accounts only after the shared protocol is reviewed.
+
+## Integration checkpoint on the same emulator
+
+Portrait, 1080 x 2400, 420 dpi. The test APK uses WebView instrumentation. Cold Activity launch took 931 ms and warm recreation took 122 ms in the same process after launch. Run am start -W with the debug component after instrumentation for the cold case and repeat with -f 0x10008000 for the warm case. Verify the reported launch states. Use this only on a disposable guest installation since it clears the activity task. In ProfileTest the activity reached a loaded WebView in 1052 ms, DOM ready was 586 ms after navigation and page load was 597 ms. First visible flat grid took 4 ms after the local play click. The separate gameplay smoke executed e2-e4. These are readiness proxies, with no hardware input-to-photon measurement.
+
+| Portrait sample | Last GLB ms | Royal ready ms | Max gap ms | Input clears/s | 2D ms | Warm 3D ms | App PSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ed34761 | 105 | 17930 | 3743 | 1.10 | 537 | 32 | 155482 |
+| First checkpoint | 26 | 19123 | 4270 | 1.00 | 627 | 227 | 167249 |
+| c11e785 | 53 | 17601 | 3327 | 1.42 | 365 | 20 | 163986 |
+
+All 14 models loaded, with zero idle clears in the final sample. Separate snapshots exclude other WebView processes. Final RSS was 330672 KiB. Mixed MainActivity compositor sample from SurfaceFlinger timestats had 497 frames, 357 janky frames and 28.558 average FPS. Software graphics performed poorly. This mixed UI average includes the activity, loading indicator and other work. The input clear rate describes actual board redraw activity in the probe. The sample range overlaps the previous milestone. No reliable speedup or memory trend can be inferred.
+
+### Shared renderer follow-up
+
+- Reproduce with ProfileTest, automatic graphics and the bundled local arena. Instrumentation timed 14 glTF JSON decodes at 1.5 ms total, five getContext calls at 58.5 ms, 26 compileShader calls at 0.3 ms, 13 linkProgram calls below resolution, 39 getProgramParameter calls at 10.7 ms, and 661 bufferData calls at 6.5 ms. These are synchronous JS call durations. Geometry processing, driver and GPU completion remain unmeasured.
+- On the native branch's shared baseline, add marks around apps/web/src/main.js lines 63-71, apps/web/src/board.js createBoard at 60, first renderer.render at 294, GLTFLoader.loadAsync at 506-507 and first displayed Royal frame. Trace the long frame gap with Perfetto and a hardware GPU. Maintain a playable 2D view until ready.
+- Start local 3D in portrait and rotate to landscape during Preparing the board. On SwiftShader a portrait-sized canvas temporarily showed only part of the board before ResizeObserver and rendering caught up. See board.js lines 304-341. Shared integration should synchronize resize and presentation before exposing a new frame. The settled view fits. Local captures under .tools include final-landscape.png during the issue and final-landscape2.png after recovery. No shared renderer files changed.
