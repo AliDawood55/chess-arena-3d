@@ -92,6 +92,7 @@ Private rooms use authenticated PostgreSQL commit notifications over Server-Sent
 
 The distributed staging replicas expose local-only Prometheus-format metrics inside their containers (no published port). See [observability](docs/observability.md) for inspection, labels, limitations and deployment notes.
 
-### Database backups and restore drills
 
-The local distributed PostgreSQL 17 stack supports binary logical backups outside the repository and isolated restore verification without overwriting the source. See [database recovery](docs/database-recovery.md). The verifier for this revision includes account challenges and public matchmaking tickets through migration 013. This is not database high availability or automatic recovery.
+## Integrated pre-release candidate
+
+See [online play](docs/online-play-integration.md), [ranked matchmaking](docs/ranked-matchmaking.md), [fair play](docs/fair-play.md), [background clock expiry](docs/clock-expiry-worker.md), [database recovery](docs/database-recovery.md), [replication drill](docs/postgres-replication.md), [monitoring](docs/monitoring-stack.md) and [multi-room load](docs/multi-room-load.md). These newer documents supersede the older milestone descriptions above where they differ. Ranked is disabled in production; no production deployment has taken place. The expiry worker and monitoring stack are explicit opt-in operator components.

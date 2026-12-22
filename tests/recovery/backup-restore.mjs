@@ -5,6 +5,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {mkdtemp,mkdir,rm,appendFile,truncate} from 'node:fs/promises';
 import {Chess} from 'chess.js';
+import pg from 'pg';
+import {applyReview} from '../../apps/api/dist/fair-play-review.js';
 import {startApp} from '../../apps/api/dist/app.js';
 import {backupDatabase,inspectBackup,verifyBackup,sql,tableCounts} from '../../apps/api/scripts/backup-distributed.mjs';
 
@@ -15,9 +17,8 @@ assert.equal(await sql(source,'arena','SELECT count(*) FROM public.users'),'0','
 const origin=process.env.APP_ORIGIN;
 assert.ok(origin);
 const temp=await mkdtemp(join(tmpdir(),'arena-recovery-ci-'));
-const mailbox=join(temp,'mail');
-await mkdir(mailbox,{mode:0o700});
-process.env.ARENA_LOCAL_MAIL_DIR=mailbox;
+const mail=join(temp,'mail');await mkdir(mail,{mode:0o700});
+process.env.ARENA_LOCAL_MAIL_DIR=mail;process.env.ARENA_RANKED_ENABLED='1';
 const app=await startApp(0,'127.0.0.1');
 const api='http://127.0.0.1:'+app.getHttpServer().address().port+'/api/v1';
 let closed=false;
@@ -67,23 +68,33 @@ try{
  assert.equal((await request('/me/progression',a.cookie)).data.rewards.cosmeticXp,20);
  assert.equal((await request('/me/progression',b.cookie)).data.rewards.cosmeticXp,20);
  await request('/games/'+active.id,a.cookie);await request('/games/'+active.id,b.cookie);
- // Persist new account verification and queue records through the real API.
- // The token stays in the owner-only disposable mailbox, never in logs.
- const verification=await request('/auth/email/request',a.cookie,{},202);
- assert.deepEqual(verification.data,{accepted:true});
- const ticket=randomUUID();
- const queued=await request('/matchmaking/join',a.cookie,{requestId:ticket,timeControl:'3+2'});
- assert.equal(queued.data.state,'waiting');assert.equal(queued.data.requestId,ticket);
- assert.equal((await request('/matchmaking/'+ticket,a.cookie)).data.state,'waiting');
+ // The same isolated fixture now includes real ranked tickets, Elo,
+ // a pending recovery proof, a report, a signal and a reviewed decision.
+ const reviewPool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:1});
+ try{
+  await reviewPool.query('UPDATE users SET verified_at=clock_timestamp() WHERE id=ANY($1::uuid[])',[[a.data.id,b.data.id]]);
+  const t1=randomUUID(),t2=randomUUID();
+  const queued=(await request('/matchmaking/join',a.cookie,{requestId:t1,timeControl:'3+2',competition:'ranked'})).data;
+  assert.equal(queued.state,'waiting');
+  const matched=(await request('/matchmaking/join',b.cookie,{requestId:t2,timeControl:'3+2',competition:'ranked'})).data;
+  assert.equal(matched.state,'matched');
+  const ranked=(await request('/games/'+matched.gameId+'/resign',b.cookie,{expectedVersion:0})).data;
+  assert.equal(ranked.rated,true);assert.deepEqual(ranked.ratingChange,{previous:1200,current:1184});
+  await request('/games/'+matched.gameId+'/report',a.cookie,{reason:'rating_manipulation'},202);
+  const report=(await reviewPool.query('SELECT id FROM fair_play_reports WHERE game_id=$1',[matched.gameId])).rows[0];
+  await applyReview(reviewPool,report.id,'review','recovery-fixture','Preserve reviewed fixture audit record');
+  await request('/auth/password/reset/request',null,{email:a.data.email},202);
+ }finally{await reviewPool.end();}
  await app.close();closed=true;
  const counts=await tableCounts(source,'arena');
  assert.equal(counts.users,2);assert.equal(counts.sessions,2);
- assert.equal(counts.games,2);assert.equal(counts.game_moves,20);
- assert.equal(counts.cosmetic_xp_events,2);assert.equal(counts.user_achievements,3);
- // Casual results never create ranked settlement/rating/currency records.
- assert.equal(counts.game_settlements,0);assert.equal(counts.rating_events,0);assert.equal(counts.reward_events,0);assert.equal(counts.ratings,0);
- assert.equal(counts.game_presence,2);assert.equal(counts.schema_migrations,13);
- assert.equal(counts.account_challenges,1);assert.equal(counts.matchmaking_tickets,1);
+ assert.equal(counts.games,3);assert.equal(counts.game_moves,20);
+ assert.equal(counts.cosmetic_xp_events,2);assert.equal(counts.user_achievements,4);
+ // Ranked rating settles once; ranked currency remains disabled.
+ assert.equal(counts.game_settlements,1);assert.equal(counts.rating_events,2);assert.equal(counts.reward_events,0);assert.equal(counts.ratings,2);
+ assert.equal(counts.game_presence,2);assert.equal(counts.schema_migrations,16);
+ assert.equal(counts.account_challenges,1);assert.equal(counts.matchmaking_tickets,2);
+ assert.equal(counts.fair_play_reports,1);assert.equal(counts.fair_play_signals,1);assert.equal(counts.fair_play_audit,1);
  const expected=await fingerprints(source,'arena',counts);
  const backup=await backupDatabase(source,temp);
  const inspected=await inspectBackup(backup.directory);

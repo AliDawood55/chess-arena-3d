@@ -55,7 +55,12 @@ export class StockfishEngine implements OnModuleDestroy{
     }
     if(++entry.count>24)throw new HttpException('AI request limit reached',429);
   }
+  private async checkFairPlay(user:string){
+    const {rowCount}=await this.db.pool.query("SELECT 1 FROM games WHERE state='active' AND competition='ranked' AND (white_id=$1 OR black_id=$1) LIMIT 1",[user]);
+    if(rowCount)throw new ForbiddenException('Engine assistance is unavailable during ranked play.');
+  }
   async choose(user:string,input:unknown){
+    await this.checkFairPlay(user);
     if(!this.configured())throw new ServiceUnavailableException('Stockfish is not configured; use the local bot.');
     const position=readPosition(input);
     if(this.settings.sharedLimits){
@@ -70,6 +75,7 @@ export class StockfishEngine implements OnModuleDestroy{
     let played;
     try{played=position.chess.move(candidate);}catch{throw new ServiceUnavailableException('Engine returned an illegal move');}
     if(played.from+played.to+(played.promotion||'')!==move)throw new ServiceUnavailableException('Engine returned an invalid move');
+    await this.checkFairPlay(user); // A ranked match may have started while the engine ran.
     return {engine:'stockfish',move:candidate};
   }
   private run(moves:string[],skill:number,milliseconds:number):Promise<string>{

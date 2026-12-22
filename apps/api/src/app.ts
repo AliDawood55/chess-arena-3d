@@ -12,6 +12,7 @@ import { StockfishEngine, AiController } from './ai.js';
 import { GameEvents, GameEventsController } from './game-events.js';
 import { Metrics } from './metrics.js';
 import { Matchmaking, MatchmakingController } from './matchmaking.js';
+import { FairPlay, FairPlayController } from './fair-play.js';
 
 @Controller()
 class AccountController {
@@ -65,6 +66,8 @@ class AccountController {
     this.origin(req);await this.accounts.confirmPasswordReset(body,this.clientIp(req));
   }
   @Get('me') me(@Req() req:Request){return this.accounts.me(this.token(req));}
+  @Post('me/avatar') @HttpCode(200)
+  async changeAvatar(@Body() body:unknown,@Req() req:Request){this.origin(req);return this.accounts.changeAvatar(body,this.token(req));}
   @Post('auth/logout-all') @HttpCode(204)
   async logoutAll(@Req() req:Request,@Res({passthrough:true}) res:Response) {
     this.origin(req);
@@ -76,7 +79,7 @@ class AccountController {
     this.origin(req);await this.accounts.logout(this.token(req));res.clearCookie(this.settings.cookieName,this.cookie());
   }
 }
-@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking]})
+@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController,FairPlayController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking,FairPlay]})
 class AppModule {}
 
 export async function startApp(port=3000,host='127.0.0.1'){

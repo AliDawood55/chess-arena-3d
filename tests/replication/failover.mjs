@@ -78,7 +78,7 @@ function launch(url){
  return new Promise((resolve,reject)=>{
   const child=fork(new URL('../distributed/replica-child.mjs',import.meta.url),[],{
    env:{...process.env,DATABASE_URL:url,NODE_ENV:'test',APP_ORIGIN:origin,
-    API_POOL_MAX:'3',API_MAX_INFLIGHT:'64',SHARED_RATE_LIMITS:'1'},
+    API_POOL_MAX:'3',API_MAX_INFLIGHT:'64',SHARED_RATE_LIMITS:'1',ARENA_RANKED_ENABLED:'1'},
    stdio:['ignore','inherit','inherit','ipc']
   });
   workers.push(child);
@@ -134,7 +134,7 @@ async function press(replica,g,player){
  })).data;
 }
 const tables=['schema_migrations','users','sessions','games','game_invites','game_moves',
- 'ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence'];
+ 'ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets','fair_play_reports','fair_play_signals','fair_play_audit'];
 async function fingerprints(url){
  const result={};
  // These are tiny isolated fixtures, not a general large-database scan.
@@ -196,7 +196,7 @@ try{
 
  // Migrate and create actual application data only after sync is confirmed.
  await migrate(primaryUrl);
- assert.ok(Number(await value(standbyUrl,'SELECT count(*) FROM schema_migrations'))>=10);
+ assert.equal(Number(await value(standbyUrl,'SELECT count(*) FROM schema_migrations')),16);
  const before=await Promise.all([launch(primaryUrl),launch(primaryUrl)]);
  for(const replica of before)await request(replica,'/ready');
  const a=await player(before[0]),b=await player(before[1]),outsider=await player(before[0]);
@@ -225,6 +225,16 @@ try{
  await request(before[1],'/auth/logout-all',{cookie:outsider.cookie,body:{},status:204});
  await request(before[0],'/me',{cookie:outsider.cookie,status:401});
  assert.equal(await value(primaryUrl,"SELECT current_setting('synchronous_commit')"),'remote_apply');
+ // A real ranked match and private report must survive the same cutover.
+ await sql(primaryUrl,'UPDATE users SET verified_at=clock_timestamp() WHERE id=ANY($1::uuid[])',[[a.id,b.id]]);
+ const ta=randomUUID(),tb=randomUUID();
+ const waiting=(await request(before[0],'/matchmaking/join',{cookie:a.cookie,body:{requestId:ta,timeControl:'3+2',competition:'ranked'}})).data;
+ assert.equal(waiting.state,'waiting');
+ const matched=(await request(before[1],'/matchmaking/join',{cookie:b.cookie,body:{requestId:tb,timeControl:'3+2',competition:'ranked'}})).data;
+ assert.equal(matched.state,'matched');
+ const ranked=(await request(before[1],'/games/'+matched.gameId+'/resign',{cookie:b.cookie,body:{expectedVersion:0}})).data;
+ assert.deepEqual(ranked.ratingChange,{previous:1200,current:1184});
+ await request(before[0],'/games/'+matched.gameId+'/report',{cookie:a.cookie,body:{reason:'rating_manipulation'},status:202});
  const flush=await value(primaryUrl,'SELECT pg_current_wal_flush_lsn()::text');
  await waitFor('Standby replay of acknowledged writes',async()=>await value(standbyUrl,'SELECT pg_last_wal_replay_lsn()>=$1::pg_lsn',[flush])===true);
  const expected=await fingerprints(primaryUrl);
@@ -262,6 +272,10 @@ try{
  assert.equal((await request(after[0],'/me',{cookie:a.cookie})).data.id,a.id);
  assert.equal((await request(after[1],'/me',{cookie:b.cookie})).data.id,b.id);
  await request(after[0],'/me',{cookie:outsider.cookie,status:401});
+ const rankedAfter=(await request(after[0],'/games/'+matched.gameId,{cookie:a.cookie})).data;
+ assert.deepEqual(rankedAfter.ratingChange,{previous:1200,current:1216});
+ assert.equal((await request(after[1],'/matchmaking/'+tb,{cookie:b.cookie})).data.gameId,matched.gameId);
+ assert.equal(Number(await value(standbyUrl,'SELECT count(*) FROM fair_play_reports')),1);
  const path='/games/'+active.id;
  const restored=(await request(after[0],path,{cookie:b.cookie})).data;
  assert.equal(restored.version,active.version);assert.equal(restored.fen,active.fen);

@@ -11,7 +11,7 @@ export function exportMatchPgn(game,{mode='local',online=null,timeout=null,clock
  const result=mode==='friend'
   ?(online?.state==='finished'&&['1-0','0-1','1/2-1/2'].includes(online.result)?online.result:'*')
   :timeout?(timeout==='draw'?'1/2-1/2':timeout==='w'?'0-1':'1-0'):state.over?(state.winner==='w'?'1-0':state.winner==='b'?'0-1':'1/2-1/2'):'*';
- replay.setHeader('Event',mode==='friend'?'Chess Arena private match':mode==='bot'?'Chess Arena training':'Chess Arena local match');
+ replay.setHeader('Event',mode==='friend'?(online?.competition==='ranked'?'Chess Arena ranked match':online?.competition==='casual'?'Chess Arena public match':'Chess Arena private match'):mode==='bot'?'Chess Arena training':'Chess Arena local match');
  replay.setHeader('Site','Chess Arena 3D');
  replay.setHeader('White','White');
  replay.setHeader('Black',mode==='bot'?'Computer':'Black');

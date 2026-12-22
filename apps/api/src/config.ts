@@ -19,7 +19,10 @@ export function config() {
   if(proxyIp&&(!isIP(proxyIp)||process.env.TRUST_LOOPBACK_PROXY==='1'))throw new Error('Invalid or conflicting trusted proxy');
   const sharedLimits=process.env.SHARED_RATE_LIMITS;
   if(sharedLimits!==undefined&&!['0','1'].includes(sharedLimits))throw new Error('Invalid SHARED_RATE_LIMITS');
-  return {databaseUrl,production,appOrigin,cookieName:production?'__Host-arena_session':'arena_session',
+  const ranked=process.env.ARENA_RANKED_ENABLED;
+  if(ranked!==undefined&&!['0','1'].includes(ranked))throw new Error('Invalid ARENA_RANKED_ENABLED');
+  if(production&&ranked==='1')throw new Error('Ranked release requires anti-abuse and security review');
+  return {databaseUrl,production,rankedEnabled:ranked==='1',appOrigin,cookieName:production?'__Host-arena_session':'arena_session',
     poolMax:boundedInt('API_POOL_MAX',10,1,50),maxInflight:boundedInt('API_MAX_INFLIGHT',128,8,2048),
     sharedLimits:production||sharedLimits==='1',proxyIp};
 }

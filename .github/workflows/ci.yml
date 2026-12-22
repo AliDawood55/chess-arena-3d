@@ -113,11 +113,16 @@ jobs:
             test-results/emerald-board.png
             test-results/timed-match.png
             test-results/manual-clock.png
-            test-results/physical-clock.png
-            test-results/physical-clock-mobile.png
             test-results/captured-trays.png
             test-results/dashboard-desktop.png
             test-results/dashboard-mobile.png
             test-results/dashboard-focus-match.png
+            test-results/physical-clock.png
+            test-results/physical-clock-mobile.png
+            test-results/online-search.png
+            test-results/online-match-desktop.png
+            test-results/online-match-mobile-ar.png
+            test-results/ranked-search.png
+            test-results/ranked-result.png
           if-no-files-found: warn
           retention-days: 30

@@ -1,4 +1,5 @@
 import {t,isolate} from './i18n.js';
+import {paintAvatar} from './avatars.js';
 const $=id=>document.getElementById(id);
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function get(path){
@@ -6,16 +7,17 @@ async function get(path){
  if(!res.ok||!res.headers.get('content-type')?.includes('application/json'))throw Error('Unavailable');
  return res.json();
 }
-export function createLobby({onPlay,onResume,onInvite,onAuth}){
+export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline}){
  let signedIn=false,generation=0,player,records;
  function describePlayer(){
    const account=player;
-   $('account-avatar').textContent=(account.username||t('G')).slice(0,1).toUpperCase();
+   paintAvatar($('account-avatar'),account.username,account.avatar,t('G'));
    $('hero-sign-in').hidden=signedIn;
    $('lobby-profile').textContent=signedIn?t('View profile'):t('Sign in');
    $('lobby-greeting').textContent=signedIn?t('Welcome back, {0}. Ready for another match?',isolate(account.username)):t('Play a quick game on this device or sign in to invite a friend and save your online matches.');
    $('friend-access').textContent=signedIn?t('Private rooms · WhatsApp invitations'):t('Sign in or create an account to play online.');
-   $('play-friend').disabled=false;
+   $('play-friend').disabled=false;$('play-online').disabled=false;
+   if(!signedIn)$('ranked-access').textContent=t('Ranked requires a verified email and enabled service.');
  }
  window.addEventListener('arena:language',()=>{
    if(!player)return;
@@ -31,7 +33,7 @@ export function createLobby({onPlay,onResume,onInvite,onAuth}){
  function describeLoading(){
    if(!signedIn){
      $('lobby-stats-message').textContent=t('Sign in to see your progress.');
-     $('lobby-recent-message').textContent=t('Sign in to resume your saved friend matches.');return;
+     $('lobby-recent-message').textContent=t('Sign in to resume your saved online matches.');return;
    }
    $('lobby-stats-message').textContent=t('Loading your progress…');$('lobby-recent-message').textContent=t('Loading recent games…');
  }
@@ -50,11 +52,12 @@ export function createLobby({onPlay,onResume,onInvite,onAuth}){
      const p=progress.value;
      $('lobby-level').textContent=String(p.rewards.level);$('lobby-wins').textContent=String(p.casual.wins);
      $('lobby-elo').textContent=String(p.ranked.rating);$('lobby-coins').textContent=String(p.rewards.coins);
-     $('lobby-stats-message').textContent=p.ranked.enabled?t('Ranked play is open.'):t('Provisional rating · Ranked play is not open yet.');
+     $('lobby-stats-message').textContent=p.ranked.enabled?t(p.ranked.eligible?'Ranked play is open.':p.ranked.restricted?'Ranked access is temporarily restricted.':'Verify your email to play ranked.'):t('Provisional rating · Ranked play is not open yet.');
+     $('ranked-access').textContent=t(p.ranked.enabled?(p.ranked.eligible?'Ranked is available · real Elo results.':p.ranked.restricted?'Ranked access is temporarily restricted.':'Verify your email to play ranked.'):'Ranked matchmaking is not open yet.');
    }else $('lobby-stats-message').textContent=t('Progress unavailable. Open your profile to retry.');
    if(matches.status==='fulfilled'&&Array.isArray(matches.value)){
      const recent=matches.value.filter(g=>typeof g.id==='string'&&idPattern.test(g.id)).slice(0,4);
-     $('lobby-recent-message').textContent=recent.length?t('Select a match to open its saved board.'):t('No online games yet. Invite a friend to get started.');
+     $('lobby-recent-message').textContent=recent.length?t('Select a match to open its saved board.'):t('No online games yet. Find an opponent or invite a friend.');
      for(const game of recent){
        const button=document.createElement('button'),name=document.createElement('strong'),meta=document.createElement('span');
        button.type='button';button.className='subtle recent-match';name.textContent=t('{0} vs {1}',isolate(game.white),game.black?isolate(game.black):t('Waiting for friend'));
@@ -67,6 +70,7 @@ export function createLobby({onPlay,onResume,onInvite,onAuth}){
  $('hero-sign-in').addEventListener('click',onAuth);
  $('play-ai').addEventListener('click',()=>onPlay('bot'));
  $('play-friend').addEventListener('click',()=>onPlay('friend'));
+ $('play-online').addEventListener('click',()=>onOnline($('public-time-control').value,$('public-competition').value));
  $('play-local').addEventListener('click',()=>onPlay('local'));
  $('invite-enter').addEventListener('click',onInvite);
  $('lobby-profile').addEventListener('click',()=>signedIn?$('profile').click():onAuth());

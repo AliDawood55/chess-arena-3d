@@ -14,7 +14,7 @@ const square=/^[a-h][1-8]$/;
 const tokenPattern=/^[a-f0-9]{64}$/;
 const digest=(token:string)=>createHash('sha256').update(token).digest('hex');
 const inviteMs=30*60*1000;
-type GameRow=ClockRow&{id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null;rated:boolean;competition:'private'|'casual'|'ranked'};
+type GameRow=ClockRow&{id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null;rated:boolean;competition:'private'|'casual'|'ranked';ranked_white_start:number|null;ranked_black_start:number|null};
 type MoveRow={ply:number;user_id:string;client_move_id:string;from_square:string;to_square:string;promotion:string|null;san:string;fen_after:string};
 function validId(value:unknown):string {
   if(typeof value!=='string'||!uuid.test(value))throw new BadRequestException('Invalid identifier');
@@ -59,7 +59,8 @@ export class Games {
     if(!clock?.running||(clock.running==='w'?clock.whiteMs:clock.blackMs)>0)return g;
     const result=flagResult(g.current_fen,clock.running);
     await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason='timeout',ended_at=$3,white_ms=$4,black_ms=$5,turn_started_at=NULL,awaiting_clock_press=false WHERE id=$1",[g.id,result,now,clock.whiteMs,clock.blackMs]);
-    // Timeout is a casual result, not eligible cosmetic XP or ranked currency.
+    if(g.rated)await this.progression.settleFinishedGame(client,g.id);
+    // The game row and rating settlement commit together.
     return this.row(client,g.id,true);
   }
   // Internal worker entrypoint only: no new HTTP route or client-selected
@@ -98,7 +99,18 @@ export class Games {
   private async snapshot(client:PoolClient,g:GameRow,user:string,at?:Date){
     member(g,user);
     const moves=await this.moves(client,g.id);
-    return {...summary(g,user),clock:g.clock_preset==='untimed'?null:readClock(g,at??await this.now(client)),initialFen:g.initial_fen,moves:moves.map(m=>({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{}),san:m.san}))};
+    const ratingChange=g.rated&&g.state==='finished'?(await client.query<{previous:number;current:number}>('SELECT previous_rating AS previous,new_rating AS current FROM rating_events WHERE game_id=$1 AND user_id=$2',[g.id,user])).rows[0]??null:null;
+    return {...summary(g,user),...(g.rated?{rankedRatings:{white:g.ranked_white_start,black:g.ranked_black_start},ratingChange}:{}),clock:g.clock_preset==='untimed'?null:readClock(g,at??await this.now(client)),initialFen:g.initial_fen,moves:moves.map(m=>({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{}),san:m.san}))};
+  }
+  async players(user:string,id:string){
+    const {rows}=await this.db.pool.query<{white_name:string;white_avatar:string|null;black_name:string|null;black_avatar:string|null}>(`
+      SELECT w.username AS white_name,w.avatar_jpeg AS white_avatar,b.username AS black_name,b.avatar_jpeg AS black_avatar
+      FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id
+      WHERE g.id=$1 AND (g.white_id=$2 OR g.black_id=$2)
+    `,[validId(id),user]);
+    if(!rows[0])throw new NotFoundException('Game not found');
+    const row=rows[0];
+    return {white:{username:row.white_name,avatar:row.white_avatar},black:row.black_name?{username:row.black_name,avatar:row.black_avatar}:null};
   }
   async list(user:string){
     const {rows}=await this.db.pool.query<GameRow>('SELECT g.*,w.username AS white_name,b.username AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.white_id=$1 OR g.black_id=$1 ORDER BY g.created_at DESC LIMIT 20',[user]);
@@ -118,6 +130,18 @@ export class Games {
       await client.query('INSERT INTO game_invites(token_hash,game_id,expires_at) VALUES($1,$2,$3)',[digest(token),id,expiresAt]);
       return {game:await this.snapshot(client,await this.row(client,id,true),user),invitation:{token,expiresAt:expiresAt.toISOString()}};
     });
+  }
+  async previewInvite(user:string,input:unknown){
+    const data=body(input),token=data.token;
+    if(Object.keys(data).length!==1||typeof token!=='string'||!tokenPattern.test(token))throw new BadRequestException('Invalid invitation');
+    const {rows}=await this.db.pool.query<{username:string;avatar:string|null;timeControl:string}>(`
+      SELECT u.username,u.avatar_jpeg AS avatar,g.clock_preset AS "timeControl"
+      FROM game_invites i JOIN games g ON g.id=i.game_id JOIN users u ON u.id=g.white_id
+      WHERE i.token_hash=$1 AND i.expires_at>clock_timestamp() AND i.redeemed_by IS NULL
+        AND g.state='waiting' AND g.black_id IS NULL AND g.white_id<>$2
+    `,[digest(token),user]);
+    if(!rows[0])throw new NotFoundException('Invitation unavailable');
+    return rows[0];
   }
   async redeem(user:string,input:unknown){
     const token=body(input).token;
@@ -263,8 +287,11 @@ export class GamesController {
   }
   @Get('games') async list(@Req() req:Request){return this.games.list(await this.user(req));}
   @Post('games') async create(@Req() req:Request,@Body() data:unknown){return this.games.create(await this.user(req,true),data??{});}
+  @Post('invitations/preview') @HttpCode(200)
+  async previewInvite(@Req() req:Request,@Body() data:unknown){return this.games.previewInvite(await this.user(req,true),data);}
   @Post('invitations/redeem') @HttpCode(200)
   async redeem(@Req() req:Request,@Body() data:unknown){return this.games.redeem(await this.user(req,true),data);}
+  @Get('games/:id/players') async players(@Req() req:Request,@Param('id') id:string){return this.games.players(await this.user(req),id);}
   @Get('games/:id') async get(@Req() req:Request,@Param('id') id:string){return this.games.get(await this.user(req),id,req.get('X-Game-Version'));}
   @Post('games/:id/moves') @HttpCode(200)
   async move(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){return this.games.move(await this.user(req,true),id,data);}

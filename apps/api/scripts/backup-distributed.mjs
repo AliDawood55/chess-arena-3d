@@ -13,7 +13,7 @@ const exec=promisify(execFile);
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const archiveName='arena.dump',manifestName='manifest.json';
 const deadline=15*60*1000;
-const tables=['schema_migrations','users','sessions','games','game_invites','game_moves','ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets'];
+const tables=['schema_migrations','users','sessions','games','game_invites','game_moves','ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets','fair_play_reports','fair_play_signals','fair_play_audit'];
 const idPattern=/^[a-f0-9]{12,64}$/;
 function containerId(value){
  if(typeof value!=='string'||!idPattern.test(value))throw Error('Expected exact Docker container ID');
@@ -132,10 +132,8 @@ export async function verifyBackup(directory,verify=async()=>{}){
   await transfer(['exec','-i',id,'pg_restore','--exit-on-error','--single-transaction',
    '--no-owner','--no-privileges','--no-password','-U','arena','-d','arena_restore'],createReadStream(archive),null);
   const counts=await tableCounts(id,'arena_restore');
-  const version=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name IN ('010_game_events.sql','011_clock_deadline_index.sql','012_account_challenges.sql','013_public_matchmaking.sql')");
-  if(version!=='4')throw Error('Expected integrated schema migrations 010–013 not found; use the verifier for the matching release');
-  const deadlineIndex=await sql(id,'arena_restore',"SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND tablename='games' AND indexname='games_active_clock_due_idx'");
-  if(deadlineIndex!=='1')throw Error('Restored clock deadline index missing');
+  const version=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='016_fair_play.sql'");
+  if(version!=='1')throw Error('Expected integrated schema migration 016 not found; use the matching release verifier');
   const trigger=await sql(id,'arena_restore',"SELECT count(*) FROM pg_trigger WHERE tgrelid='public.games'::regclass AND tgname='arena_game_version_changed' AND tgenabled='O'");
   if(trigger!=='1')throw Error('Restored game events trigger missing or disabled');
   const badConstraints=await sql(id,'arena_restore',"SELECT count(*) FROM pg_constraint WHERE connamespace='public'::regnamespace AND NOT convalidated");

@@ -17,7 +17,7 @@ an opponent, color, clock balance, FEN, rating or reward.
   Ticket visibility is restricted to its owning account, even when the UUID is known.
 - POST /api/v1/matchmaking/cancel with { "requestId": "<client UUID>" }.
   Idempotent. If a match has already committed, returns matched and its gameId;
-  cancellation never resigns an existing game.
+  cancellation never resigns an existing game. The browser also supplies timeControl to allow a cancellation tombstone before a delayed join arrives.
 
 State is waiting, matched, cancelled or expired. gameId is null until matched.
 Once matched, use the ordinary /games/:id snapshot, moves, SSE, clocks and
@@ -30,7 +30,7 @@ Ranked play will require separate verified-account eligibility and abuse review.
 
 The client should preserve its request UUID for retries and use a new UUID for
 a deliberate new search after a terminal ticket. The lease is fixed at two
-minutes (not extended by retries); poll GET roughly every two seconds and
+minutes (not extended by retries). A waiting search also expires after 25 seconds without a successful join heartbeat; poll GET roughly every two seconds and
 retry the same POST join every few seconds while waiting, with backoff on
 429/503. POST retries allow progress if a candidate was temporarily locked.
 One outstanding live ticket per account and at most one active public

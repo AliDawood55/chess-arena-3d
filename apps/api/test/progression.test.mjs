@@ -54,8 +54,8 @@ test('casual games produce real W/L stats and one-time badges, not rating or cur
   const leaderboard=await (await request('/leaderboard?limit=50')).json();assert.ok(!leaderboard.players.some(x=>x.username===b.username));
   assert.equal((await request('/leaderboard?limit=999')).status,400);
 });
-test('trusted ranked fixtures settle exactly once; unverified players receive no rating or XP',async()=>{
-  // Direct DB insert models a future trusted matchmaker; no public endpoint can create these rows.
+test('trusted ranked fixtures settle Elo exactly once; new currency is held and unverified players receive no rating',async()=>{
+  // Isolated legacy untimed fixture; public ranked creation uses timed matchmaking.
   const a=await player(true),b=await player(true),unverified=await player();
   const createRanked=async(white,black)=>{
     const id=randomUUID(),fen=new Chess().fen();
@@ -68,10 +68,10 @@ test('trusted ranked fixtures settle exactly once; unverified players receive no
   const p=await progress(a),q=await progress(b);
   assert.equal(p.ranked.rating,1216);assert.equal(q.ranked.rating,1184);
   assert.equal(p.ranked.gamesPlayed,1);assert.equal(q.ranked.gamesPlayed,1);
-  assert.equal(p.rewards.xp,30);assert.equal(p.rewards.coins,10);
-  assert.equal(q.rewards.xp,10);assert.equal(q.rewards.coins,3);
+  assert.equal(p.rewards.xp,0);assert.equal(p.rewards.coins,0);
+  assert.equal(q.rewards.xp,0);assert.equal(q.rewards.coins,0);
   assert.equal(p.achievements.find(x=>x.code==='first_ranked_win').unlocked,true);
-  const events=await pool.query('SELECT count(*)::int AS n FROM reward_events WHERE game_id=$1',[g.id]);assert.equal(events.rows[0].n,2);
+  const events=await pool.query('SELECT count(*)::int AS n FROM reward_events WHERE game_id=$1',[g.id]);assert.equal(events.rows[0].n,0);
   const leaderboard=await (await request('/leaderboard?limit=50')).json();
   const entry=leaderboard.players.find(x=>x.username===a.username);assert.equal(entry.rating,1216);assert.ok(!('email' in entry));assert.ok(!('id' in entry));
   const denied=await createRanked(a,unverified);

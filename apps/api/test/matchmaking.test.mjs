@@ -36,7 +36,7 @@ afterEach(async()=>{
  if(!ids.length)return;
  await pool.query('DELETE FROM games WHERE white_id=ANY($1::uuid[]) OR black_id=ANY($1::uuid[])',[ids]);
  await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[ids]);
- const buckets=ids.flatMap(id=>['join','cancel'].map(action=>createHash('sha256').update('matchmaking:'+action+':'+id).digest('hex')));
+ const buckets=ids.flatMap(id=>['matchmaking:join:'+id,'matchmaking:cancel:'+id,'account-challenge:avatar:'+id].map(key=>createHash('sha256').update(key).digest('hex')));
  await pool.query('DELETE FROM request_budgets WHERE bucket=ANY($1::char(64)[])',[buckets]);
 });
 after(async()=>{try{await Promise.all(apps.map(app=>app.close()));}finally{if(pool)await pool.end();}});
@@ -131,4 +131,65 @@ test('shared private seat cap is rechecked before matching a waiting opponent',{
  check(await join(1,b,tb),'waiting');
  assert.equal((await join(0,a,ta)).status,409);
  assert.equal((await pool.query("SELECT count(*)::int n FROM games WHERE competition='casual' AND (white_id=$1 OR black_id=$1)",[a.id])).rows[0].n,0);
+});
+
+test('stale queue heartbeat and cancellation before delayed join cannot create an unintended match',{timeout:30000},async()=>{
+ const a=await player(0),b=await player(1),ta=randomUUID(),tb=randomUUID();
+ check(await join(0,a,ta),'waiting');
+ await pool.query("UPDATE matchmaking_tickets SET last_seen_at=clock_timestamp()-interval '26 seconds' WHERE user_id=$1 AND request_id=$2",[a.id,ta]);
+ check(await status(1,a,ta),'expired');
+ check(await join(1,b,tb),'waiting');
+ check(await join(0,a,ta),'expired');
+ const cancelled=randomUUID();
+ check(await request(1,'/matchmaking/cancel',{player:a,body:{requestId:cancelled,timeControl:'5+3'}}),'cancelled');
+ check(await join(0,a,cancelled),'cancelled');
+ assert.equal((await pool.query("SELECT count(*)::int n FROM games WHERE competition='casual' AND (white_id=$1 OR black_id=$1)",[a.id])).rows[0].n,0);
+ const paired=check(await join(0,a,randomUUID()),'matched');
+ assert.equal(check(await status(1,b,tb),'matched').gameId,paired.gameId);
+});
+
+test('profile photo is bounded, metadata is stripped, and only authorized players see portraits and invitation previews',{timeout:30000},async()=>{
+ const a=await player(0),b=await player(1),c=await player(0);
+ const path='/me/avatar';
+ const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCABgAGADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAT/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAAAAAAAAUG/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AhAZ9eAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf/9k=','base64');
+ const marker=Buffer.from('private-test-metadata');
+ const header=Buffer.from([0xff,0xe1,0,marker.length+2]);
+ const tagged=Buffer.concat([jpeg.subarray(0,2),header,marker,jpeg.subarray(2)]);
+ const avatar='data:image/jpeg;base64,'+tagged.toString('base64');
+ assert.equal((await request(0,path,{body:{avatar}})).status,401);
+ assert.equal((await request(0,path,{player:a,body:{avatar},allowedOrigin:'https://invalid.example'})).status,403);
+ for(const invalid of ['https://example.test/avatar.jpg','data:image/svg+xml;base64,PHN2Zz4=','data:image/jpeg;base64,AAAA']){
+  assert.equal((await request(0,path,{player:a,body:{avatar:invalid}})).status,400);
+ }
+ const saved=await request(0,path,{player:a,body:{avatar}});
+ assert.equal(saved.status,200);assert.match(saved.data.avatar,/^data:image\/jpeg;base64,/);
+ const clean=Buffer.from(saved.data.avatar.split(',')[1],'base64');
+ assert.equal(clean.includes(marker),false);
+ assert.equal((await request(1,'/me',{player:a})).data.avatar,saved.data.avatar);
+ const room=await request(0,'/games',{player:a,body:{}});
+ assert.equal(room.status,201);
+ const {game,invitation}=room.data,previewPath='/invitations/preview',playersPath='/games/'+game.id+'/players';
+ assert.equal((await request(0,previewPath,{body:{token:invitation.token}})).status,401);
+ assert.equal((await request(0,previewPath,{player:b,body:{token:'0'.repeat(64)}})).status,404);
+ const preview=await request(1,previewPath,{player:b,body:{token:invitation.token}});
+ assert.equal(preview.status,200);
+ assert.deepEqual(preview.data,{username:a.username,avatar:saved.data.avatar,timeControl:'untimed'});
+ assert.equal((await request(0,playersPath,{player:b})).status,404);
+ assert.equal((await request(0,playersPath,{player:a})).data.white.avatar,saved.data.avatar);
+ const joined=await request(1,'/invitations/redeem',{player:b,body:{token:invitation.token}});
+ assert.equal(joined.status,200);
+ assert.equal((await request(0,previewPath,{player:c,body:{token:invitation.token}})).status,404);
+ assert.equal((await request(0,playersPath,{player:c})).status,404);
+ const cards=(await request(1,playersPath,{player:b})).data;
+ assert.deepEqual(cards,{white:{username:a.username,avatar:saved.data.avatar},black:{username:b.username,avatar:null}});
+ assert.equal((await request(0,path,{player:a,body:{avatar:null}})).status,200);
+ assert.equal((await request(1,playersPath,{player:b})).data.white.avatar,null);
+});
+
+test('ranked queue is disabled by default even for a verified account',{timeout:30000},async()=>{
+ const a=await player(0);
+ await pool.query('UPDATE users SET verified_at=clock_timestamp() WHERE id=$1',[a.id]);
+ const r=await request(0,'/matchmaking/join',{player:a,body:{requestId:randomUUID(),timeControl:'5+3',competition:'ranked'}});
+ assert.equal(r.status,403);assert.equal(r.data.message,'Ranked matchmaking is not open yet.');
+ assert.equal((await request(1,'/me/progression',{player:a})).data.ranked.enabled,false);
 });
