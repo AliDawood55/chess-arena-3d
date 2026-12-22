@@ -59,6 +59,23 @@ private actor Fixture: WireTransport {
 }
 
 final class ProtocolTests: XCTestCase {
+    func testBridgeContract() throws {
+        let names=Route.allCases.compactMap { $0.operation }
+        XCTAssertEqual(Set(names).count,30)
+        XCTAssertNil(Route.refresh.operation)
+        XCTAssertEqual(Route.deleteAccount.success,204)
+        XCTAssertEqual(Route.report.success,202)
+        XCTAssertEqual(Route.register.success,201)
+        let access="ma_"+part
+        let page=try WireRequest(.leaderboard,bearer:access,params:["limit":50,"offset":10000])
+        XCTAssertEqual(page.path,"/api/v1/mobile/leaderboard?limit=50&offset=10000")
+        XCTAssertThrowsError(try WireRequest(.leaderboard,bearer:access,params:["limit":51,"offset":0]))
+        XCTAssertThrowsError(try WireRequest(.me,bearer:access,params:["url":"arbitrary"]))
+        XCTAssertThrowsError(try WireRequest(.deleteAccount,bearer:access,fields:["confirm":"DELETE"]))
+        let known=try WireRequest(.snapshot,id:sampleID,bearer:access,params:["knownVersion":0])
+        XCTAssertEqual(known.knownVersion,0)
+    }
+
     func testAllowlistAndDisabledOrigin() async throws {
         XCTAssertThrowsError(try checkedObject(Data(#"{"v":1,"v":2}"#.utf8)))
         XCTAssertThrowsError(try WireRequest(.snapshot,id:"../me",bearer:"ma_"+part))

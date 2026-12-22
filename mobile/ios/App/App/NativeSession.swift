@@ -41,6 +41,13 @@ actor NativeSession {
         self.exchange = exchange
     }
 
+    func restore(_ access:NativeAccess) {
+        guard !closed, pending == nil, cached == nil else { return }
+        active = true
+        online = true
+        cached = access
+    }
+
     func availability(active: Bool, online: Bool) {
         self.active = active
         self.online = online
