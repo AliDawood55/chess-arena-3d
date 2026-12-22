@@ -38,6 +38,12 @@ class AccountController {
     const result=await this.accounts.login(body,this.token(req));
     res.cookie(this.settings.cookieName,result.token,{...this.cookie(),maxAge:SESSION_MS});return result.user;
   }
+  @Post('auth/password/change') @HttpCode(200)
+  async changePassword(@Body() body:unknown,@Req() req:Request,@Res({passthrough:true}) res:Response) {
+    this.origin(req);this.accounts.limit(req.ip||req.socket.remoteAddress||'unknown');
+    const result=await this.accounts.changePassword(body,this.token(req));
+    res.cookie(this.settings.cookieName,result.token,{...this.cookie(),maxAge:SESSION_MS});return result.user;
+  }
   @Get('me') me(@Req() req:Request){return this.accounts.me(this.token(req));}
   @Post('auth/logout-all') @HttpCode(204)
   async logoutAll(@Req() req:Request,@Res({passthrough:true}) res:Response) {

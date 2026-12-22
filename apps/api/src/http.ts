@@ -52,7 +52,7 @@ export function boundary(db:Database,metrics:Metrics){
     }
     if(settings.sharedLimits){
       try{
-        const auth=/\/auth\/(register|login)\/?$/i.test(req.path);
+        const auth=/\/auth\/(register|login|password\/change)\/?$/i.test(req.path);
         if(!await consume(db,(auth?'account:':'write:')+req.ip,auth?20:120,auth?900:60)){
           return res.status(429).json({message:'Too many requests. Try again later.'});
         }
