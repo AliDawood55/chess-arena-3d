@@ -4,6 +4,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {config} from './config.js';
 import type {Database} from './database.js';
 import type {Metrics} from './metrics.js';
+import {isMobilePath,mobileRoute,mobileOrigins,allowedPreflightHeaders,admitMobile} from './mobile-boundary.js';
 
 // Atomic shared counters for production replicas. Parameters contain no raw identities.
 export async function consume(db:Database,key:string,limit:number,seconds:number){
@@ -38,7 +39,23 @@ export function boundary(db:Database,metrics:Metrics){
     // foreign browser contexts before authentication, SQL or body parsing.
     // Native/test clients without these headers remain supported.
     const origin=req.headers?.origin,site=req.headers?.['sec-fetch-site'];
-    if((origin!==undefined&&origin!==settings.appOrigin)||
+    const mobile=isMobilePath(req.path);
+    const preflight=mobile&&req.method==='OPTIONS';
+    const route=mobile?mobileRoute(preflight?(req.get('Access-Control-Request-Method')||''):req.method,req.path):null;
+    if(mobile){
+      if(!settings.mobileEnabled||!route)return res.status(404).json({message:'Not found'});
+      if(typeof origin!=='string'||!mobileOrigins.has(origin)||req.headers.cookie!==undefined||
+         (site!==undefined&&!['cross-site','same-site','same-origin','none'].includes(String(site))))return res.status(403).json({message:'Origin not allowed'});
+      res.vary('Origin');res.set('Access-Control-Allow-Origin',origin);
+      if(preflight){
+        if(req.headers.authorization!==undefined||!allowedPreflightHeaders(req.headers['access-control-request-headers']))return res.status(403).json({message:'Preflight not allowed'});
+        res.vary('Access-Control-Request-Method');res.vary('Access-Control-Request-Headers');
+        res.set({'Access-Control-Allow-Methods':req.get('Access-Control-Request-Method')!,
+          'Access-Control-Allow-Headers':'Accept, Authorization, Content-Type, X-Game-Version','Access-Control-Max-Age':'300'});
+        return res.status(204).end();
+      }
+      admitMobile(req);
+    }else if((origin!==undefined&&origin!==settings.appOrigin)||
        (site!==undefined&&site!=='same-origin'&&site!=='none')){
       return res.status(403).json({message:'Origin not allowed'});
     }
@@ -54,15 +71,20 @@ export function boundary(db:Database,metrics:Metrics){
     let released=false;
     const release=()=>{if(!released){released=true;inflight--;}};
     res.once('finish',release);res.once('close',release);
+    if(mobile&&req.method==='GET'){
+      try{if(!await consume(db,'mobile-read:'+req.ip,360,60))return res.status(429).json({message:'Too many requests. Try again later.'});}
+      catch{return res.status(503).json({message:'Service temporarily unavailable'});}
+    }
     if(req.method!=='POST')return next();
-    if(req.headers.origin!==settings.appOrigin)return res.status(403).json({message:'Origin not allowed'});
+    if(!mobile&&req.headers.origin!==settings.appOrigin)return res.status(403).json({message:'Origin not allowed'});
     if((req.headers['transfer-encoding']||Number(req.headers['content-length']))&&!req.is('application/json')){
       return res.status(415).json({message:'JSON required'});
     }
-    if(settings.sharedLimits){
+    if(settings.sharedLimits||mobile){
       try{
         const auth=/\/auth\/(register|login|password\/change|email\/(?:request|confirm)|password\/reset\/(?:request|confirm))\/?$/i.test(req.path);
-        if(!await consume(db,(auth?'account:':'write:')+req.ip,auth?20:120,auth?900:60)){
+        const category=mobile&&route==='session'?'mobile-session:':auth?'account:':'write:';
+        if(!await consume(db,category+req.ip,category==='mobile-session:'?60:auth?20:120,auth?900:60)){
           return res.status(429).json({message:'Too many requests. Try again later.'});
         }
       }catch{return res.status(503).json({message:'Service temporarily unavailable'});}

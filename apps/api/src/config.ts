@@ -22,7 +22,10 @@ export function config() {
   const ranked=process.env.ARENA_RANKED_ENABLED;
   if(ranked!==undefined&&!['0','1'].includes(ranked))throw new Error('Invalid ARENA_RANKED_ENABLED');
   if(production&&ranked==='1')throw new Error('Ranked release requires anti-abuse and security review');
-  return {databaseUrl,production,rankedEnabled:ranked==='1',appOrigin,cookieName:production?'__Host-arena_session':'arena_session',
+  const mobile=process.env.ARENA_MOBILE_ENABLED;
+  if(mobile!==undefined&&!['0','1'].includes(mobile))throw new Error('Invalid ARENA_MOBILE_ENABLED');
+  if(production&&mobile==='1')throw new Error('Mobile release requires device and security review');
+  return {databaseUrl,production,mobileEnabled:mobile==='1',rankedEnabled:ranked==='1',appOrigin,cookieName:production?'__Host-arena_session':'arena_session',
     poolMax:boundedInt('API_POOL_MAX',10,1,50),maxInflight:boundedInt('API_MAX_INFLIGHT',128,8,2048),
     sharedLimits:production||sharedLimits==='1',proxyIp};
 }
