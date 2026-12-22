@@ -68,3 +68,36 @@ export function createVerifiedLinkInbox({digest=fingerprint,ttlMs=300000,now=()=
  });
 }
 export const nativeLinkInbox=createVerifiedLinkInbox();
+
+
+// The native bridge owns one exact bundled document URL. A browser-style
+// fragment change would invalidate that channel after creating a game.
+// Keep native game selection in memory, never in the document address.
+export function createMatchNavigation({native=false,location,history}){
+ let selected=null;
+ return Object.freeze({
+  read(){
+   if(native)return {invite:null,game:selected};
+   const link=parseArenaFragment(location.hash);
+   return {invite:link?.kind==='invite'?link.token:null,game:link?.kind==='game'?link.gameId:null};
+  },
+  resume(id){
+   if(typeof id!=='string'||id.length!==36||!gameId.test(id))return false;
+   const canonical=id.toLowerCase();
+   if(native)selected=canonical;
+   else{
+    const url=new URL(location.href);url.hash='game='+canonical;
+    history.replaceState(null,'',url);
+   }
+   return true;
+  },
+  clear(){
+   if(native){selected=null;return;}
+   const link=parseArenaFragment(location.hash);
+   if(link?.kind==='game'||link?.kind==='invite'){
+    const url=new URL(location.href);url.hash='';
+    history.replaceState(null,'',url);
+   }
+  }
+ });
+}

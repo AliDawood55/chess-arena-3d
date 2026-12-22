@@ -2,14 +2,10 @@ import {apiFetch,gameEventsSupported,openGameEvents,nativeTransportSelected} fro
 import {t,errorKey,isolate} from './i18n.js';
 import {estimateClock} from './match-clock.js';
 import {paintAvatar} from './avatars.js';
-import {parseArenaFragment,nativeLinkInbox} from './verified-links.js';
+import {createMatchNavigation,nativeLinkInbox} from './verified-links.js';
 const $=id=>document.getElementById(id);
 const validId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validToken=/^[a-f0-9]{64}$/;
-function readLink(){
-  const link=parseArenaFragment(location.hash);
-  return {invite:link?.kind==='invite'?link.token:null,game:link?.kind==='game'?link.gameId:null};
-}
 async function request(path,method='GET',data,version){
   const response=await apiFetch(path,{method,timeoutMs:10000,headers:{Accept:'application/json',...(version!=null?{'X-Game-Version':String(version)}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
   if(!response.headers.get('content-type')?.includes('application/json')){
@@ -25,11 +21,10 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   let clockReceivedAt=0,invitationPreview=null,previewLoading=false,blockedReason='';
   let stream=null,streamReady=false,streamRetryAt=0,handshake=null,refreshPending=false,pageSuspended=false;
   let nativeSuspended=false,nativeOffline=false,nativeLifecycleEpoch=0;
+  const navigation=createMatchNavigation({native:nativeTransportSelected,location,history});
+  const readLink=()=>navigation.read();
   const suspended=()=>pageSuspended||nativeSuspended;
   const offline=()=>navigator.onLine===false||nativeOffline;
-  function setHash(key,value){
-    const url=new URL(location.href);url.hash=key?key+'='+encodeURIComponent(value):'';history.replaceState(null,'',url);
-  }
   function clearTimer(){clearTimeout(timer);timer=null;}
   function stopStream(){
     clearTimeout(handshake);handshake=null;
@@ -82,7 +77,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     // Preserve the invitation and previous room until the snapshot has been
     // validated and applied. A failed local update must not consume the link.
     setSnapshot(next);share=state?.state==='waiting'?link:null;invite=null;
-    roomId=state.id;setHash('game',state.id);message='';blocked=false;blockedReason='';pollingFailures=0;
+    roomId=state.id;navigation.resume(state.id);message='';blocked=false;blockedReason='';pollingFailures=0;
   }
   function schedule(){
     clearTimer();
@@ -190,7 +185,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   }
   function leave(){
     generation++;clearTimer();resetStream();state=null;roomId=null;invite=null;share=null;busy=false;blocked=false;blockedReason='';message='';invitationPreview=null;previewLoading=false;
-    if(readLink().game||readLink().invite)setHash(null);
+    navigation.clear();
   }
   $('create-match').addEventListener('click',()=>action(async()=>{
     const timeControl=$('friend-time-control').value;
@@ -273,6 +268,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     else{recent=[];describeMatches();generation++;clearTimer();resetStream();busy=false;blocked=true;blockedReason='Sign in again';state=null;share=null;resetBoard();message='Sign in to create, join or resume a friend match.';render();}
   });
   return {
+    prepareResume:id=>navigation.resume(id),
     hasLink:()=>!!(readLink().invite||readLink().game||nativeTransportSelected&&nativeLinkInbox.kind()==='invite'),
     snapshot:()=>state,clock:()=>estimateClock(state?.clock,performance.now()-clockReceivedAt),connection:()=>blocked?blockedReason||'Sign in again':pollingFailures?'Reconnecting…':'',enter,leave,
     canMove:turn=>!!(isFriend()&&state?.state==='active'&&state.myColor===turn&&!state.awaitingClockPress&&!busy&&!blocked&&!pollingFailures&&!offline()&&!suspended()),

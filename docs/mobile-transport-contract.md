@@ -339,3 +339,17 @@ The new tests and latest combined workflow must pass before acceptance.
 ## Account test compatibility
 
 Both shared CI workflows pin backend 19a82f7. Recovery and erasure regressions now run in separate migrated PostgreSQL schemas, preserving the direct native request policy and real rate limits instead of relying on forwarded headers. Latest combined acceptance remains gated on CI.
+
+
+## Native document navigation compatibility
+
+The Android bridge at native revision 62b1f39 checks the exact bundled
+document address. Shared match creation, lobby recovery and matchmaking
+must not change it to a #game URL. Match selection is now in memory for
+native profiles, with server-side open-match recovery after restart.
+The web profile retains its existing game and invitation fragments.
+The renderer branch delegates resume to the shared controller when
+available and retains its standalone web fallback. The combined CI
+pins renderer a289bcb and verifies the navigation regressions.
+The native provider still needs OS-level acceptance and verified-link
+delivery; this change does not publish association files or a domain.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseArenaFragment,createVerifiedLinkInbox} from '../../apps/web/src/verified-links.js';
+import {parseArenaFragment,createVerifiedLinkInbox,createMatchNavigation} from '../../apps/web/src/verified-links.js';
 
 const token='a'.repeat(64),other='b'.repeat(64),id='00000000-0000-4000-8000-00000000000A';
 test('canonical fragments reject ambiguity, encoding, malformed tokens, and arbitrary URLs',()=>{
@@ -66,4 +66,35 @@ test('a late digest cannot extend the delivery lifetime',async()=>{
  time=1001;release(token);
  assert.equal(await offered,false);
  assert.equal(box.kind(),null);
+});
+
+
+test('native match creation and recovery keep the bridge document URL immutable',()=>{
+ const location={href:'https://localhost/',hash:''};
+ let writes=0;
+ const nav=createMatchNavigation({native:true,location,history:{replaceState(){writes++;}}});
+ assert.deepEqual(nav.read(),{invite:null,game:null});
+ assert.equal(nav.resume(id),true);
+ assert.equal(nav.read().game,id.toLowerCase());
+ assert.equal(nav.resume('bad-id'),false);
+ assert.equal(nav.read().game,id.toLowerCase());
+ nav.clear();
+ assert.deepEqual(nav.read(),{invite:null,game:null});
+ assert.equal(writes,0);assert.equal(location.href,'https://localhost/');
+ // Native links must come from the typed inbox, never a URL fragment.
+ location.hash='#invite='+token;
+ assert.deepEqual(nav.read(),{invite:null,game:null});
+});
+test('web match navigation retains existing invitation and resume fragments',()=>{
+ const location={href:'https://example.test/#invite='+token,hash:'#invite='+token};
+ const nav=createMatchNavigation({location,history:{replaceState(_state,_unused,url){location.href=url.href;location.hash=url.hash;}}});
+ assert.equal(nav.read().invite,token);
+ assert.equal(nav.resume(id),true);
+ assert.equal(location.hash,'#game='+id.toLowerCase());
+ assert.equal(nav.read().game,id.toLowerCase());
+ nav.clear();
+ assert.equal(location.hash,'');
+ location.hash='#verify-email='+token;
+ nav.clear();
+ assert.equal(location.hash,'#verify-email='+token);
 });
