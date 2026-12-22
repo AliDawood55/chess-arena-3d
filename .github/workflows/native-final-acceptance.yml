@@ -80,15 +80,39 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      # Pin the SDK setup action; the observed Linux runner has no sdkmanager.
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
-        with:
-          packages: 'platform-tools platforms;android-37 build-tools;37.0.0'
-      - name: Verify exact SDK toolchain
+      - name: Locate installed Android SDK manager
+        id: android-tools
+        shell: bash
         run: |
-          sdkmanager --version
-          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
-          test -x "$ANDROID_HOME/build-tools/37.0.0/aapt2"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ] || command -v sdkmanager >/dev/null 2>&1; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        if: steps.android-tools.outputs.available != 'true'
+        with:
+          packages: 'platform-tools'
+      - name: Install and verify exact Android SDK toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$manager" ]; then
+            manager="$(command -v sdkmanager)"
+          fi
+          "$manager" --version
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+          set -o pipefail
+          # Include official preview packages but never substitute a different SDK.
+          "$manager" --sdk_root="$sdk" --channel=3 "platforms;android-37" "build-tools;37.0.0"
+          test -f "$sdk/platforms/android-37/android.jar"
+          test -x "$sdk/build-tools/37.0.0/aapt2"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
       - run: npm ci --prefix mobile
       - run: npm run check --prefix mobile
       - name: Sync debug bridge-test bundle

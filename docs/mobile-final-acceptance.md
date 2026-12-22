@@ -60,3 +60,19 @@ independently of the full app toolchain. The app job explicitly selects an
 installed Xcode 27 or newer and fails visibly if none is available. No
 Android or Apple compilation success is claimed for the first run. Do not
 relax release protections or merge before the applicable acceptance gates.
+
+## Reconciliation with main
+
+All four foundational PRs #68, #69, #70 and #72 are merged at main
+3f3c6fd124928baa6fa3089f7505f1a200a2f82c. This candidate explicitly includes that main commit in its
+ancestry. All main file modes and blobs remain unchanged except the nine
+reviewed candidate improvements in the three web renderer files,
+mobile README, Swift package, three native scripts and browser regression.
+
+Run 51188366885 passed the real native contract, all three engine-free
+builds and all 12 Swift package tests (zero failures on macOS). The Apple
+app still requires unavailable Xcode 27. Android SDK 37 was not found by
+the older sdkmanager on the stable channel. Prefer the installed current
+manager and search the official preview-inclusive channel for the exact
+reviewed packages. Missing exact tools remain a visible failure. No
+release or production activation and no lower toolchain substitution.
