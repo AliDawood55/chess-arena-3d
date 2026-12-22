@@ -40,11 +40,11 @@ export class MobileSessions {
  private async lockedFamily(client:PoolClient,proof:Proof,token:string):Promise<Family|null>{
   const user=await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[proof.user_id]);
   if(user.rowCount!==1)return null;
-  const {rows}=await client.query<Family>(\`
+  const {rows}=await client.query<Family>(`
     SELECT s.id,s.user_id,s.access_expires_at,s.idle_expires_at,s.absolute_expires_at,s.rotations,r.consumed_at
     FROM mobile_sessions s JOIN mobile_refresh_tokens r ON r.session_id=s.id
     WHERE s.id=$1 AND s.user_id=$2 AND r.token_hash=$3 FOR UPDATE OF s,r
-  \`,[proof.session_id,proof.user_id,hash(token)]);
+  `,[proof.session_id,proof.user_id,hash(token)]);
   return rows[0]??null;
  }
  async login(input:unknown){
@@ -65,11 +65,11 @@ export class MobileSessions {
  }
  async authenticate(token:unknown){
   if(typeof token!=='string'||!accessPattern.test(token))throw denied();
-  const {rows}=await this.db.pool.query<{session_id:string;user_id:string}>(\`
+  const {rows}=await this.db.pool.query<{session_id:string;user_id:string}>(`
     SELECT id AS session_id,user_id FROM mobile_sessions WHERE access_hash=$1
     AND access_expires_at>statement_timestamp() AND idle_expires_at>statement_timestamp()
     AND absolute_expires_at>statement_timestamp()
-  \`,[hash(token)]);
+  `,[hash(token)]);
   if(!rows[0])throw denied();
   return {sessionId:rows[0].session_id,userId:rows[0].user_id};
  }
