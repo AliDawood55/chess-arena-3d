@@ -202,7 +202,7 @@ try{
 
  // Migrate and create actual application data only after sync is confirmed.
  await migrate(primaryUrl);
- assert.equal(Number(await value(standbyUrl,'SELECT count(*) FROM schema_migrations')),17);
+ assert.equal(Number(await value(standbyUrl,'SELECT count(*) FROM schema_migrations')),18);
  const before=await Promise.all([launch(primaryUrl),launch(primaryUrl)]);
  for(const replica of before)await request(replica,'/ready');
  const a=await player(before[0]),b=await player(before[1]),outsider=await player(before[0]);
