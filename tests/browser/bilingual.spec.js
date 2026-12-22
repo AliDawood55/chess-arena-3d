@@ -146,6 +146,7 @@ test('physical clock relabels once and 3D keys keep chess directions in Arabic',
   await expect(page.locator('#match-menu')).toBeFocused();
   await expect(scene).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});
   await scene.press('Enter');
+  await expect(scene).toBeFocused();
   await expect(page.locator('#square-info')).toContainText('بيدق أبيض');
   for(const key of ['ArrowUp','ArrowUp','Enter'])await page.keyboard.press(key);
   await expect(page.locator('#moves')).toHaveText('e4');

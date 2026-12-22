@@ -35,6 +35,11 @@ export function sampleMotion(track,progress){
   const lift=track.type==='n'?1.17:track.castle?.28:.12;
   return {x:x+(tx-x)*u,y:BOARD_Y+Math.sin(Math.PI*phase)**(track.castle||track.type==='n'?2:3)*lift,z:z+(tz-z)*u};
 }
+// Only mark the king after a validated checking move, including replay plies.
+export function checkedKing(board,move){
+  if(!/[+#]$/.test(move?.san))return null;
+  return board.flat().find(p=>p?.type==='k'&&p.color!==move.color)?.square??null;
+}
 function planStep(map,move){
   const moving=map.get(move.from);
   if(!moving||moving.color!==move.color||moving.type!==move.piece)return null;
