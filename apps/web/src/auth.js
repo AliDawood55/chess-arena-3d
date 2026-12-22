@@ -1,3 +1,4 @@
+import {apiFetch} from './api-client.js';
 import {t,errorKey} from './i18n.js';
 import { loadProgression, clearProgression } from './progression.js';
 import {paintAvatar,prepareAvatar} from './avatars.js';
@@ -9,7 +10,7 @@ let security;
 const $=id=>document.getElementById(id);
 let mode='login',user=null,busy=false,epoch=0,avatarBusy=false,verifyBusy=false;
 async function request(path,method='GET',body){
-  const response=await fetch('/api/v1'+path,{method,credentials:'same-origin',signal:AbortSignal.timeout(15000),headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  const response=await apiFetch(path,{method,timeoutMs:15000,headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   if(response.status===204)return null;
   if(!response.headers.get('content-type')?.includes('application/json')){
     const error=new Error('Account service unavailable. Local play is still available.');

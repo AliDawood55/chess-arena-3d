@@ -1,9 +1,10 @@
+import {apiFetch} from './api-client.js';
 import {t} from './i18n.js';
 const $=id=>document.getElementById(id);
 let profileGeneration=0,boardGeneration=0,offset=0,hasMore=false;
 const pageSize=20;
 async function get(path){
-  const response=await fetch('/api/v1'+path,{credentials:'same-origin',headers:{Accept:'application/json'},signal:AbortSignal.timeout(10000)});
+  const response=await apiFetch(path,{headers:{Accept:'application/json'},timeoutMs:10000});
   if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw new Error('Could not load data');
   return response.json();
 }

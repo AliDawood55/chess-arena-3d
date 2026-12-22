@@ -1,3 +1,4 @@
+import {apiFetch} from './api-client.js';
 const validPhoto=/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
 export function paintAvatar(element,name,photo,fallback='?'){
  if(!element)return;
@@ -54,7 +55,7 @@ export function createPlayerCards(changed){
   if(next!==key){key=next;cards=null;epoch++;retryAt=0;loading=false;}
   if(!game||cards||loading||performance.now()<retryAt)return;
   const current=epoch;loading=true;
-  fetch('/api/v1/games/'+encodeURIComponent(game.id)+'/players',{credentials:'same-origin',headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)})
+  apiFetch('/games/'+encodeURIComponent(game.id)+'/players',{headers:{Accept:'application/json'},timeoutMs:8000})
    .then(async r=>{if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))throw Error('Unavailable');return r.json();})
    .then(data=>{if(current!==epoch)return;cards=data;loading=false;changed();})
    .catch(()=>{if(current===epoch){loading=false;retryAt=performance.now()+10000;}});

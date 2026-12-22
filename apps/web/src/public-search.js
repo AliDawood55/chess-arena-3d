@@ -1,3 +1,4 @@
+import {apiFetch} from './api-client.js';
 import {t} from './i18n.js';
 import {paintAvatar} from './avatars.js';
 import {timeControls,searchRemainingMs,formatSearchRemaining,searchHints,classifySearchError,searchAction,searchLeaseMs} from './experience-journey.js';
@@ -7,7 +8,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const presets=Object.keys(timeControls);
 async function request(action,record){
  const status=action==='status';
- const response=await fetch('/api/v1/matchmaking/'+(status?encodeURIComponent(record.id):action),{method:status?'GET':'POST',credentials:'same-origin',headers:{Accept:'application/json',...(status?{}:{'Content-Type':'application/json'})},...(status?{}:{body:JSON.stringify({requestId:record.id,timeControl:record.preset,competition:record.competition})}),signal:AbortSignal.timeout(8000)});
+ const response=await apiFetch('/matchmaking/'+(status?encodeURIComponent(record.id):action),{method:status?'GET':'POST',headers:{Accept:'application/json',...(status?{}:{'Content-Type':'application/json'})},...(status?{}:{body:JSON.stringify({requestId:record.id,timeControl:record.preset,competition:record.competition})}),timeoutMs:8000});
  if(!response.ok){const data=await response.json().catch(()=>null);const error=Error('Search unavailable');error.status=response.status;error.key=data?.message;throw error;}
  if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Search unavailable');
  const data=await response.json();

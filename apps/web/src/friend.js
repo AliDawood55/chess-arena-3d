@@ -1,3 +1,4 @@
+import {apiFetch,gameEventsSupported,openGameEvents} from './api-client.js';
 import {t,errorKey,isolate} from './i18n.js';
 import {estimateClock} from './match-clock.js';
 import {paintAvatar} from './avatars.js';
@@ -10,7 +11,7 @@ function readLink(){
   return {invite:invite&&validToken.test(invite)?invite:null,game:game&&validId.test(game)?game:null};
 }
 async function request(path,method='GET',data,version){
-  const response=await fetch('/api/v1'+path,{method,credentials:'same-origin',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json',...(version!=null?{'X-Game-Version':String(version)}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+  const response=await apiFetch(path,{method,timeoutMs:10000,headers:{Accept:'application/json',...(version!=null?{'X-Game-Version':String(version)}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
   if(!response.headers.get('content-type')?.includes('application/json')){
     const error=new Error('Game service unavailable');error.status=response.ok?undefined:response.status;throw error;
   }
@@ -35,11 +36,11 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   function resetStream(){stopStream();streamRetryAt=0;refreshPending=false;delete $('friend-controls').dataset.eventVersion;}
   function wake(){refreshPending=true;if(!busy&&!polling)schedule();}
   function ensureStream(){
-    if(stream||!state||state.state==='finished'||pageSuspended||navigator.onLine===false||typeof EventSource!=='function'||performance.now()<streamRetryAt)return;
+    if(stream||!state||state.state==='finished'||pageSuspended||navigator.onLine===false||!gameEventsSupported()||performance.now()<streamRetryAt)return;
     const id=roomId,epoch=generation;
     const backoff=()=>{streamRetryAt=performance.now()+10000+Math.random()*2000;};
     let source;
-    try{source=new EventSource('/api/v1/games/'+encodeURIComponent(id)+'/events');}catch{backoff();return;}
+    try{source=openGameEvents(id);}catch{backoff();return;}
     stream=source;
     const current=()=>source===stream&&generation===epoch&&id===roomId&&isFriend()&&!blocked&&!pageSuspended;
     const lost=()=>{if(!current())return;stopStream();backoff();wake();};

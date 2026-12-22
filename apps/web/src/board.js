@@ -2,6 +2,8 @@ import {t,pieceLabel,isolate} from './i18n.js';
 import {createPhysicalClock} from './physical-clock.js';
 import {annotations,inscriptions} from './annotations.js';
 import {preferences} from './preferences.js';
+import {graphicsProfile} from './mobile-quality.js';
+import {createTapTracker} from './tap-tracker.js';
 import {DEFAULT_BOARD,validBoard} from './board-themes.js';
 import {cue} from './audio.js';
 import { frameBoard } from './framing.js';
@@ -226,18 +228,15 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   }else if(!event.repeat)onSquare(cursor);
   showCursor();
  });
- const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
- // A drag that returns to its origin is still an orbit, not a tap.
- renderer.domElement.addEventListener('pointermove',e=>{
-  if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)down=null;
- });
- renderer.domElement.addEventListener('pointerdown',e=>{down=e.button===0&&e.isPrimary?[e.clientX,e.clientY,!!activeMotion]:null;});
- renderer.domElement.addEventListener('pointercancel',()=>{down=null;});
+ const ray=new THREE.Raycaster(),pointer=new THREE.Vector2(),tap=createTapTracker();
+ renderer.domElement.addEventListener('pointermove',e=>tap.move(e));
+ renderer.domElement.addEventListener('pointerdown',e=>tap.start(e,!!activeMotion));
+ renderer.domElement.addEventListener('pointercancel',e=>tap.cancel(e));
+ window.addEventListener('blur',()=>tap.reset());
  renderer.domElement.addEventListener('pointerup',e=>{
-  if(!down)return;
-  const distance=Math.hypot(e.clientX-down[0],e.clientY-down[1]),wasMoving=down[2];
-  down=null;
-  if(distance>6)return;
+  const hitTap=tap.end(e);
+  if(!hitTap)return;
+  const {wasMoving}=hitTap;
   const rect=renderer.domElement.getBoundingClientRect();
   pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);
   ray.setFromCamera(pointer,camera);
@@ -306,13 +305,24 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestFrame();});
  controls.addEventListener('change',()=>{overlay.invalidate();requestFrame();});
  renderer.domElement.addEventListener('webglcontextlost',event=>{
-  event.preventDefault();contextLost=true;onContextLost();
+  event.preventDefault();contextLost=true;tap.reset();onContextLost();
  });
  renderer.domElement.addEventListener('webglcontextrestored',()=>{
   contextLost=false;invalidateGeometry();requestFrame();
  });
  // Reframe on a clock/side change without reallocating the drawing buffer.
- const size=new THREE.Vector2();
+ const size=new THREE.Vector2(),coarsePointer=matchMedia('(pointer:coarse)');
+ function profile(w=host.clientWidth,h=host.clientHeight){
+  return graphicsProfile({quality:preferences.quality,coarse:coarsePointer.matches,memory:navigator.deviceMemory,cores:navigator.hardwareConcurrency,dpr:window.devicePixelRatio,width:w,height:h});
+ }
+ function applyResolution(w,h){
+  const quality=profile(w,h);
+  if(renderer.getPixelRatio()!==quality.ratio)renderer.setPixelRatio(quality.ratio);
+  host.dataset.graphicsProfile=quality.automaticLow?'auto-low':quality.low?'low':preferences.quality;
+  host.dataset.renderRatio=String(renderer.getPixelRatio());
+  host.dataset.graphicsShadows=String(quality.shadows);
+  return quality;
+ }
  const resize=()=>{
   const w=host.clientWidth,h=host.clientHeight;
   if(!w||!h)return;
@@ -322,24 +332,23 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   overlay.invalidate();
   controls.update();
   controls.saveState();
+  applyResolution(w,h);
   renderer.getSize(size);
   if(size.x!==w||size.y!==h)renderer.setSize(w,h,false);
   requestFrame();
  };
  new ResizeObserver(resize).observe(host);
  function applyPreferences(){
-  const low=preferences.quality==='low';
-  const cap=low?1:preferences.quality==='high'?2:matchMedia('(pointer:coarse)').matches?1.25:1.5;
-  const ratio=Math.min(devicePixelRatio,cap);
-  if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
-  renderer.shadowMap.enabled=!low;
-  daylight.visible=!low;
+  const quality=applyResolution(host.clientWidth,host.clientHeight);
+  renderer.shadowMap.enabled=quality.shadows;
+  daylight.visible=!quality.low;
   invalidateShadows();
   overlay.invalidate();
   requestFrame();
  }
  resize();
  applyPreferences();
+ coarsePointer.addEventListener('change',()=>{applyPreferences();resize();});
 
  // Keep the logical position separate from the meshes currently in motion.
  const pieceRoots=new Map(),reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -375,7 +384,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   requestFrame();
  }
  function cancelMotion(){
-  activeMotion=null;queue=[];down=null;host.dataset.motion='idle';
+  activeMotion=null;queue=[];tap.cancel();host.dataset.motion='idle';
  }
  function snap(position){
   cancelMotion();visibleCaptures=capturedPieces(last?.history||[]);rebuildPieces(position);
@@ -396,7 +405,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   const promoted=step.move.promotion?models[step.after.find(p=>p.square===step.move.to).color+step.move.promotion].clone():null;
   cue('move');
   activeMotion={duration,promoted,step,tracks,captured,start:null};
-  down=null;host.dataset.motion='moving';requestFrame();
+  tap.cancel();host.dataset.motion='moving';requestFrame();
  }
  // Keep the existing roots and shared GLB resources on a normal landing.
  // A model swap during playback still needs a complete piece refresh.
