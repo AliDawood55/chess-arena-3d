@@ -13,6 +13,8 @@ import { GameEvents, GameEventsController } from './game-events.js';
 import { Metrics } from './metrics.js';
 import { Matchmaking, MatchmakingController } from './matchmaking.js';
 import { FairPlay, FairPlayController } from './fair-play.js';
+import {MobileController} from './mobile-controller.js';
+import {MobileSessions} from './mobile-sessions.js';
 
 @Controller()
 class AccountController {
@@ -79,7 +81,7 @@ class AccountController {
     this.origin(req);await this.accounts.logout(this.token(req));res.clearCookie(this.settings.cookieName,this.cookie());
   }
 }
-@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController,FairPlayController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking,FairPlay]})
+@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController,FairPlayController,MobileController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking,FairPlay,{provide:MobileSessions,useFactory:(db:Database,accounts:Accounts)=>new MobileSessions(db,accounts),inject:[Database,Accounts]}]})
 class AppModule {}
 
 export async function startApp(port=3000,host='127.0.0.1'){

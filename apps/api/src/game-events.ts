@@ -6,6 +6,7 @@ import type {Request,Response} from 'express';
 import {config} from './config.js';
 import {Database} from './database.js';
 import {consume} from './http.js';
+import {mobileBearer} from './mobile-boundary.js';
 
 const CHANNEL='arena_game_version_v1';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -27,13 +28,13 @@ export class GameEvents implements OnModuleDestroy {
  get metrics(){return {subscriptions:this.subscriptions.size,limit:this.limit,listenerConnected:this.listener&&!this.connecting?1:0,notifications:this.notificationCount,sent:this.sentCount,failures:this.failureCount};}
  constructor(private readonly db:Database){}
 
- private async authorize(hash:string,id:string){
+ private async authorize(hash:string,id:string,mobile=false){
   // Same hashed, unexpired session contract as Accounts.me. A single read
   // also rechecks membership, without touching presence or game clocks.
   const {rows}=await this.db.pool.query<{user_id:string;member:boolean}>(`
     SELECT s.user_id, EXISTS(
       SELECT 1 FROM games g WHERE g.id=$2 AND (g.white_id=s.user_id OR g.black_id=s.user_id)
-    ) AS member FROM sessions s WHERE s.token_hash=$1 AND s.expires_at>now()
+    ) AS member FROM ${mobile?'mobile_sessions s WHERE s.access_hash=$1 AND s.access_expires_at>now() AND s.idle_expires_at>now() AND s.absolute_expires_at>now()':'sessions s WHERE s.token_hash=$1 AND s.expires_at>now()'}
   `,[hash,id]);
   const row=rows[0];
   if(!row)throw new UnauthorizedException('Sign in first');
@@ -93,10 +94,19 @@ export class GameEvents implements OnModuleDestroy {
   const prefix=this.settings.cookieName+'=';
   const token=req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith(prefix))?.slice(prefix.length)||'';
   if(!/^[a-f0-9]{64}$/.test(token))throw new UnauthorizedException('Sign in first');
+  return this.openAuthorized(req,res,id,token,false);
+ }
+ async openNative(req:Request,res:Response,id:string){
+  id=id.toLowerCase();
+  if(!UUID.test(id))throw new BadRequestException('Invalid identifier');
+  return this.openAuthorized(req,res,id,mobileBearer(req),true);
+ }
+ private async openAuthorized(req:Request,res:Response,id:string,token:string,mobile:boolean){
+  if(!req.get('Accept')?.split(',').some(value=>value.trim().split(';')[0]==='text/event-stream'))throw new BadRequestException('Event stream required');
   const hash=createHash('sha256').update(token).digest('hex');
   if(this.stopping||this.subscriptions.size>=this.limit)throw new ServiceUnavailableException('Live updates busy');
-  const userId=await this.authorize(hash,id);
-  if(this.settings.sharedLimits&&!await consume(this.db,'game-events:'+userId,24,60))throw new HttpException('Live updates rate limit',429);
+  const userId=await this.authorize(hash,id,mobile);
+  if((this.settings.sharedLimits||mobile)&&!await consume(this.db,'game-events:'+userId,24,60))throw new HttpException('Live updates rate limit',429);
   if(res.destroyed||res.writableEnded)return;
   // Check again after asynchronous authorization. Reservations include
   // streams waiting for LISTEN startup, so concurrent opens cannot overrun.
@@ -126,7 +136,7 @@ export class GameEvents implements OnModuleDestroy {
      const version=pendingVersion;pendingVersion=null;heartbeat=false;
      // A revoked/expired session or removed membership must not receive
      // the next notification. Revalidate on heartbeats even while idle.
-     if(await this.authorize(hash,id)!==userId){close();return;}
+     if(await this.authorize(hash,id,mobile)!==userId){close();return;}
      if(closed)return;
      if(version!==null){if(send('event: changed\ndata: '+JSON.stringify({version})+'\n\n'))this.sentCount++;}
      else send(': heartbeat\n\n');
@@ -146,7 +156,7 @@ export class GameEvents implements OnModuleDestroy {
    if(res.destroyed||res.writableEnded){close();return;}
    if(closed||this.stopping||!this.listener)throw new ServiceUnavailableException('Live updates unavailable');
    // Recheck authorization after possibly waiting for a shared listener.
-   if(await this.authorize(hash,id)!==userId)throw new UnauthorizedException('Sign in first');
+   if(await this.authorize(hash,id,mobile)!==userId)throw new UnauthorizedException('Sign in first');
    if(res.destroyed||res.writableEnded){close();return;}
    if(closed||this.stopping||!this.listener)throw new ServiceUnavailableException('Live updates unavailable');
    res.status(200).set({'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'});
