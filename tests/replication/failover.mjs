@@ -12,6 +12,8 @@ import {fileURLToPath} from 'node:url';
 import pg from 'pg';
 import {Chess} from 'chess.js';
 import {openEvents} from '../distributed/event-stream.mjs';
+import {Accounts} from '../../apps/api/dist/accounts.js';
+import {MobileSessions} from '../../apps/api/dist/mobile-sessions.js';
 
 if(process.env.CI!=='true'||process.env.ARENA_DISPOSABLE_REPLICATION!=='1')throw Error('Requires a disposable replication CI runner');
 const exec=promisify(execFile);
@@ -113,7 +115,7 @@ async function player(replica){
  const result=await request(replica,'/auth/register',{
   body:{username:'Replica_'+suffix,email:'replica_'+suffix+'@example.test',password:'disposable-replication-fixture-pass-123'},status:201
  });
- assert.ok(result.cookie);return {id:result.data.id,cookie:result.cookie};
+ assert.ok(result.cookie);return {id:result.data.id,email:result.data.email,cookie:result.cookie};
 }
 async function game(replica,a,b,settings){
  const {data:created}=await request(replica,'/games',{cookie:a.cookie,body:settings,status:201});
@@ -134,7 +136,11 @@ async function press(replica,g,player){
  })).data;
 }
 const tables=['schema_migrations','users','sessions','games','game_invites','game_moves',
- 'ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets','fair_play_reports','fair_play_signals','fair_play_audit'];
+ 'ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets','fair_play_reports','fair_play_signals','fair_play_audit','mobile_sessions','mobile_refresh_tokens'];
+async function withNative(url,fn){
+ const pool=new pg.Pool({connectionString:url,max:2,statement_timeout:8000,lock_timeout:3000});
+ try{const db={pool};return await fn(new MobileSessions(db,new Accounts(db)));}finally{await pool.end();}
+}
 async function fingerprints(url){
  const result={};
  // These are tiny isolated fixtures, not a general large-database scan.
@@ -196,10 +202,16 @@ try{
 
  // Migrate and create actual application data only after sync is confirmed.
  await migrate(primaryUrl);
- assert.equal(Number(await value(standbyUrl,'SELECT count(*) FROM schema_migrations')),16);
+ assert.equal(Number(await value(standbyUrl,'SELECT count(*) FROM schema_migrations')),17);
  const before=await Promise.all([launch(primaryUrl),launch(primaryUrl)]);
  for(const replica of before)await request(replica,'/ready');
  const a=await player(before[0]),b=await player(before[1]),outsider=await player(before[0]);
+ const mobile=await withNative(primaryUrl,async native=>{
+  const first=await native.login({email:a.email,password:'disposable-replication-fixture-pass-123'});
+  const rotated=await native.rotate(first.refreshToken);
+  assert.equal((await native.authenticate(rotated.accessToken)).userId,a.id);
+  return rotated;
+ });
 
  let completed=await game(before[0],a,b,{timeControl:'untimed'});
  const chess=new Chess(),opening=['a3','a6','b3','b6','c3','c6','h3','h6','a4','a5','b4','b5','c4','c5','f3','e5','g4','Qh4#'];
@@ -263,6 +275,13 @@ try{
  assert.equal(await value(standbyUrl,"SELECT current_setting('synchronous_standby_names')"),'');
  assert.equal(await value(standbyUrl,'SELECT system_identifier::text FROM pg_control_system()'),systemId);
  assert.deepEqual(await fingerprints(standbyUrl),expected);
+ await withNative(standbyUrl,async native=>{
+  assert.equal((await native.authenticate(mobile.accessToken)).userId,a.id);
+  const rotated=await native.rotate(mobile.refreshToken);
+  assert.equal((await native.authenticate(rotated.accessToken)).userId,a.id);
+  await assert.rejects(native.rotate(mobile.refreshToken),e=>e?.getStatus?.()===401);
+  await assert.rejects(native.authenticate(rotated.accessToken),e=>e?.getStatus?.()===401);
+ });
 
  // The application reconnects through an explicit configuration cutover;
  // this is intentionally NOT a transparent automated database endpoint.
@@ -308,7 +327,7 @@ try{
   postgresMajor:17,mode:'synchronous_remote_apply',physicalBaseBackup:true,
   readOnlyStandby:true,oldPrimaryFenced:true,committedTablesMatched:tables.length,
   acknowledgedFixtureWritesPreserved:true,manualClockPreserved:true,sessionsPreserved:true,
-  revocationPreserved:true,cosmeticRewardsPreserved:true,idempotentRetry:true,
+  revocationPreserved:true,mobileRefreshRotationPreserved:true,cosmeticRewardsPreserved:true,idempotentRetry:true,
   newLegalWrites:true,sseReconnected:true,explicitApiRestart:true,
   promotionMs:Math.round(promotionMs),apiRecoveryMs:Math.round(apiRecoveryMs),
   remainingStandbys:0
