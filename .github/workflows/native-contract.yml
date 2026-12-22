@@ -41,14 +41,14 @@ jobs:
       - name: Checkout pinned native backend for contract verification
         uses: actions/checkout@v7
         with:
-          ref: 94d3c5f6f3188081cf0069f853e710c968f1ea84
+          ref: c46d67acf75a99bcdf1b7bb4729982019d233581
           path: .native-backend-test
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Verify exact backend revision
-        run: test "$(git -C .native-backend-test rev-parse HEAD)" = 94d3c5f6f3188081cf0069f853e710c968f1ea84
+        run: test "$(git -C .native-backend-test rev-parse HEAD)" = c46d67acf75a99bcdf1b7bb4729982019d233581
       - name: Install and build real API
         working-directory: .native-backend-test
         run: |
@@ -56,6 +56,6 @@ jobs:
           npm run build --workspace=@arena/api
           npm run db:migrate
       - name: Verify shared bootstrap and renderer contract
-        run: node --test tests/unit/native-bootstrap.test.js tests/unit/native-api-transport.test.js
+        run: node --test tests/unit/native-bootstrap.test.js tests/unit/native-api-transport.test.js tests/unit/verified-links.test.js
       - name: Verify real native API against isolated PostgreSQL
         run: node --test tests/integration/native-contract.test.mjs

@@ -1,5 +1,11 @@
 // Local UI copy only. Do not translate notation, player data or protocol values.
 export const arabic={
+  "Dismiss invitation": "تجاهل الدعوة",
+  "You received a private email verification link.": "وصلك رابط خاص للتحقق من البريد الإلكتروني.",
+  "You received a private password recovery link.": "وصلك رابط خاص لاستعادة كلمة المرور.",
+  "Open account link": "فتح رابط الحساب",
+  "Dismiss link": "تجاهل الرابط",
+  "Sign in to the account that requested verification, or dismiss this link.": "سجّل الدخول إلى الحساب الذي طلب التحقق أو تجاهل الرابط.",
   "Delete account": "حذف الحساب",
   "Permanently delete your account": "حذف حسابك نهائيًا",
   "This cannot be undone. Your account data and sessions will be removed, active games will end, and limited game records may be retained for other players.": "لا يمكن التراجع عن هذا الإجراء. ستُزال بيانات حسابك وجلساتك، وستنتهي المباريات النشطة، وقد تُحتفظ بسجلات محدودة للمباريات لصالح اللاعبين الآخرين.",

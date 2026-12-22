@@ -2,13 +2,13 @@ import {apiFetch,gameEventsSupported,openGameEvents,nativeTransportSelected} fro
 import {t,errorKey,isolate} from './i18n.js';
 import {estimateClock} from './match-clock.js';
 import {paintAvatar} from './avatars.js';
+import {parseArenaFragment,nativeLinkInbox} from './verified-links.js';
 const $=id=>document.getElementById(id);
 const validId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validToken=/^[a-f0-9]{64}$/;
 function readLink(){
-  const params=new URLSearchParams(location.hash.slice(1));
-  const invite=params.get('invite'),game=params.get('game');
-  return {invite:invite&&validToken.test(invite)?invite:null,game:game&&validId.test(game)?game:null};
+  const link=parseArenaFragment(location.hash);
+  return {invite:link?.kind==='invite'?link.token:null,game:link?.kind==='game'?link.gameId:null};
 }
 async function request(path,method='GET',data,version){
   const response=await apiFetch(path,{method,timeoutMs:10000,headers:{Accept:'application/json',...(version!=null?{'X-Game-Version':String(version)}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
@@ -182,7 +182,9 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   function enter(){
     pollingFailures=0;
     generation++;clearTimer();resetStream();state=null;share=null;busy=false;blocked=false;blockedReason='';message='';invitationPreview=null;previewLoading=false;resetBoard();
-    const link=readLink();invite=link.invite;roomId=link.game;
+    const link=readLink();
+    // An explicit resumed game takes precedence over a newly queued link.
+    invite=link.invite||(!link.game&&nativeTransportSelected?nativeLinkInbox.take('invite')?.token:null)||null;roomId=link.game;
     if(invite)message='You received a private invitation. Sign in, then accept it.';
     render();if(roomId)sync();else if(invite)void loadInvitationPreview();
   }
@@ -254,13 +256,24 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     const current=state;
     action(async()=>{const next=await request('/games/'+current.id+'/resign','POST',{expectedVersion:current.version});return ()=>setSnapshot(next);});
   });
+  if(nativeTransportSelected){
+    const notice=$('invite-notice'),dismiss=document.createElement('button');
+    dismiss.type='button';dismiss.id='native-invite-dismiss';dismiss.className='subtle';dismiss.textContent=t('Dismiss invitation');
+    dismiss.addEventListener('click',()=>nativeLinkInbox.take('invite'));
+    notice.append(dismiss);
+    nativeLinkInbox.subscribe(kind=>{
+      dismiss.hidden=kind!=='invite';
+      notice.hidden=kind!=='invite'&&!readLink().invite&&!readLink().game;
+    });
+    window.addEventListener('arena:language',()=>{dismiss.textContent=t('Dismiss invitation');});
+  }
   window.addEventListener('arena:account',e=>{
     if(!isFriend())return;
     if(e.detail.signedIn){blocked=false;blockedReason='';message=invite?'Invitation ready. Accept to join.':'';render();if(roomId)sync();else if(invite)void loadInvitationPreview();}
     else{recent=[];describeMatches();generation++;clearTimer();resetStream();busy=false;blocked=true;blockedReason='Sign in again';state=null;share=null;resetBoard();message='Sign in to create, join or resume a friend match.';render();}
   });
   return {
-    hasLink:()=>!!(readLink().invite||readLink().game),
+    hasLink:()=>!!(readLink().invite||readLink().game||nativeTransportSelected&&nativeLinkInbox.kind()==='invite'),
     snapshot:()=>state,clock:()=>estimateClock(state?.clock,performance.now()-clockReceivedAt),connection:()=>blocked?blockedReason||'Sign in again':pollingFailures?'Reconnecting…':'',enter,leave,
     canMove:turn=>!!(isFriend()&&state?.state==='active'&&state.myColor===turn&&!state.awaitingClockPress&&!busy&&!blocked&&!pollingFailures&&!offline()&&!suspended()),
     canPressClock:side=>!!(isFriend()&&state?.state==='active'&&state.clockMode==='manual'&&state.awaitingClockPress&&state.myColor===side&&state.clock?.running===side&&!busy&&!blocked&&!pollingFailures&&!offline()&&!suspended()),

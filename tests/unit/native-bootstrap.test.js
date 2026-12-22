@@ -40,3 +40,16 @@ test('an installation failure is not a successful bridge',async()=>{
  const f=fixture(()=>exchange,{install(){throw Error('installation failed');}});
  assert.equal(await f.start(),'unavailable');assert.deepEqual(f.order,['unavailable','main','auth']);
 });
+
+test('verified-link callback is bound only after the trusted exchange and both application consumers',async()=>{
+ let callback;const offered=[];
+ const f=fixture(()=>({...exchange,bindVerifiedLinks(fn){callback=fn;f.order.push('bind');}}),{offerLink(link){offered.push(link);return true;}});
+ assert.equal(await f.start(),'ready');
+ await Promise.resolve();
+ assert.deepEqual(f.order,['install','ready','main','auth','bind']);
+ const value={kind:'invite',token:'a'.repeat(64)};
+ assert.equal(await callback(value),true);assert.deepEqual(offered,[value]);
+ let bound=0;
+ const bad=fixture(()=>({...exchange,bindVerifiedLinks(){bound++;}}),{install(){throw Error('rejected');}});
+ assert.equal(await bad.start(),'unavailable');await Promise.resolve();assert.equal(bound,0);
+});

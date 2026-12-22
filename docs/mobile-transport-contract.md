@@ -276,3 +276,44 @@ unavailable error is appropriate; never fall back to cookies or invent
 acceptance. The separate and combined CI contracts pin the new backend
 94d3c5f and exercise reciprocal reports and duplicate submissions against
 real PostgreSQL. Latest checks are required before device activation.
+
+
+## Verified link delivery (shared renderer)
+
+Browser fragments are parsed by verified-links.js: exactly one canonical
+invite, verify-email, reset-password or game field. Percent-encoded,
+duplicate, mixed, malformed and extra fields are rejected. Existing web
+account links are stripped from the URL before displaying confirmation;
+server expiry, single-use checks and authenticated verification remain
+authoritative. This parser does not verify OS/domain association.
+
+An optional backward-compatible version-1 exchange method is now defined:
+
+    bindVerifiedLinks(deliver)
+
+After the trusted main-frame exchange installs and both app entry modules
+load, native may bind a callback. Call deliver({kind,token}) only after
+native's own domain, intent/universal-link and generation verification.
+It returns Promise<boolean>, true only when the renderer accepts a single
+pending typed link. No URL, raw native event, storage, or credential
+bridge method is accepted. The renderer retains one proof in memory for
+up to five minutes and at most 32 digests for duplicate rejection. It
+does not claim to replace native OS verification. On a rejected delivery,
+do not spin/retry. Existing exchanges without the optional method work
+unchanged, but cannot deliver verified links.
+
+Native invitation delivery displays the existing private invitation
+notice, preserves a currently playing match, and uses the existing
+explicit Join action. A resumed game ID takes precedence. Native account
+delivery displays an Open/Dismiss notice in the dashboard; it only
+prefills the existing confirmation flow after the user opens it.
+Neither delivery nor preview consumes the proof. The server owns expiry,
+single-use/replay and account binding. There is no automatic password
+reset, email verification, or invitation redemption. Provider must
+clear pending native proof on teardown/account removal and enforce
+caller identity itself. Actual OS association requires reviewed domain
+and signing identities; no association is published by this change.
+
+The backend pin in both shared workflows advances to c46d67a, the
+isolated loopback TLS test harness. See docs/native-device-test.md on
+PR #70. This is not production activation.

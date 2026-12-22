@@ -1,15 +1,16 @@
 // Account security UI uses the existing authenticated API. No credential
 // is stored in browser storage, a URL query, or an application log.
 import {t} from './i18n.js';
+import {parseArenaFragment} from './verified-links.js';
 const $=id=>document.getElementById(id);
 const tokenPattern=/^[a-f0-9]{64}$/;
 const validPassword=value=>value.length>=12&&value.length<=256&&new TextEncoder().encode(value).length<=1024;
 export function takeAccountLink(){
- const match=/^#(reset-password|verify-email)=([a-f0-9]{64})$/.exec(location.hash);
- if(!match)return null;
+ const link=parseArenaFragment(location.hash);
+ if(link?.kind!=='reset-password'&&link?.kind!=='verify-email')return null;
  // A link only prefills a proof. Never consume it automatically.
  history.replaceState(history.state,'',location.pathname+location.search);
- return {kind:match[1],token:match[2]};
+ return link;
 }
 function element(tag,id,className){
  const node=document.createElement(tag);if(id)node.id=id;if(className)node.className=className;return node;
