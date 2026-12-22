@@ -57,6 +57,44 @@ jobs:
           path: apps/web/public/models/royal/
           if-no-files-found: error
           retention-days: 3
+  ranked-browser:
+    needs: assets-and-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: arena
+          POSTGRES_PASSWORD: arena_ranked_ci_only
+          POSTGRES_DB: arena_ranked_browser
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arena -d arena_ranked_browser"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      APP_ORIGIN: http://127.0.0.1:5173
+      DATABASE_URL: postgresql://arena:arena_ranked_ci_only@127.0.0.1:5432/arena_ranked_browser
+      ARENA_RANKED_ENABLED: '1'
+      ARENA_ONLINE_PREVIEWS: '0'
+      CI_ROYAL_REQUIRED: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: acceptance-royal-models
+          path: apps/web/public/models/royal/
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run db:migrate
+      - run: npx playwright install --with-deps chromium
+      - name: Repeat the real ranked browser scenario without retries
+        run: npm run test:browser -- tests/browser/ranked-matchmaking.spec.js --repeat-each=3 --workers=1 --retries=0
   android:
     needs: assets-and-contract
     runs-on: ubuntu-24.04

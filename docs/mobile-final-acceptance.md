@@ -100,3 +100,38 @@ References:
 The preceding run passed assets/contract and Swift package tests, not
 native app builds. The corrected jobs must execute successfully before
 acceptance. No paid service, dependency downgrade, or release enablement.
+
+
+## Ranked browser stability and final acceptance
+
+Run 51193866864 succeeded in all native platform jobs: shared assets and
+real native contract, Android build/JVM/lint/APK checks, 12 Swift package
+tests and unsigned iOS simulator compilation with Xcode 27. These are
+not physical-device tests. For the same source revision, push validation
+51193866808 passed all 68 core and 5 online browser tests and the gateway
+suite. Pull request validation 51193876170 passed all 68 core tests but
+its ranked browser scenario exhausted the overall 120-second timeout.
+The log did not identify the exact stalled action; no Elo, authorization
+or persistence assertion was shown to fail.
+
+Ranked now uses named and logged protocol phases, bounded API/database
+operations and a separate overall ceiling. Optional screenshots follow
+the existing online-test opt-in policy (ARENA_ONLINE_PREVIEWS=1), with
+a short capture deadline. Free the unverified browser after its denial
+check and keep both verified browsers' assertions. The pair phase fits
+within the unchanged server search lease. All original registration,
+verification, one-game identity, Elo, Arabic and fair-play persistence
+assertions remain, with an additional exact report HTTP/JSON assertion.
+No production timeout, lease, authentication, authorization, ranking or
+database business logic is changed, and no failure is retried or ignored.
+
+A separate required ranked-browser acceptance job repeats the entire
+real scenario three times, without retries, with fresh disposable
+PostgreSQL data and the same verified Royal models. The full root
+browser and gateway suites remain required. The new run must pass
+before merging. It is not guaranteed in advance; the added phase
+diagnostics identify the failing action if timing still exceeds a
+bounded budget.
+
+Retained the documentation-only reconciliation from PR #71, merged
+into main at e8680923a44422c2bbcd546af788b71daddebc71; no obsolete CORS or auth implementation restored.
