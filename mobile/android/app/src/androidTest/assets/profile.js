@@ -68,6 +68,8 @@
     let last=start,maxGap=0;
     const mark=()=>{const now=performance.now();maxGap=Math.max(maxGap,now-last);last=now;};
     change('view','3d');
+    for(const square of ['e2','e4']) document.querySelector('[data-square='+square+']').click();
+    if(!document.getElementById('moves').textContent.includes('e4'))throw Error('Flat input lost');
     await wait(()=>{mark();return scene.dataset.assets==='royal' && frames>0;});
     stats.loadMs=Math.round(performance.now()-start);
     stats.maxStartupGapMs=Math.round(maxGap);
@@ -92,6 +94,7 @@
     stats.toFlatMs=await wait(()=>document.getElementById('flat-grid').offsetWidth);
     change('view','3d');
     stats.warmMs=await wait(()=>scene.offsetWidth && scene.dataset.assets==='royal');
+    stats.royal=JSON.parse(scene.dataset.royalProfile||'{}');
     stats.done=true;
   }
   run().catch(()=>stats.failed=true).finally(()=>{ gl.clear=clear;hooks.forEach(restore=>restore()); });

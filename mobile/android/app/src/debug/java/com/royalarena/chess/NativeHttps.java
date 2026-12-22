@@ -33,6 +33,7 @@ final class NativeHttps implements MobileApi.Transport {
     static Request.Builder requestBuilder(MobileApi.Request spec) {
         Request.Builder builder=new Request.Builder()
             .header("Accept",mime(spec.op)).header("Accept-Encoding","identity").header("Cache-Control","no-store");
+        if(spec.knownVersion!=null)builder.header("X-Game-Version",spec.knownVersion.toString());
         if(spec.bearer!=null)builder.header("Authorization","Bearer "+spec.bearer);
         if(spec.body!=null)builder.post(new RequestBody(){
             public MediaType contentType(){return MediaType.get("application/json");}
@@ -48,7 +49,7 @@ final class NativeHttps implements MobileApi.Transport {
         Runnable stop=call::cancel;
         cancel.attach(stop);
         try(Response response=call.execute()){
-            int expected=op==MobileApi.Op.CREATE?201:op==MobileApi.Op.LOGOUT?204:200;
+            int expected=op.success();
             if(response.code()!=expected)throw new MobileApi.Failure(response.code());
             MobileApi.check(response.header("Set-Cookie")==null);
             if(expected==204)return;

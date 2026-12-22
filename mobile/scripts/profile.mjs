@@ -17,7 +17,8 @@ export function validateDist(dir) {
   for (const name of files) if(lstatSync(join(dir,name)).isSymbolicLink()) throw Error('Linked asset');
   const html=readFileSync(join(dir,'index.html'),'utf8');
   const refs=[...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map(m=>m[1]);
-  for(const ext of ['.js','.css']) if(!refs.some(x=>x.endsWith(ext))) throw Error('Missing '+ext);
+  if(!refs.some(x=>x.endsWith('.js')))throw Error('Missing .js');
+  if(!refs.some(x=>x.endsWith('.css'))&&!files.some(f=>/^assets[\\/][\w.-]+[.]css$/.test(f)&&statSync(join(dir,f)).size))throw Error('Missing .css');
   for(const ref of refs) {
     if((ref!=='/native-shell.js'&&!/^\/?assets\/[\w.-]+$/.test(ref))||!statSync(join(dir,ref)).size) throw Error('Invalid web asset');
   }

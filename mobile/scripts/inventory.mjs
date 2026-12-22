@@ -5,7 +5,7 @@ import {join} from 'node:path';
 // This is a packaging tripwire. Provenance still requires a separate release review.
 export function verifyPayload(name,bytes) {
   if (/stockfish|\.wasm|\.nnue|(^|\/)engine(\/|$)/i.test(name) ||
-      !/^(?:index\.html|native-shell\.js|native-profile\.json|cordova(?:_plugins)?\.js|court\.webp|assets\/[\w.-]+\.(?:css|js)|models\/royal\/(?:manifest\.json|(?:board|hall|[wb][qkrnbp])\.glb))$/.test(name))
+      !/^(?:index\.html|native-shell\.js|native-profile\.json|cordova(?:_plugins)?\.js|court\.webp|icons\/(?:apple-touch-icon|icon-192|icon-512|maskable-512)\.png|assets\/[\w.-]+\.(?:css|js)|models\/royal\/(?:manifest\.json|(?:board|hall|[wb][qkrnbp])\.glb))$/.test(name))
     throw Error('Unexpected web payload');
   if (bytes.includes(Buffer.from('0061736d01000000','hex')) || bytes.includes('AGFzbQEAAA') ||
       /^(?:1f8b|504b0304|7f454c46|feedfacf|cffaedfe)/.test(bytes.subarray(0,4).toString('hex')) ||

@@ -88,7 +88,7 @@ public class ContractTest {
         assertThrows(IOException.class,()->new Request(Op.LOGIN,null,null,object("email","a","password","z".repeat(17000))));
         for(String invalid:List.of("[]","{}{}","{\"x\":1,\"x\":2}","{'a':3}","{\"x\":true,}"))
             assertThrows(IOException.class,()->parse(invalid.getBytes(UTF_8)));
-        var huge=new MobileApi((r,s,c)->s.chunk(new byte[1048577],1048577));
+        var huge=new MobileApi((r,s,c)->s.chunk(new byte[2097153],2097153));
         assertThrows(IOException.class,()->huge.game(Op.SNAPSHOT,ID,TOKEN,null,new Cancel()));
         var cancelled=new Cancel();cancelled.cancel();
         assertThrows(InterruptedIOException.class,()->huge.game(Op.SNAPSHOT,ID,TOKEN,null,cancelled));

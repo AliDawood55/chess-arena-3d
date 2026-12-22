@@ -8,6 +8,10 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
+    if(project.hasProperty('arenaLive')){
+        sourceSets.androidTest.java.srcDir 'src/liveTest/java'
+        sourceSets.androidTest.assets.srcDir '../../.tools/tls-assets'
+    }
     namespace = "com.royalarena.chess"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
@@ -35,12 +39,14 @@ android {
         debug { applicationIdSuffix ".debug" }
         release {
             minifyEnabled true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
 
 dependencies {
+    debugImplementation "androidx.webkit:webkit:$rootProject.ext.androidxWebkitVersion"
     debugImplementation 'com.squareup.okhttp3:okhttp:5.5.1'
     debugImplementation 'com.google.code.gson:gson:2.15.0'
     implementation fileTree(include: ['*.jar'], dir: 'libs')

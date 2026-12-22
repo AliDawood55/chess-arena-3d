@@ -11,15 +11,58 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 /** Private native protocol. Only the typed operation may select a path or method. */
 final class MobileApi implements NativeSession.Exchange {
     enum Op {
-        LOGIN("auth/login"), REFRESH("auth/refresh"), LOGOUT("auth/logout"),
-        CREATE("games"), REDEEM("invitations/redeem"), SNAPSHOT("games/#"),
-        MOVE("games/#/moves"), PRESS("games/#/clock/press"), RESIGN("games/#/resign"),
-        JOIN("matchmaking/join"), CANCEL("matchmaking/cancel"), STATUS("matchmaking/#"),
-        EVENTS("games/#/events");
-        final String route;
-        Op(String route) { this.route = route; }
-        boolean read() { return this==SNAPSHOT || this==STATUS || this==EVENTS; }
-        boolean auth() { return this==LOGIN || this==REFRESH || this==LOGOUT; }
+        LOGIN("auth/login","auth.login"),
+        REGISTER("auth/register","auth.register"),
+        LOGOUT("auth/logout","auth.logout"),
+        ALL("auth/logout-all","auth.logoutAll"),
+        CHANGE("auth/password/change","auth.changePassword"),
+        RESET("auth/password/reset/request","auth.resetRequest"),
+        CONFIRM("auth/password/reset/confirm","auth.resetConfirm"),
+        VERIFY("auth/email/request","auth.verifyRequest"),
+        EMAIL("auth/email/confirm","auth.verifyConfirm"),
+        DELETE("auth/delete-account","auth.deleteAccount"),
+        ME("me","account.me"),
+        AVATAR("me/avatar","account.avatar"),
+        PROGRESSION("me/progression","account.progression"),
+        BOARDS("me/boards","account.boards"),
+        SELECT("me/boards","account.selectBoard"),
+        LEADERBOARD("leaderboard","account.leaderboard"),
+        LIST("games","games.list"),
+        OPEN("games/open","games.open"),
+        CREATE("games","games.create"),
+        PREVIEW("invitations/preview","games.previewInvite"),
+        REDEEM("invitations/redeem","games.redeemInvite"),
+        SNAPSHOT("games/#","games.snapshot"),
+        PLAYERS("games/#/players","games.players"),
+        MOVE("games/#/moves","games.move"),
+        PRESS("games/#/clock/press","games.pressClock"),
+        RESIGN("games/#/resign","games.resign"),
+        REPORT("games/#/report","games.report"),
+        JOIN("matchmaking/join","queue.join"),
+        CANCEL("matchmaking/cancel","queue.cancel"),
+        STATUS("matchmaking/#","queue.status"),
+        REFRESH("auth/refresh",""),
+        EVENTS("games/#/events","");
+        final String route,name;
+        Op(String route,String name){this.route=route;this.name=name;}
+        static Op named(String name)throws IOException{
+            for(Op op:values())if(!op.name.isEmpty()&&op.name.equals(name))return op;
+            throw new IOException("Unsupported operation");
+        }
+        boolean read(){return switch(this){
+            case ME,PROGRESSION,BOARDS,LEADERBOARD,LIST,OPEN,PLAYERS,SNAPSHOT,STATUS,EVENTS -> true;
+            default -> false;
+        };}
+        boolean auth(){return switch(this){
+            case LOGIN,REGISTER,RESET,CONFIRM,REFRESH,LOGOUT -> true;
+            default -> false;
+        };}
+        int success(){return switch(this){
+            case REGISTER,CREATE -> 201;
+            case RESET,VERIFY,REPORT -> 202;
+            case LOGOUT,ALL,CHANGE,DELETE,CONFIRM -> 204;
+            default -> 200;
+        };}
     }
 
     static final class Failure extends IOException {
@@ -31,13 +74,25 @@ final class MobileApi implements NativeSession.Exchange {
         final Op op;
         final String path, method, bearer;
         final byte[] body;
+        final Integer knownVersion;
         Request(Op op,String id,String access,JsonObject data) throws IOException {
+            this(op,id,access,data,new JsonObject());
+        }
+        Request(Op op,String id,String access,JsonObject data,JsonObject params)throws IOException{
+            String suffix="";
+            if(op==Op.LEADERBOARD){
+                keys(params,"limit","offset");
+                int limit=version(params,"limit"),offset=version(params,"offset");
+                check(limit>=1 && limit<=50 && offset<=10000);
+                suffix="?limit="+limit+"&offset="+offset;
+            }
+            knownVersion=op==Op.SNAPSHOT && params.has("knownVersion")?version(params,"knownVersion"):null;
             check(op.route.contains("#") ? uuid(id) : id==null);
             check(op.auth() ? access==null : access!=null && access.matches("ma_[a-f0-9]{64}"));
             check(op.read()==(data==null));
             this.op=op;
             method=op.read()?"GET":"POST";
-            path="/api/v1/mobile/"+op.route.replace("#",id==null?"":id);
+            path="/api/v1/mobile/"+op.route.replace("#",id==null?"":id)+suffix;
             bearer=access;
             if(data!=null) validateBody(op,data);
             body=data==null?null:data.toString().getBytes(UTF_8);
@@ -99,7 +154,22 @@ final class MobileApi implements NativeSession.Exchange {
         switch(op){
             case LOGIN -> { keys(o,"email","password");text(o,"email");text(o,"password"); }
             case REFRESH,LOGOUT -> { keys(o,"refreshToken");check(text(o,"refreshToken").matches("mr_[a-f0-9]{64}")); }
-            case REDEEM -> { keys(o,"token");check(text(o,"token").matches("[a-f0-9]{64}")); }
+            case REGISTER -> {keys(o,"username","email","password");text(o,"username");text(o,"email");text(o,"password");}
+            case ALL,VERIFY -> keys(o);
+            case CHANGE -> {keys(o,"currentPassword","newPassword");text(o,"currentPassword");text(o,"newPassword");}
+            case DELETE -> {keys(o,"currentPassword","confirm");text(o,"currentPassword");check(text(o,"confirm").equals("DELETE"));}
+            case RESET -> {keys(o,"email");text(o,"email");}
+            case CONFIRM -> {keys(o,"token","newPassword");text(o,"newPassword");check(text(o,"token").matches("[a-f0-9]{64}"));}
+            case SELECT -> {keys(o,"boardId");check(text(o,"boardId").matches("[a-z-]{1,64}"));}
+            case REPORT -> {keys(o,"reason");check(text(o,"reason").matches("engine_assistance|rating_manipulation|other_fair_play"));}
+            case AVATAR -> {
+                keys(o,"avatar");
+                if(!o.get("avatar").isJsonNull()){
+                    String jpg=text(o,"avatar");
+                    check(jpg.length()<=11000 && jpg.matches("data:image/jpeg;base64,[a-zA-Z0-9+/]+={0,2}"));
+                }
+            }
+            case PREVIEW,EMAIL,REDEEM -> { keys(o,"token");check(text(o,"token").matches("[a-f0-9]{64}")); }
             case JOIN -> { keys(o,"requestId","competition","timeControl");queueFields(o);check(uuid(text(o,"requestId"))); }
             case CANCEL -> { keys(o,"requestId");check(uuid(text(o,"requestId"))); }
             case CREATE -> {
@@ -119,13 +189,18 @@ final class MobileApi implements NativeSession.Exchange {
     }
     // Reject malformed UTF-8, duplicate properties, deep nesting and trailing values.
     static JsonObject parse(byte[] raw) throws IOException {
+        JsonElement element=decode(raw);
+        check(element.isJsonObject());
+        return element.getAsJsonObject();
+    }
+    static JsonElement decode(byte[] raw)throws IOException {
         try {
             String json=UTF_8.newDecoder().decode(ByteBuffer.wrap(raw)).toString();
             JsonReader reader=new JsonReader(new StringReader(json));
             reader.setStrictness(Strictness.STRICT);
             JsonElement result=value(reader,0);
-            check(reader.peek()==JsonToken.END_DOCUMENT && result.isJsonObject());
-            return result.getAsJsonObject();
+            check(reader.peek()==JsonToken.END_DOCUMENT);
+            return result;
         } catch(Exception invalid) { throw new IOException("Invalid JSON"); }
     }
     private static JsonElement value(JsonReader in,int depth) throws IOException {
@@ -144,21 +219,30 @@ final class MobileApi implements NativeSession.Exchange {
             default -> { return JsonParser.parseReader(in); }
         }
     }
-    private JsonObject send(Request request,Cancel cancel) throws IOException {
+    JsonElement fetch(Request request,Cancel cancel) throws IOException {
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
         cancel.checkActive();
         transport.execute(request,(b,n)->{
             cancel.checkActive();
-            check(n>=0 && n<=b.length && n<=1048576-bytes.size());
+            check(n>=0 && n<=b.length && n<=2097152-bytes.size());
             bytes.write(b,0,n);
         },cancel);
         cancel.checkActive();
-        if(request.op==Op.LOGOUT){check(bytes.size()==0);return new JsonObject();}
-        return parse(bytes.toByteArray());
+        if(request.op.success()==204){check(bytes.size()==0);return JsonNull.INSTANCE;}
+        return decode(bytes.toByteArray());
+    }
+    JsonObject send(Request request,Cancel cancel)throws IOException{
+        var body=fetch(request,cancel);
+        if(request.op.success()==204)return new JsonObject();
+        check(body.isJsonObject());return body.getAsJsonObject();
     }
     JsonObject game(Op op,String id,String access,JsonObject data,Cancel cancel) throws IOException {
         check(!op.auth() && op!=Op.EVENTS);
-        JsonObject o=send(new Request(op,id,access,data),cancel);
+        return game(new Request(op,id,access,data),id,data,cancel);
+    }
+    JsonObject game(Request request,String id,JsonObject data,Cancel cancel)throws IOException{
+        Op op=request.op;
+        JsonObject o=send(request,cancel);
         if(op==Op.STATUS || op==Op.JOIN || op==Op.CANCEL){
             keys(o,"requestId","state","timeControl","competition","expiresAt","gameId");
             check(text(o,"requestId").equals(id==null?text(data,"requestId"):id));
@@ -178,7 +262,13 @@ final class MobileApi implements NativeSession.Exchange {
             check(uuid(text(g,"id")) && (id==null || id.equals(text(g,"id"))));
             version(g,"version");
             check(text(g,"state").matches("active|waiting|finished") && text(g,"myColor").matches("w|b"));
-            text(g,"fen");text(g,"initialFen");
+            text(g,"fen");
+            if(g.has("unchanged")){
+                check(op==Op.SNAPSHOT && request.knownVersion!=null && version(g,"version")==request.knownVersion
+                    && new JsonPrimitive(true).equals(g.get("unchanged")));
+                return o;
+            }
+            text(g,"initialFen");
             check(g.has("moves") && g.get("moves").isJsonArray());
             for(JsonElement move:g.getAsJsonArray("moves")){
                 check(move.isJsonObject());JsonObject m=move.getAsJsonObject();
@@ -194,11 +284,15 @@ final class MobileApi implements NativeSession.Exchange {
         transport.execute(new Request(Op.EVENTS,game,access,null),sink,cancel);
     }
     private NativeSession.Rotation issue(Op op,JsonObject input) throws IOException {
-        JsonObject o=send(new Request(op,null,null,input),new Cancel());
-        if(op==Op.LOGIN){
+        return issue(op,input,new Cancel(),new JsonObject());
+    }
+    NativeSession.Rotation issue(Op op,JsonObject input,Cancel cancel,JsonObject profile)throws IOException{
+        JsonObject o=send(new Request(op,null,null,input),cancel);
+        if(op==Op.LOGIN||op==Op.REGISTER){
             JsonElement u=o.remove("user");
             check(u!=null && u.isJsonObject() && uuid(text(u.getAsJsonObject(),"id")));
             text(u.getAsJsonObject(),"email");text(u.getAsJsonObject(),"username");
+            u.getAsJsonObject().entrySet().forEach(e->profile.add(e.getKey(),e.getValue()));
         }
         keys(o,"sessionId","accessToken","refreshToken","accessExpiresAt","refreshExpiresAt","absoluteExpiresAt");
         String proof=text(o,"refreshToken"), token=text(o,"accessToken");

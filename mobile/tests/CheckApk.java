@@ -29,7 +29,7 @@ class CheckApk {
                         throw new IOException("Possible embedded engine");
                     if(path.startsWith(web)){
                         String asset=path.substring(web.length());
-                        if(!asset.matches("index[.]html|court[.]webp|native-profile[.]json|native-shell[.]js|cordova(_plugins)?[.]js|assets/[a-zA-Z0-9_.-]+[.](js|css)|models/royal/(manifest[.]json|(board|hall|[wb][qrbknp])[.]glb)"))
+                        if(!asset.matches("index[.]html|court[.]webp|icons/(apple-touch-icon|icon-192|icon-512|maskable-512)[.]png|native-profile[.]json|native-shell[.]js|cordova(_plugins)?[.]js|assets/[a-zA-Z0-9_.-]+[.](js|css)|models/royal/(manifest[.]json|(board|hall|[wb][qrbknp])[.]glb)"))
                             throw new IOException("Unreviewed web file");
                         if(body.startsWith("PK\3\4")||body.startsWith("\037\213")||body.startsWith("\177ELF"))
                             throw new IOException("Unexpected packed asset");

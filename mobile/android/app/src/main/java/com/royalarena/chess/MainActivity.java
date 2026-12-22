@@ -15,6 +15,14 @@ import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     private WebView staging;
+    // No registration in the application. Instrumentation can attach before a single reload.
+    interface DocumentObserver {
+        void started();
+        void visible(boolean active);
+        void close();
+    }
+    DocumentObserver observer;
+
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -60,6 +68,10 @@ public class MainActivity extends BridgeActivity {
         super.load();
         restrict(bridge.getWebView());
         bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
+            @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){
+                if(observer!=null)observer.started();
+                super.onPageStarted(view,url,icon);
+            }
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 // Never resubmit an action or reload the failed page in a crash loop.
                 finish();
@@ -139,11 +151,13 @@ public class MainActivity extends BridgeActivity {
 
     @Override public void onPause() {
         if (staging != null) staging.onPause();
+        if(observer!=null)observer.visible(false);
         super.onPause();
     }
 
     @Override public void onResume() {
         super.onResume();
+        if(observer!=null)observer.visible(true);
         if (staging != null) staging.onResume();
     }
 
@@ -152,6 +166,7 @@ public class MainActivity extends BridgeActivity {
             ((android.view.ViewGroup) staging.getParent()).removeView(staging);
             staging.destroy();
         }
+        if(observer!=null)observer.close();
         super.onDestroy();
     }
 }

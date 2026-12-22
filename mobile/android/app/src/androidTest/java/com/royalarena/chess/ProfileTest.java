@@ -40,6 +40,7 @@ public class ProfileTest {
                 assertTrue(stats.toString(),android.os.SystemClock.elapsedRealtime()<end);
             } while(!stats.optBoolean("done"));
             stats.put("activityReadyMs",ready);
+            stats.put("pssKiB",android.os.Debug.getPss());
             Bundle report=new Bundle();
             report.putString("stream","RoyalProfile "+stats+"\n");
             runner.sendStatus(0,report);

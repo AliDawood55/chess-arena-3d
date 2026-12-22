@@ -42,6 +42,13 @@ final class NativeSession {
         this.worker = worker;
     }
 
+    synchronized void restore(Access access) {
+        if(closed || pending!=null || cached!=null)throw new IllegalStateException();
+        cached=access;
+        active=true;
+        online=true;
+    }
+
     synchronized void availability(boolean active, boolean online) {
         this.active=active;
         this.online=online;
