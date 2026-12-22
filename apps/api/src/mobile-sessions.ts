@@ -104,3 +104,25 @@ export class MobileSessions {
   });
  }
 }
+
+// Internal transaction guard for game mutations. Caller must already be in
+// the game transaction, after locking the member-scoped game row.
+// Never authorize a caller-supplied user ID without the matching proof.
+export async function requireMobileGameSession(client:PoolClient,userId:string,accessToken:unknown){
+ if(typeof accessToken!=='string'||!accessPattern.test(accessToken))throw denied();
+ const {rows}=await client.query<{id:string}>(`
+  SELECT id FROM mobile_sessions
+  WHERE user_id=$1 AND access_hash=$2
+  AND access_expires_at>clock_timestamp() AND idle_expires_at>clock_timestamp()
+  AND absolute_expires_at>clock_timestamp()
+  FOR SHARE
+ `,[userId,hash(accessToken)]);
+ if(!rows[0])throw denied();
+ // Re-evaluate time after a potentially blocking lock acquisition.
+ const live=await client.query(`
+  SELECT id FROM mobile_sessions WHERE id=$1 AND access_hash=$2
+  AND access_expires_at>clock_timestamp() AND idle_expires_at>clock_timestamp()
+  AND absolute_expires_at>clock_timestamp()
+ `,[rows[0].id,hash(accessToken)]);
+ if(live.rowCount!==1)throw denied();
+}
