@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {timeControls,searchRemainingMs,formatSearchRemaining,classifySearchError,searchHints,prioritizeRecentGames} from '../../apps/web/src/experience-journey.js';
+import {timeControls,searchRemainingMs,formatSearchRemaining,classifySearchError,searchHints,prioritizeRecentGames,searchAction} from '../../apps/web/src/experience-journey.js';
 import {journeyArabic} from '../../apps/web/src/experience-journey-arabic.js';
 test('journey time controls match the supported queue presets',()=>{
  assert.deepEqual(Object.keys(timeControls),['3+2','5+3','10+5','15+10']);
@@ -34,4 +34,15 @@ test('active and pending matches precede completed history without disturbing re
  const games=[{id:1,state:'finished'},{id:2,state:'waiting'},{id:3,state:'active'},{id:4,state:'finished'},{id:5,state:'active'},null,{id:6,state:'unknown'}];
  assert.deepEqual(prioritizeRecentGames(games).map(g=>g.id),[3,5,2,1]);
  assert.equal(games[0].id,1);
+});
+
+test('restored tickets and elapsed searches are read-only until a server result',()=>{
+ const record={admissionUntil:120000,deadline:null,finalCheckUntil:null};
+ assert.equal(searchAction(record,0),'join');
+ assert.equal(searchAction({...record,restoring:true},0),'status');
+ assert.equal(searchAction({...record,deadline:40000},39999),'join');
+ assert.equal(searchAction({...record,deadline:40000},40000),'status');
+ assert.equal(searchAction(record,120000),'status');
+ assert.equal(searchAction({...record,finalCheckUntil:150000},5000),'status');
+ assert.equal(searchAction({...record,cancelling:true,restoring:true},120000),'cancel');
 });

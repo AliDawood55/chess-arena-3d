@@ -2,8 +2,9 @@ import {t,errorKey} from './i18n.js';
 import { loadProgression, clearProgression } from './progression.js';
 import {paintAvatar,prepareAvatar} from './avatars.js';
 import {createAccountSecurity,takeAccountLink} from './experience-journey-account.js';
-const accountLink=takeAccountLink();
+let accountLink=takeAccountLink();
 let pendingVerification=accountLink?.kind==='verify-email'?accountLink.token:null;
+if(pendingVerification)accountLink=null;
 let security;
 const $=id=>document.getElementById(id);
 let mode='login',user=null,busy=false,epoch=0,avatarBusy=false,verifyBusy=false;
@@ -133,7 +134,7 @@ $('auth-close').addEventListener('click',()=>$('account-dialog').close());
 $('account-dialog').addEventListener('cancel',event=>{if(busy)event.preventDefault();});
 $('account-dialog').addEventListener('close',()=>{if(!$('account-dialog').open){$('password').value='';error();if(!user)pendingVerification=null;}});
 $('account-form').addEventListener('submit',async event=>{
-  event.preventDefault();if(busy)return;
+  event.preventDefault();if(busy||security?.isBusy())return;
   const body={email:$('email').value,password:$('password').value};
   if(mode==='register')body.username=$('username').value;
   const current=++epoch;setBusy(true);error();
@@ -146,13 +147,13 @@ $('profile').addEventListener('click',()=>{
   if(pendingVerification){if(!user.emailVerified){$('verify-token').value=pendingVerification;$('verify-token').focus();}pendingVerification=null;}
 });
 $('sign-out').addEventListener('click',async()=>{
-  if(busy)return;const current=++epoch;setBusy(true);
+  if(busy||security?.isBusy())return;const current=++epoch;setBusy(true);
   try{await request('/auth/logout','POST');if(current===epoch)showAccount(null);}
   catch{if(current===epoch){accountMessage='Could not sign out. Please try again.';describeAccount();}}
   finally{setBusy(false);}
 });
 $('logout-all').addEventListener('click',async()=>{
-  if(!user||busy||!confirm(t('Sign out of every session, including this device?')))return;
+  if(!user||busy||security?.isBusy()||!confirm(t('Sign out of every session, including this device?')))return;
   const current=++epoch;
   setBusy(true);
   $('logout-error').textContent='';
@@ -175,7 +176,8 @@ security=createAccountSecurity({
 });
 const initial=epoch;
 request('/me').then(profile=>{if(initial===epoch)showAccount(profile);}).catch(e=>{if(initial===epoch)showAccount(null,e.status===401?undefined:'Account service unavailable · local play still available.');}).finally(()=>{
- if(initial!==epoch)return;
- if(accountLink?.kind==='reset-password')security.openReset(accountLink.token);
+ const link=accountLink;accountLink=null;
+ if(initial!==epoch){pendingVerification=null;return;}
+ if(link?.kind==='reset-password')security.openReset(link.token);
  else if(pendingVerification){if(user)$('profile').click();else open('login');}
 });

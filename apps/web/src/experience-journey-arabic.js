@@ -54,5 +54,9 @@ export const journeyArabic = {
   "Current password is incorrect or your session expired. Sign in again if necessary.": "كلمة المرور الحالية غير صحيحة أو انتهت جلستك. سجّل الدخول مجددًا عند الحاجة.",
   "The change result could not be confirmed. Try signing in with your new password before repeating the change.": "تعذر تأكيد نتيجة التغيير. جرّب تسجيل الدخول بكلمة المرور الجديدة قبل تكرار العملية.",
   "Could not change your password. Please try again.": "تعذر تغيير كلمة المرور. حاول مجددًا.",
-  "Choose a different new password": "اختر كلمة مرور جديدة مختلفة"
+  "Choose a different new password": "اختر كلمة مرور جديدة مختلفة",
+  "Checking your previous search before resuming it.": "جارٍ التحقق من بحثك السابق قبل استئنافه.",
+  "Checking the final search result. No new search will be started.": "جارٍ التحقق من نتيجة البحث النهائية. لن يبدأ بحث جديد.",
+  "Your previous search could not be recovered. Start a new search when you are ready.": "تعذر استعادة بحثك السابق. ابدأ بحثًا جديدًا عندما تكون جاهزًا.",
+  "The final result could not be confirmed. Check recent games before starting a new search.": "تعذر تأكيد النتيجة النهائية. تحقق من مبارياتك الأخيرة قبل بدء بحث جديد."
 };

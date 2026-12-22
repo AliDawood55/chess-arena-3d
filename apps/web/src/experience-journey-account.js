@@ -19,7 +19,7 @@ function button(id,key,submit=false){
  return {node,key};
 }
 export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,onReset,onReturnToLogin}){
- let busy=false,resetMode='request',resetNotice='',changeNotice='',resetFinished=false,changeFinished=false;
+ let busy=false,resetMode='request',resetNotice='',changeNotice='',resetFinished=false,changeFinished=false,registering=false,accountBusy=false;
  const texts=[];
  function bind(node,key){texts.push({node,key});node.textContent=t(key);}
  function addButton(parent,id,key,submit=false){
@@ -70,6 +70,7 @@ export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,o
  function clearReset(){requestForm.reset();confirmForm.reset();resetNotice='';resetMode='request';resetFinished=false;}
  function clearChange(){changeForm.reset();changeNotice='';changeFinished=false;}
  function paint(){
+  launchReset.hidden=registering;launchReset.disabled=accountBusy||busy;launchChange.disabled=!getUser()||accountBusy||busy;
   requestForm.hidden=resetMode!=='request'||resetFinished;
   confirmForm.hidden=resetMode!=='confirm'||resetFinished;
   changeForm.hidden=changeFinished;
@@ -87,7 +88,7 @@ export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,o
   resetClose.textContent=t(resetFinished?'Return to sign in':'Close');
  }
  function openReset(token=''){
-  if(busy||isAccountBusy()||reset.dialog.open)return;
+  if(busy||isAccountBusy()||reset.dialog.open||change.dialog.open)return;
   clearReset();
   if(tokenPattern.test(token)){resetMode='confirm';resetToken.value=token;}
   else resetEmail.value=$('email').value;
@@ -95,7 +96,7 @@ export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,o
   (resetMode==='confirm'?resetPassword:resetEmail).focus();
  }
  function openChange(){
-  if(!getUser()||busy||isAccountBusy()||change.dialog.open)return;
+  if(!getUser()||busy||isAccountBusy()||change.dialog.open||reset.dialog.open)return;
   clearChange();change.dialog.showModal();paint();oldPassword.focus();
  }
  launchReset.addEventListener('click',()=>openReset());
@@ -108,7 +109,7 @@ export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,o
  reset.dialog.addEventListener('close',()=>{
   if(reset.dialog.open)return;
   const finished=resetFinished;clearReset();paint();
-  if(finished)onReturnToLogin();
+  if(finished||!getUser()&&!$('account-dialog').open)onReturnToLogin();
  });
  change.dialog.addEventListener('close',()=>{if(!change.dialog.open){clearChange();paint();}});
  function failure(error,fallback){
@@ -162,5 +163,5 @@ export function createAccountSecurity({request,getUser,isAccountBusy,onChanged,o
  });
  window.addEventListener('arena:language',()=>{for(const {node,key} of texts)node.textContent=t(key);paint();});
  paint();
- return {openReset,isBusy:()=>busy,describe({registering,accountBusy}){launchReset.hidden=registering;launchReset.disabled=accountBusy||busy;launchChange.disabled=!getUser()||accountBusy||busy;}};
+ return {openReset,isBusy:()=>busy,describe(next){registering=!!next.registering;accountBusy=!!next.accountBusy;paint();}};
 }

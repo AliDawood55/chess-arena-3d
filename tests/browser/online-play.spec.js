@@ -115,7 +115,9 @@ test('cancel search and reload do not silently create a replacement search',asyn
   const waiting=page.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/join')&&r.status()===200);
   await page.locator('#play-online').click();
   const ticket=await (await waiting).json();expect(ticket.state).toBe('waiting');
+  const restored=page.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/'+ticket.requestId)&&r.request().method()==='GET'&&r.status()===200);
   await page.reload();
+  await restored;
   await expect(page.locator('#online-search-dialog')).toBeVisible();
   await page.locator('#search-cancel').click();
   await expect(page.locator('#online-search-status')).toHaveText('Search cancelled.');
@@ -126,5 +128,65 @@ test('cancel search and reload do not silently create a replacement search',asyn
   await page.reload();
   await expect(page.locator('#online-search-dialog')).toBeHidden();
   await expect(page.locator('#dashboard')).toBeVisible();
+  // A stale ticket in session storage must never create a new queue entry.
+  const me=await (await context.request.get(origin+'/api/v1/me')).json();
+  const missingId=randomUUID();
+  await page.evaluate(({owner,id})=>sessionStorage.setItem('arena.public-search.v1',JSON.stringify({owner,id,preset:'3+2',competition:'casual',cancelling:false})),{owner:me.id,id:missingId});
+  const missing=page.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/'+missingId)&&r.status()===404);
+  await page.reload();await missing;
+  await expect(page.locator('#online-search-dialog')).toHaveAttribute('data-search-phase','missing');
+  await expect(page.locator('#search-action-hint')).toContainText('previous search could not be recovered');
+  await page.locator('#search-cancel').click();
+  await expect(page.locator('#online-search-dialog')).toBeHidden();
+  expect((await context.request.get(origin+'/api/v1/matchmaking/'+missingId)).status()).toBe(404);
+
+  // Exercise real credential rotation on the same disposable account.
+  const oldCookie=(await context.cookies(origin)).filter(cookie=>cookie.httpOnly).map(cookie=>cookie.name+'='+cookie.value).join('; ');
+  expect(oldCookie.length>0).toBe(true);
+  await page.locator('#lobby-profile').click();
+  await page.locator('#account-change-password').click();
+  await expect(page.locator('#account-change-dialog')).toBeVisible();
+  const newPassword='disposable-browser-rotated-456';
+  await page.locator('#account-current-password').fill(user.password);
+  await page.locator('#account-new-password').fill(newPassword);
+  await page.locator('#account-repeat-password').fill('different-browser-password-789');
+  await page.locator('#account-change-submit').click();
+  await expect(page.locator('#account-change-dialog-status')).toHaveText('New passwords do not match.');
+  await page.locator('#account-repeat-password').fill(newPassword);
+  const rotated=page.waitForResponse(r=>r.url().endsWith('/api/v1/auth/password/change')&&r.status()===200);
+  await page.locator('#account-change-submit').click();await rotated;
+  await expect(page.locator('#account-change-dialog-status')).toHaveText('Password changed. Your other sessions were signed out.');
+  expect((await context.request.get(origin+'/api/v1/me')).status()).toBe(200);
+  expect((await fetch(origin+'/api/v1/me',{headers:{Cookie:oldCookie}})).status).toBe(401);
+  await expect(page.locator('#account-current-password')).toHaveValue('');
+  await page.locator('#account-change-close').click();
+  await expect(page.locator('#account-change-password')).toBeEnabled();
+  await page.locator('#profile-dialog').press('Escape');
+  await page.locator('#sign-out').click();
+  await expect(page.locator('#account-name')).toHaveText('Guest player');
+  await page.locator('#sign-in').click();
+  await page.locator('#account-forgot-password').click();
+  await expect(page.locator('#account-reset-request-form')).toBeVisible();
+  await page.locator('#account-reset-use-token').click();
+  await expect(page.locator('#account-reset-confirm-form')).toBeVisible();
+  await page.locator('#account-reset-close').click();
+  await expect(page.locator('#account-dialog')).toBeVisible();
+  await page.locator('#email').fill(user.email);
+  await page.locator('#password').fill(newPassword);
+  await page.locator('#auth-submit').click();
+  await expect(page.locator('#account-name')).toHaveText(user.username);
+  await page.locator('#sign-out').click();
+  await expect(page.locator('#account-name')).toHaveText('Guest player');
+
+  // A canonical fragment only prefills a token; it never auto-confirms.
+  const proof='0'.repeat(64);let automaticConfirms=0;
+  page.on('request',r=>{if(r.url().endsWith('/api/v1/auth/password/reset/confirm'))automaticConfirms++;});
+  await page.goto('about:blank');await page.goto(origin+'/#reset-password='+proof);
+  await expect(page.locator('#account-reset-dialog')).toBeVisible();
+  await expect(page.locator('#account-reset-token')).toHaveValue(proof);
+  expect(await page.evaluate(()=>location.hash)).toBe('');
+  await page.locator('#account-reset-close').click();
+  await expect(page.locator('#account-reset-token')).toHaveValue('');
+  expect(automaticConfirms).toBe(0);
  }finally{await context.close();}
 });

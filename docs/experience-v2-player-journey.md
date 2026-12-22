@@ -68,8 +68,34 @@ and rate-limit responses. In-flight form values cannot be edited, and
 no password storage is added. Localize already-open result copy when the
 language changes, without reopening the dialog.
 
+## Increment 3: account security and bounded search recovery
+Expose existing password-change, reset-request and reset-confirm APIs
+through generated account dialogs. Confirm the replacement password,
+block duplicate submission, clear password inputs, retain generic reset
+request messaging and report an ambiguous response without automatically
+replaying the mutation. Canonical account fragments prefill only; remove
+the recognized fragment from the address bar and require an explicit
+confirmation. Tokens remain in memory/form fields only and clear on close.
+Password reset does not log the user in. No new backend access or email
+transport; real email delivery remains outside scope and the UI says so.
+
+Generated #account-forgot-password, #account-change-password,
+#account-reset-dialog and #account-change-dialog use the existing
+.auth-dialog and .auth-field conventions. Codex must not duplicate them;
+review layout during integration. Tests reuse an existing disposable
+account for real password rotation, old-cookie revocation, new login,
+local confirmation validation and fragment handling without auto-submit.
+
+On reload, GET the old authenticated search ticket before allowing a
+heartbeat. A missing ticket is terminal and requires explicit retry;
+never recreate it automatically. At the confirmed lease deadline or
+initial two-minute admission limit, switch to read-only status checks
+with a 30-second final-check budget. Cancel remains a server mutation
+using the same ticket ID; ambiguous outcomes direct users to recent
+games. The real-browser regression verifies reload and missing-ticket
+behavior without additional account registration.
+
 ## Further player-journey increments
-- Email/recovery flow review; real email delivery remains outside scope.
 - Ranked eligibility and saved-game discoverability integration with
   Codex layout, including no fake availability.
 - Review post-match navigation and error recovery with the visual branch.

@@ -1,12 +1,13 @@
 import {t} from './i18n.js';
 import {paintAvatar} from './avatars.js';
-import {timeControls,searchRemainingMs,formatSearchRemaining,searchHints,classifySearchError} from './experience-journey.js';
+import {timeControls,searchRemainingMs,formatSearchRemaining,searchHints,classifySearchError,searchAction,searchLeaseMs} from './experience-journey.js';
 const $=id=>document.getElementById(id);
 const storageKey='arena.public-search.v1';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const presets=Object.keys(timeControls);
 async function request(action,record){
- const response=await fetch('/api/v1/matchmaking/'+action,{method:'POST',credentials:'same-origin',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({requestId:record.id,timeControl:record.preset,competition:record.competition}),signal:AbortSignal.timeout(8000)});
+ const status=action==='status';
+ const response=await fetch('/api/v1/matchmaking/'+(status?encodeURIComponent(record.id):action),{method:status?'GET':'POST',credentials:'same-origin',headers:{Accept:'application/json',...(status?{}:{'Content-Type':'application/json'})},...(status?{}:{body:JSON.stringify({requestId:record.id,timeControl:record.preset,competition:record.competition})}),signal:AbortSignal.timeout(8000)});
  if(!response.ok){const data=await response.json().catch(()=>null);const error=Error('Search unavailable');error.status=response.status;error.key=data?.message;throw error;}
  if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Search unavailable');
  const data=await response.json();
@@ -63,11 +64,17 @@ export function createPublicSearch({onMatch}){
  }
  async function tick(record){
   if(active!==record||record.busy)return;
-  const cancelling=record.cancelling;record.busy=true;
+  const cancelling=record.cancelling,now=performance.now();
+  const action=searchAction(record,now);
+  if(action==='status'&&!record.restoring&&record.finalCheckUntil===null)record.finalCheckUntil=now+30000;
+  if(record.finalCheckUntil!==null&&now>=record.finalCheckUntil&&!cancelling){finish('Search unavailable. Check your connection or recent games.',true,'unknown');return;}
+  record.busy=true;
+  let immediate=false;
   try{
-   const {data:result,remainingMs}=await request(cancelling?'cancel':'join',record);
+   const {data:result,remainingMs}=await request(action,record);
    if(active!==record)return;
    record.failures=0;
+   const wasRestoring=record.restoring;record.restoring=false;
    if(remainingMs!==null){
     const confirmed=performance.now()+remainingMs;
     // A retry never extends a confirmed server lease. Use monotonic time
@@ -80,9 +87,11 @@ export function createPublicSearch({onMatch}){
    if(result.state==='cancelled'||result.state==='expired'){
     finish(result.state==='cancelled'?'Search cancelled.':'No opponent found. You can search again.',true,result.state);return;
    }
-   setMessage(record.cancelling?'Cancelling search…':'Searching for a real opponent…',record.cancelling?'cancelling':'waiting');
+   if(action==='status'&&wasRestoring&&!record.cancelling&&searchAction(record,performance.now())==='join')immediate=true;
+   setMessage(record.cancelling?'Cancelling search…':'Searching for a real opponent…',record.cancelling?'cancelling':action==='status'&&!wasRestoring?'checking':'waiting');
   }catch(error){
    if(active!==record)return;
+   if(action==='status'&&error.status===404){finish('Search unavailable. Check your connection or recent games.',true,'missing');return;}
    const outcome=classifySearchError(error.status,error.key);
    if(error.status===401){finish('Sign in again to search.',false,outcome.phase);return;}
    if(error.status===403){finish(['Verify your email to play ranked.','Ranked access is temporarily restricted.'].includes(error.key)?error.key:'Ranked matchmaking is not open yet.',false,outcome.phase);return;}
@@ -91,17 +100,18 @@ export function createPublicSearch({onMatch}){
    }
    record.failures=Math.min(3,record.failures+1);
    if(record.cancelling&&record.failures>=3){finish('Search unavailable. Check your connection or recent games.',false,'cancelUnknown');return;}
+   if(record.restoring&&performance.now()>=record.admissionUntil){finish('Search unavailable. Check your connection or recent games.',true,'unknown');return;}
    setMessage('Connection interrupted. Retrying search…',outcome.phase);
   }finally{
    record.busy=false;
-   if(active===record)schedule(record,record.cancelling&&!cancelling?0:Math.min(8000,3000+record.failures*1500));
+   if(active===record)schedule(record,immediate||record.cancelling&&!cancelling?0:Math.min(8000,3000+record.failures*1500));
   }
  }
  function start(preset,competition='casual',restore=null){
   if(!account?.signedIn||!account.id||active||!presets.includes(preset)||!['casual','ranked'].includes(competition))return false;
   lastPreset=preset;lastCompetition=competition;terminal=false;
-  active={owner:account.id,id:restore?.id||crypto.randomUUID(),preset,competition,cancelling:!!restore?.cancelling,busy:false,failures:0,deadline:null};
-  persist();setMessage(active.cancelling?'Cancelling search…':'Searching for a real opponent…',active.cancelling?'cancelling':'connecting');
+  active={owner:account.id,id:restore?.id||crypto.randomUUID(),preset,competition,cancelling:!!restore?.cancelling,busy:false,failures:0,deadline:null,restoring:!!restore,admissionUntil:performance.now()+searchLeaseMs,finalCheckUntil:null};
+  persist();setMessage(active.cancelling?'Cancelling search…':'Searching for a real opponent…',active.cancelling?'cancelling':active.restoring?'restoring':'connecting');
   displayTimer=setInterval(paintCountdown,1000);
   if(!dialog.open)dialog.showModal();
   void tick(active);return true;
