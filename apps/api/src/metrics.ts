@@ -32,7 +32,7 @@ const routes:ReadonlyArray<readonly [string,RegExp]>=[
  ['invitation_preview',/^POST \/api\/v1\/invitations\/preview\/?$/i],
  ['invitation_redeem',/^POST \/api\/v1\/invitations\/redeem\/?$/],
  ['game_snapshot',/^GET \/api\/v1\/games\/[a-f0-9-]{36}\/?$/i],
- ['game_events',/^GET \/api\/v1\/games\/[a-f0-9-]{36}\/events\/?$/i],
+ ['game_events',/^GET \/api\/v1\/(?:mobile\/)?games\/[a-f0-9-]{36}\/events\/?$/i],
  ['game_move',/^POST \/api\/v1\/games\/[a-f0-9-]{36}\/moves\/?$/i],
  ['game_clock',/^POST \/api\/v1\/games\/[a-f0-9-]{36}\/clock\/press\/?$/i],
  ['game_resign',/^POST \/api\/v1\/games\/[a-f0-9-]{36}\/resign\/?$/i],

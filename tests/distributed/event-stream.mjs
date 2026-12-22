@@ -2,13 +2,13 @@
 // every stream is explicitly cancelled by its caller, including on failure.
 import assert from 'node:assert/strict';
 
-export async function openEvents(url,cookie,{connectTimeout=10000}={}){
+export async function openEvents(url,cookie,{connectTimeout=10000,headers={}}={}){
  const controller=new AbortController();
  const lifetime=setTimeout(()=>controller.abort(),60000);
  const connecting=setTimeout(()=>controller.abort(),connectTimeout);
  let response;
  try{
-  response=await fetch(url,{headers:{Accept:'text/event-stream',Cookie:cookie},signal:controller.signal});
+  response=await fetch(url,{headers:{Accept:'text/event-stream',...(cookie?{Cookie:cookie}:{}),...headers},signal:controller.signal});
   if(response.status!==200){
    const error=new Error('Event stream status '+response.status);error.status=response.status;throw error;
   }

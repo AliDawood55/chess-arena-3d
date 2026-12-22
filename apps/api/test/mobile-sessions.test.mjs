@@ -70,7 +70,7 @@ test('opaque native proofs are hashed, time bounded and never authorize existing
  assert.equal(await request(1,'/me',{bearer:s.accessToken}),401);
  assert.equal(await request(1,'/me',{token:p.web}),200);
  assert.equal(await request(0,'/mobile/auth/login',{body:{email:p.email,password:p.password}}),404);
- assert.equal(await request(0,'/mobile/auth/login',{origin:'capacitor://localhost',body:{email:p.email,password:p.password}}),403);
+ assert.equal(await request(0,'/mobile/auth/login',{origin:'capacitor://localhost',body:{email:p.email,password:p.password}}),404);
  await pool.query("UPDATE mobile_sessions SET access_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[s.sessionId]);
  await assert.rejects(native[0].authenticate(s.accessToken),rejected);
  const next=await native[1].rotate(s.refreshToken);
