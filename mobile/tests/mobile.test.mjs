@@ -36,6 +36,7 @@ test('incomplete and external bundles are refused, releases always fail closed',
 test('back dismisses an open modal, otherwise asks the OS to background without a move',()=>{
   const window=new EventTarget(),document=new EventTarget();
   let closed=false,dialog={requestClose(){closed=true;}};
+  document.getElementById=()=>null;
   document.querySelector=()=>dialog;
   vm.runInNewContext(read('scripts/native-shell.js'),{window,document,Event,CustomEvent,navigator:{onLine:false}});
   const back=()=>window.dispatchEvent(new Event('arena:back',{cancelable:true}));
@@ -59,4 +60,44 @@ test('native release and backup protections stay in source',()=>{
   assert.match(read('android/app/src/main/AndroidManifest.xml'),/allowBackup="false"/);
   assert.match(read('ios/App/App/RefreshVault.swift'),/kSecAttrAccessibleWhenUnlockedThisDeviceOnly/);
   assert.doesNotMatch(read('capacitor.config.ts'),/allowNavigation|serverUrl|url:/);
+});
+
+test('bundled 3D import warms each model once and leaves 2D alone',()=>{
+  const window=new EventTarget(),document=new EventTarget(),match={dataset:{rendererState:'ready'}};
+  const links=[];
+  let observe;
+  document.getElementById=()=>match;
+  document.createElement=()=>({});
+  document.head={append:link=>links.push(link)};
+  class MutationObserver {
+    constructor(listener){this.listener=listener;}
+    observe(target){assert.equal(target,match);observe=this.listener;}
+    disconnect(){observe=null;}
+  }
+  vm.runInNewContext(read('scripts/native-shell.js'),{window,document,Event,CustomEvent,MutationObserver});
+  observe();
+  assert.equal(links.length,0);
+  match.dataset.rendererState='loading';
+  observe();
+  assert.equal(observe,null);
+  assert.equal(new Set(links.map(x=>x.href)).size,15);
+  assert.equal(links.filter(x=>x.href.endsWith('.glb')).length,14);
+  assert.ok(links.every(x=>x.href.startsWith('/models/royal/')&&x.as==='fetch'&&x.crossOrigin==='anonymous'));
+});
+
+test('patched plist works for CommonJS CLI consumers and native project files',async()=>{
+  const {createRequire}=await import('node:module');
+  const require=createRequire(import.meta.url);
+  const plist=require('plist');
+  const simpler=require('simple-plist');
+  for(const file of ['ios/App/App/Info.plist','ios/App/App/PrivacyInfo.xcprivacy']){
+    const contents=plist.parse(read(file));
+    assert.deepEqual(plist.parse(plist.build(contents)),contents);
+    assert.deepEqual(simpler.parse(simpler.stringify(contents)),contents);
+  }
+  const project=require('xcode').project('ios/App/App.xcodeproj/project.pbxproj');
+  project.parseSync();
+  assert.ok(project.hasFile('NativeSession.swift'));
+  const data={test:'fixture'};
+  assert.deepEqual(plist.parseBinary(plist.buildBinary(data)),data);
 });

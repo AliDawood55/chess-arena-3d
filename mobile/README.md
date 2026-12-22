@@ -64,9 +64,20 @@ The standalone Keychain check uses a unique service on macOS. Repeat on a simula
 
 ## Verification and limits
 
-Windows test used an isolated Vite 8.4.4 build of the pinned source under mobile/.tools/dist with existing local GLBs. The optional Stockfish runtime was excluded. Android 37 x86_64 16 KB page emulator, WebView 145.0.7632.218, software GPU. The initial default-quality 3D switch exceeded an 8 second callback budget. The final test explicitly selects Battery saver and gives the software renderer a bounded 30 seconds per evaluation. This does not establish default-quality performance. One app-process sample during rotation reported 136013 KiB PSS. WebView subprocesses and GPU memory are separate. No frame rate, battery or physical-device result is implied.
+Tested the bundled profile with the same isolated Vite 8.4.4 build and existing GLBs as the first native milestone. See [the measurement log](PERFORMANCE.md). No staging origin or physical device was used. No account creation or authentication traffic.
 
-The local run checked Android portrait, landscape and a tablet-sized override, actual e4, background/return, dialog Back, 2D to Royal GLBs and mock vault corruption. Both profiles synced for each platform. No live staging host was supplied. The iOS project and plist files were parsed only. npm audit --omit=dev reported zero. Full audit reported five high findings in the CLI dependency chain for [plist](https://github.com/advisories/GHSA-rwwr-mcmf-whxp). Process only trusted project files. Track upstream fixes and re-audit before distribution. No forced breaking downgrade.
+- Node 24 can require the patched ESM plist namespace. The local npm override moves all three dependency paths from plist 3.1.1 to 5.0.1, the [patched release](https://github.com/advisories/GHSA-rwwr-mcmf-whxp). This crosses the CLI's declared major range. Preserve the lock and parser round-trip tests until upstream supports the patched version directly. Clean install, full audit, both platform syncs, Xcode project parsing and XML/binary fixture checks succeeded. npm audit reported zero known vulnerabilities. Actual Apple device deployment with native-run remains untested.
+- Run npm run check for the six JS tests and type check. Six Android JVM tests exercise staging origin validation and mock sessions. Six instrumentation tests exercise app identity, gameplay and privilege restrictions, automatic graphics profiling and protected storage. Run only on a dedicated test AVD. The profile script is in androidTest assets and is never injected into the application APK.
+- The optional reinstall test is destructive to the test app only. Use a new isolated emulator and confirm its serial. Run VaultTest#reinstallProbe with instrumentation arguments -e reinstall seed, uninstall only the debug app on that disposable device, install the same debug APK, then repeat with -e reinstall verify. Do not use a player's installation. Both phases passed here.
+- No Xcode toolchain is available on Windows. On a supported Mac run the four XCTest cases from mobile/ios with Xcode 27. Select available iPhone and iPad simulators using their UDIDs. The package tests exercise the app's actual Swift files independently of deployment. Run the main app build separately. The marker test simulates loss of the installation marker. A physical device uninstall and locked-device test is still necessary.
+
+```sh
+cd ios
+xcrun simctl list devices available
+xcodebuild -list
+xcodebuild test -scheme ArenaNative -destination "platform=iOS Simulator,id=$IPHONE_UDID"
+xcodebuild test -scheme ArenaNative -destination "platform=iOS Simulator,id=$IPAD_UDID"
+```
 
 Remaining matrix for low-end and current Android phones, Android tablet, iPhone and iPad
 
