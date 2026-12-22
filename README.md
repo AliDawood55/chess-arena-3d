@@ -88,6 +88,10 @@ Medium and Hard use the pinned self-hosted Stockfish.js Lite engine when availab
 
 Private rooms use authenticated PostgreSQL commit notifications over Server-Sent Events when available. Notifications trigger the same authoritative HTTP snapshot API; periodic reconciliation and polling fallback remain. See [real-time events](docs/realtime-events.md) for resource limits, security and deployment notes. Migration 010 is required.
 
+### Private API metrics
+
+The distributed staging replicas expose local-only Prometheus-format metrics inside their containers (no published port). See [observability](docs/observability.md) for inspection, labels, limitations and deployment notes.
+
 ### Database backups and restore drills
 
-The local distributed PostgreSQL 17 stack supports binary logical backups outside the repository and isolated restore verification without overwriting the source. See [database recovery](docs/database-recovery.md). This is not database high availability or automatic recovery.
+The local distributed PostgreSQL 17 stack supports binary logical backups outside the repository and isolated restore verification without overwriting the source. See [database recovery](docs/database-recovery.md). The verifier for this revision includes account challenges and public matchmaking tickets through migration 013. This is not database high availability or automatic recovery.

@@ -14,7 +14,7 @@ const square=/^[a-h][1-8]$/;
 const tokenPattern=/^[a-f0-9]{64}$/;
 const digest=(token:string)=>createHash('sha256').update(token).digest('hex');
 const inviteMs=30*60*1000;
-type GameRow=ClockRow&{id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null;rated:boolean;competition:'private'|'ranked'};
+type GameRow=ClockRow&{id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null;rated:boolean;competition:'private'|'casual'|'ranked'};
 type MoveRow={ply:number;user_id:string;client_move_id:string;from_square:string;to_square:string;promotion:string|null;san:string;fen_after:string};
 function validId(value:unknown):string {
   if(typeof value!=='string'||!uuid.test(value))throw new BadRequestException('Invalid identifier');
@@ -31,7 +31,7 @@ function version(input:unknown):number {
 function color(g:GameRow,user:string):'w'|'b'|null{return g.white_id===user?'w':g.black_id===user?'b':null;}
 function member(g:GameRow,user:string){if(!color(g,user))throw new NotFoundException('Game not found');}
 function summary(g:GameRow,user:string){
-  return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:g.rated,timeControl:g.clock_preset,clockMode:g.clock_mode,awaitingClockPress:g.awaiting_clock_press};
+  return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:g.rated,competition:g.competition,timeControl:g.clock_preset,clockMode:g.clock_mode,awaitingClockPress:g.awaiting_clock_press};
 }
 
 @Injectable()
@@ -61,6 +61,39 @@ export class Games {
     await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason='timeout',ended_at=$3,white_ms=$4,black_ms=$5,turn_started_at=NULL,awaiting_clock_press=false WHERE id=$1",[g.id,result,now,clock.whiteMs,clock.blackMs]);
     // Timeout is a casual result, not eligible cosmetic XP or ranked currency.
     return this.row(client,g.id,true);
+  }
+  // Internal worker entrypoint only: no new HTTP route or client-selected
+  // game IDs. Bounded transactions and SKIP LOCKED avoid holding up a move
+  // or clock press on a row currently owned by another API/worker.
+  async sweepDueClocks(limit=16):Promise<{selected:number;expired:number;failed:number}>{
+    if(!Number.isInteger(limit)||limit<1||limit>16)throw Error('Invalid expiry batch size');
+    return this.tx(async client=>{
+      const {rows}=await client.query<GameRow>(`
+        SELECT g.*,w.username AS white_name,b.username AS black_name
+        FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id
+        WHERE g.state='active' AND g.clock_preset<>'untimed'
+          AND arena_clock_deadline_utc(g.turn_started_at,g.current_fen,g.awaiting_clock_press,g.white_ms,g.black_ms)
+              <= (statement_timestamp() AT TIME ZONE 'UTC')
+        ORDER BY arena_clock_deadline_utc(g.turn_started_at,g.current_fen,g.awaiting_clock_press,g.white_ms,g.black_ms),g.id
+        LIMIT $1 FOR UPDATE OF g SKIP LOCKED`,[limit]);
+      if(!rows.length)return {selected:0,expired:0,failed:0};
+      const at=await this.now(client);
+      let expired=0,failed=0;
+      for(const game of rows){
+        // A malformed stored position must not roll back other valid flags
+        // in the batch. Report the failure; never invent a timeout result.
+        await client.query('SAVEPOINT expiry_row');
+        try{
+          const end=await this.expire(client,game,at);
+          if(end.state==='finished'&&end.reason==='timeout'&&end.version===game.version+1)expired++;
+        }catch{
+          await client.query('ROLLBACK TO SAVEPOINT expiry_row');
+          failed++;
+        }
+        await client.query('RELEASE SAVEPOINT expiry_row');
+      }
+      return {selected:rows.length,expired,failed};
+    });
   }
   private async snapshot(client:PoolClient,g:GameRow,user:string,at?:Date){
     member(g,user);

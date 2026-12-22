@@ -23,7 +23,7 @@ export function adjustVolume(){
   if(master)master.gain.setTargetAtTime(preferences.mute?0:preferences.volume/100,context.currentTime,.01);
 }
 export function cue(name){
-  if(!context||context.state==='closed'||preferences.mute||document.hidden)return;
+  if(!context||context.state==='closed'||preferences.mute||!preferences.volume||document.hidden)return;
   pitches[name].forEach((hz,i)=>{
     const start=context.currentTime+i*.085;
     const osc=context.createOscillator(),gain=context.createGain();
@@ -36,6 +36,6 @@ export function cue(name){
     gain.gain.exponentialRampToValueAtTime(.0001,start+(short?.11:.38));
     osc.connect(gain).connect(master);
     osc.onended=()=>{osc.disconnect();gain.disconnect();};
-    osc.start(start);osc.stop(start+.4);
+    osc.start(start);osc.stop(start+(short?.12:.4));
   });
 }

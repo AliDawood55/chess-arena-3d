@@ -1,5 +1,6 @@
+import {language,t,pieceLabel,isolate} from './i18n.js';
 import {preferences} from './preferences.js';
-import {planTransitions,boardKey} from './motion.js';
+import {planTransitions,boardKey,checkedKing} from './motion.js';
 import {cue} from './audio.js';
 import {boardStyle,DEFAULT_BOARD} from './board-themes.js';
 import {capturedPieces,markCaptured} from './captured-pieces.js';
@@ -12,14 +13,14 @@ export function createFlatBoard(host,onSquare){
  const grid=host.querySelector('#flat-grid'),cells=new Map();
  let black=false,cursor='e2',last=null,captureKey='';
  function paintCaptured(){
-  const inventory=capturedPieces(last?.history||[]),key=inventory.w.join('')+'|'+inventory.b.join('');
+  const inventory=capturedPieces(last?.history||[]),key=language+inventory.w.join('')+'|'+inventory.b.join('');
   if(key===captureKey)return;captureKey=key;markCaptured(host,inventory);
   for(const color of ['b','w']){
    const tray=host.querySelector('[data-captured-color='+color+']');
    tray.replaceChildren();
-   const label=document.createElement('span');label.className='flat-capture-label';label.textContent=(color==='w'?'White':'Black')+' · '+inventory[color].length;tray.append(label);
+   const label=document.createElement('span');label.className='flat-capture-label';label.textContent=t(color==='w'?'White':'Black')+' · '+inventory[color].length;tray.append(label);
    const rack=document.createElement('div');rack.className='flat-capture-pieces';
-   for(const type of inventory[color]){const glyph=document.createElement('span');glyph.className='flat-capture-glyph';glyph.textContent=symbols[type];glyph.setAttribute('aria-label',(color==='w'?'White ':'Black ')+names[type]);rack.append(glyph);}
+   for(const type of inventory[color]){const glyph=document.createElement('span');glyph.className='flat-capture-glyph';glyph.textContent=symbols[type];glyph.setAttribute('aria-label',pieceLabel(color,names[type]));rack.append(glyph);}
    tray.append(rack);
   }
  }
@@ -30,6 +31,7 @@ export function createFlatBoard(host,onSquare){
  function paint(){
   const map=new Map(last?.board.flat().filter(Boolean).map(p=>[p.square,p])||[]);
   const recent=last?.history.at(-1);
+  const checked=checkedKing(last?.board,recent);
   for(const [square,{button,glyph,coordinate}] of cells){
    const p=map.get(square),selected=last?.selected===square,legal=!!last?.legal.includes(square);
    glyph.textContent=p?symbols[p.type]:'';
@@ -37,9 +39,10 @@ export function createFlatBoard(host,onSquare){
    button.classList.toggle('flat-legal',legal);
    button.classList.toggle('flat-capture',legal&&!!p);
    button.classList.toggle('flat-selected',selected);
+   button.classList.toggle('flat-check',square===checked);
    button.classList.toggle('flat-last',!!recent&&(square===recent.from||square===recent.to));
    button.setAttribute('aria-pressed',String(selected));
-   button.setAttribute('aria-label',square+', '+(p?(p.color==='w'?'White ':'Black ')+names[p.type]:'empty')+(selected?', selected':'')+(legal?', legal destination':''));
+   button.setAttribute('aria-label',[isolate(square),pieceLabel(p?.color,names[p?.type]),square===checked&&t(recent.san.endsWith('#')?'Checkmate':'Check'),selected&&t('selected'),legal&&t('legal destination')].filter(Boolean).join(language==='ar'?'، ':', '));
    coordinate.hidden=!preferences.coordinates;
   }
   markCursor();paintCaptured();
@@ -82,9 +85,13 @@ export function createFlatBoard(host,onSquare){
  });
  build();host.dataset.orientation='w';host.dataset.motion='idle';boardStyle(host,DEFAULT_BOARD);
  return {
-  update(position,selected,legal,history=[]){
+  point(square){
+   const r=cells.get(square).button.getBoundingClientRect();
+   return {x:r.left+r.width/2,y:r.top+r.height/2};
+  },
+  update(position,selected,legal,history=[],review=false){
    const prior=last;last={board:position,selected,legal,history};
-   if(prior&&boardKey(prior.board)!==boardKey(position)){
+   if(!review&&prior&&boardKey(prior.board)!==boardKey(position)){
     const steps=planTransitions(prior.board,position,prior.history,history);
     if(steps?.length===1)cue(steps[0].sound);
    }

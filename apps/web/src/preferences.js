@@ -1,5 +1,6 @@
+import {setupLanguage,setLanguage,t} from './i18n.js';
 // Only device preferences are stored. Authentication stays in HttpOnly cookies.
-const defaults={view:'3d',speed:'normal',quality:'auto',volume:32,mute:false,hints:true,coordinates:true};
+const defaults={language:'en',view:'3d',speed:'normal',quality:'auto',volume:32,mute:false,hints:true,coordinates:true};
 const key='arena.preferences.v1';
 export const preferences={...defaults};
 export function setupPreferences(changed){
@@ -18,12 +19,14 @@ export function setupPreferences(changed){
     read();
     field.addEventListener('input',()=>{
       read();
+      if(name==='language')setLanguage(preferences.language);
       try{localStorage.setItem(key,JSON.stringify(preferences));}catch{
-        document.querySelector('#storage-note').textContent='Changes apply to this tab only.';
+        document.querySelector('#storage-note').textContent=t('Changes apply to this tab only.');
       }
       changed(name);
     });
   }
+  setupLanguage(preferences.language);
   for(const button of document.querySelectorAll('[data-preferences]')){
     button.addEventListener('click',()=>dialog.showModal());
   }

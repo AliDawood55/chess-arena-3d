@@ -10,6 +10,8 @@ import { Games, GamesController } from './games.js';
 import { Progression, ProgressionController } from './progression.js';
 import { StockfishEngine, AiController } from './ai.js';
 import { GameEvents, GameEventsController } from './game-events.js';
+import { Metrics } from './metrics.js';
+import { Matchmaking, MatchmakingController } from './matchmaking.js';
 
 @Controller()
 class AccountController {
@@ -37,6 +39,31 @@ class AccountController {
     const result=await this.accounts.login(body,this.token(req));
     res.cookie(this.settings.cookieName,result.token,{...this.cookie(),maxAge:SESSION_MS});return result.user;
   }
+  @Post('auth/password/change') @HttpCode(200)
+  async changePassword(@Body() body:unknown,@Req() req:Request,@Res({passthrough:true}) res:Response) {
+    this.origin(req);this.accounts.limit(req.ip||req.socket.remoteAddress||'unknown');
+    const result=await this.accounts.changePassword(body,this.token(req));
+    res.cookie(this.settings.cookieName,result.token,{...this.cookie(),maxAge:SESSION_MS});return result.user;
+  }
+  private clientIp(req:Request){return req.ip||req.socket.remoteAddress||'unknown';}
+  @Post('auth/email/request') @HttpCode(202)
+  async requestEmail(@Body() body:unknown,@Req() req:Request){
+    this.origin(req);await this.accounts.requestEmailVerification(body??{},this.token(req),this.clientIp(req));
+    return {accepted:true};
+  }
+  @Post('auth/email/confirm') @HttpCode(200)
+  async confirmEmail(@Body() body:unknown,@Req() req:Request){
+    this.origin(req);return this.accounts.confirmEmailVerification(body,this.token(req),this.clientIp(req));
+  }
+  @Post('auth/password/reset/request') @HttpCode(202)
+  async requestReset(@Body() body:unknown,@Req() req:Request){
+    this.origin(req);await this.accounts.requestPasswordReset(body,this.clientIp(req));
+    return {accepted:true};
+  }
+  @Post('auth/password/reset/confirm') @HttpCode(204)
+  async confirmReset(@Body() body:unknown,@Req() req:Request){
+    this.origin(req);await this.accounts.confirmPasswordReset(body,this.clientIp(req));
+  }
   @Get('me') me(@Req() req:Request){return this.accounts.me(this.token(req));}
   @Post('auth/logout-all') @HttpCode(204)
   async logoutAll(@Req() req:Request,@Res({passthrough:true}) res:Response) {
@@ -49,7 +76,7 @@ class AccountController {
     this.origin(req);await this.accounts.logout(this.token(req));res.clearCookie(this.settings.cookieName,this.cookie());
   }
 }
-@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents]})
+@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking]})
 class AppModule {}
 
 export async function startApp(port=3000,host='127.0.0.1'){
@@ -59,9 +86,11 @@ export async function startApp(port=3000,host='127.0.0.1'){
   if(settings.proxyIp)app.getHttpAdapter().getInstance().set('trust proxy',settings.proxyIp);
   else if(process.env.TRUST_LOOPBACK_PROXY==='1')app.getHttpAdapter().getInstance().set('trust proxy','loopback');
   app.setGlobalPrefix('api/v1');
-  app.use(boundary(app.get(Database)));
+  const metrics=app.get(Metrics);
+  app.use(boundary(app.get(Database),metrics));
   const server=app.getHttpServer();
   server.headersTimeout=10000;server.requestTimeout=20000;server.keepAliveTimeout=5000;
   await app.listen(port,host);
+  try{await metrics.start();}catch(error){await app.close();throw error;}
   return app;
 }

@@ -83,7 +83,7 @@ export class Progression {
     const {rows}=await this.db.pool.query<{played:number;wins:number;losses:number;draws:number;rating:number;ranked:number;xp:number;ranked_xp:number;cosmetic_xp:number;coins:number;selected_board_level:number;earned:{code:string;earnedAt:string}[]}>(`
       WITH finished AS (
         SELECT result,white_id FROM games
-        WHERE state='finished' AND competition='private' AND result IS NOT NULL AND (white_id=$1 OR black_id=$1)
+        WHERE state='finished' AND competition IN ('private','casual') AND NOT rated AND result IS NOT NULL AND (white_id=$1 OR black_id=$1)
       ), stats AS (
         SELECT count(*)::int AS played,
           count(*) FILTER(WHERE (result='1-0' AND white_id=$1) OR (result='0-1' AND white_id<>$1))::int AS wins,

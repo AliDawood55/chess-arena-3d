@@ -190,7 +190,11 @@ button:enabled:hover {box-shadow:0 2px 5px #302c2615}
 .badge-list {list-style:none;display:grid;gap:8px;padding:0}
 .badge-list li {display:grid;padding:12px;border-radius:12px;background:#f7f4ed;font-size:.9rem}
 #progress-xp {display:block;width:100%;accent-color:#81531c}
-#preferences form {display:grid;gap:14px}
+#preferences form {display:grid;gap:8px}
+#preferences form p {margin:0;font-size:.9rem}
+@media(min-width:440px){
+  #preferences label:has(select) {display:grid;grid-template-columns:minmax(100px,1fr) minmax(0,2.2fr);align-items:center;gap:8px}
+}
 #preferences select {margin-top:5px}
 #preferences input {accent-color:#755222;vertical-align:middle}
 #preferences input[type=checkbox]{width:20px;height:20px;min-height:0}
@@ -402,4 +406,86 @@ body.playing:not(.reward-result) #reward-toast{display:none}
  .hud button.clock-value.clock-press-ready{min-height:32px}
  #result-dialog{padding:12px;gap:4px}
  .result-crown{display:none}
+}
+
+/* Keep the same accessible buttons in the player panel and compact HUD. */
+@media(min-width:1100px) and (min-height:680px){
+ .hud .turn:has(#match-clocks:not([hidden])),.hud .turn:has(#seats:not([hidden])){
+   top:68px;right:0;left:auto;transform:none;width:clamp(200px,17vw,260px);
+   padding:12px;gap:10px;border-radius:18px;background:#fffcf5f5;border:1px solid #d6be96;
+   box-shadow:0 3px 0 #ccae78,0 9px 24px #42280d21
+ }
+ .hud .turn #turn-chip{font:600 .9rem/1.25 system-ui;color:#553913}
+ #match-clocks,#seats{display:grid;width:100%;gap:7px}
+ .hud button.clock-value,#seats span{
+   display:flex;flex-direction:row;justify-content:space-between;align-items:center;
+   width:100%;max-width:none;padding:9px;min-height:46px;border-radius:10px;
+   background:#f6efe3;color:#453527;border:1px solid #e3d5bf;gap:6px
+ }
+ .hud button.clock-value>span:first-child,#seats span{font-size:.8rem;font-weight:600;text-align:left}
+ .hud button.clock-value>span:first-child{white-space:normal;overflow-wrap:anywhere}
+ .hud button.clock-value.on-turn,#seats .on-turn{background:#fff0cd;border-color:#bc8638}
+ #seats .on-turn:before,.clock-running>span:first-child:before{content:none}
+ .on-turn>span:first-child:before,#seats span.on-turn:after{content:'● ';color:#97600e}
+ .hud button.clock-value.clock-press-ready{background:#e0efdc;color:#234621;border-color:#56824e}
+ .hud button.clock-value.clock-low{background:#fce1d7;color:#90270e}
+ .hud button.clock-value [role=timer]{font-size:1.16rem}
+}
+
+@media(max-height:500px) and (orientation:landscape){
+ .hud .turn:has(#match-clocks:not([hidden])){width:min(360px,calc(100% - 165px))}
+}
+
+/* Text follows the locale. Files, ranks, trays and clock sides stay physical. */
+.hud,.flat-playfield,[role=timer]{direction:ltr}
+html[dir=rtl] :is(#turn-chip,#seats span,.clock-value>span:first-child,.flat-capture-label,#local-actions button){direction:rtl}
+html[dir=rtl] :is(h1,h2,h3,.brand-copy strong,.eyebrow,.hero-kicker,.mode-label,.history-title,.stat-grid span,.player-strip div span,.active-turn,footer,.clock-press-label){
+  font-family:"Segoe UI",Tahoma,Arial,sans-serif;letter-spacing:normal;line-height:1.35
+}
+html[dir=rtl] :is(h1,h2,h3,.brand-copy strong){font-weight:600}
+html[dir=rtl] :is(.recent-match,th,td,.hud .clock-value>span:first-child,#seats span){text-align:start}
+html[dir=rtl] :is(#turn-chip,.hud button.clock-value>span:first-child){line-height:1.35}
+@media(min-width:621px){
+  html[dir=rtl] .hero-art{background:linear-gradient(270deg,#fff8e9 12%,#fff8e9ed 40%,transparent 69%),url('/court.webp') left 54%/75% auto no-repeat}
+}
+@media(min-width:621px) and (max-width:900px){
+  html[dir=rtl] .hero-art{background:linear-gradient(270deg,#fff8e9 20%,#fff8e9df 55%,transparent),url('/court.webp') center/cover}
+}
+@media(max-width:620px){
+  html[dir=rtl] .account-bar,html[dir=rtl] .account-actions{width:100%}
+  html[dir=rtl] .account-actions{display:grid;grid-template-columns:44px repeat(3,minmax(0,1fr))}
+  html[dir=rtl] .account-actions button{padding-inline:3px;line-height:1.35}
+}
+@media(max-width:359px){
+  html[dir=rtl] .hud button.clock-value>span:first-child{white-space:normal}
+}
+
+html[dir=rtl] .mode-card button span{display:inline-block;transform:scaleX(-1)}
+@media(max-width:680px) and (orientation:portrait){
+  #match-screen:has(#match-clocks:not([hidden])) #flat-scene{padding-top:118px}
+  #match-screen:has(#match-clocks:not([hidden])) #flat-grid{width:min(calc(100vw - 24px),calc(100dvh - 264px),540px)}
+}
+@media(max-height:500px) and (orientation:landscape){
+  #match-screen:has(#match-clocks:not([hidden])) #flat-scene{padding-top:68px}
+  #match-screen:has(#match-clocks:not([hidden])) #flat-grid{width:min(calc(100vw - 235px),calc(100dvh - 124px))}
+}
+
+/* Preserve the inlaid coordinates and focus outline on a threatened king. */
+#flat-grid .flat-square.flat-check{box-shadow:inset 0 0 0 clamp(3px,.85cqw,7px) #b43521,inset 0 0 24px #b4352180}
+#turn-chip:focus-visible{outline:2px solid #89632d;outline-offset:3px;border-radius:5px}
+#square-info:not(:empty){left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));max-width:calc(100% - 90px)}
+html[dir=rtl] #square-info{direction:rtl}
+#flat-grid,.hud button,#match-menu{touch-action:manipulation}
+@media(max-height:500px) and (orientation:landscape){
+ .hud button.clock-value.clock-press-ready{min-height:44px}
+ .hud .turn:has(#match-clocks:not([hidden])){top:0}
+ .hud button.clock-value{padding-inline:4px}
+ #match-screen:has(#match-clocks:not([hidden])) #flat-scene{padding-top:max(86px,calc(82px + env(safe-area-inset-top)))}
+ #match-screen:has(#match-clocks:not([hidden])) #flat-grid{width:min(calc(100vw - 235px),calc(100dvh - 144px))}
+}
+@media(max-width:680px) and (orientation:portrait){
+ #square-info:not(:empty){bottom:calc(62px + env(safe-area-inset-bottom))}
+}
+@supports (padding:max(1px,env(safe-area-inset-bottom))){
+ .reviewing #replay{padding-bottom:max(12px,env(safe-area-inset-bottom));padding-right:max(12px,env(safe-area-inset-right))}
 }

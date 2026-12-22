@@ -21,6 +21,10 @@ export class GameEvents implements OnModuleDestroy {
  private listener:Client|null=null;
  private connecting:Promise<void>|null=null;
  private stopping=false;
+ private notificationCount=0;
+ private sentCount=0;
+ private failureCount=0;
+ get metrics(){return {subscriptions:this.subscriptions.size,limit:this.limit,listenerConnected:this.listener&&!this.connecting?1:0,notifications:this.notificationCount,sent:this.sentCount,failures:this.failureCount};}
  constructor(private readonly db:Database){}
 
  private async authorize(hash:string,id:string){
@@ -40,6 +44,7 @@ export class GameEvents implements OnModuleDestroy {
  private lost(client:Client){
   if(this.listener!==client)return;
   this.listener=null;
+  this.failureCount++;
   for(const sub of [...this.subscriptions])sub.close();
   // Never keep serving streams whose cross-replica listener disappeared.
   // Clients reconnect with backoff and keep using authenticated HTTP polling.
@@ -62,6 +67,7 @@ export class GameEvents implements OnModuleDestroy {
    if(!match||!UUID.test(match[1]))return;
    const version=Number(match[2]);
    if(!Number.isSafeInteger(version)||version>2147483647)return;
+   this.notificationCount++;
    for(const sub of this.subscriptions)if(sub.gameId===match[1])sub.notify(version);
   });
   const attempt=(async()=>{
@@ -109,7 +115,8 @@ export class GameEvents implements OnModuleDestroy {
   const send=(frame:string)=>{
    if(closed||res.destroyed||res.writableEnded){close();return;}
    // Do not buffer unbounded events for a stalled or slow client.
-   if(!res.write(frame)){res.destroy();close();}
+   if(!res.write(frame)){res.destroy();close();return false;}
+   return true;
   };
   const drain=async()=>{
    if(closed||!started||checking)return;
@@ -121,7 +128,7 @@ export class GameEvents implements OnModuleDestroy {
      // the next notification. Revalidate on heartbeats even while idle.
      if(await this.authorize(hash,id)!==userId){close();return;}
      if(closed)return;
-     if(version!==null)send('event: changed\ndata: '+JSON.stringify({version})+'\n\n');
+     if(version!==null){if(send('event: changed\ndata: '+JSON.stringify({version})+'\n\n'))this.sentCount++;}
      else send(': heartbeat\n\n');
     }
    }catch{close();}
