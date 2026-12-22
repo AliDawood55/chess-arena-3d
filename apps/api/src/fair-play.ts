@@ -1,4 +1,4 @@
-import {BadRequestException,Body,ConflictException,Controller,ForbiddenException,HttpCode,HttpException,Injectable,NotFoundException,Param,Post,Req} from '@nestjs/common';
+import {BadRequestException,Body,ConflictException,Controller,ForbiddenException,HttpCode,HttpException,Injectable,NotFoundException,Param,Post,Req,UnauthorizedException} from '@nestjs/common';
 import {randomUUID} from 'node:crypto';
 import type {Request} from 'express';
 import {Accounts} from './accounts.js';
@@ -19,16 +19,18 @@ export class FairPlay{
    await client.query('BEGIN');
    // Serialize each reporter's rolling quota across replicas, without
    // locking a game row or trusting a client-supplied accused identity.
-   await client.query('SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE',[user]);
+   if((await client.query('SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR NO KEY UPDATE',[user])).rowCount!==1)throw new UnauthorizedException('Sign in first');
    const {rows}=await client.query<{white_id:string;black_id:string|null;state:string;recent:boolean}>("SELECT white_id,black_id,state,ended_at>clock_timestamp()-interval '30 days' AS recent FROM games WHERE id=$1 AND (white_id=$2 OR black_id=$2)",[id,user]);
    const g=rows[0];
    if(!g||!g.black_id)throw new NotFoundException('Game not found');
+   const subject=g.white_id===user?g.black_id:g.white_id;
+   if((await client.query('SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR KEY SHARE',[subject])).rowCount!==1)throw new ConflictException('Opponent account unavailable');
    const existing=await client.query('SELECT 1 FROM fair_play_reports WHERE game_id=$1 AND reporter_id=$2',[id,user]);
    if(existing.rowCount){await client.query('COMMIT');return {accepted:true};}
    if(g.state!=='finished'||!g.recent)throw new ConflictException('Report a completed match within 30 days.');
    const budget=await client.query<{n:number}>("SELECT count(*)::int n FROM fair_play_reports WHERE reporter_id=$1 AND created_at>clock_timestamp()-interval '24 hours'",[user]);
    if(budget.rows[0].n>=5)throw new HttpException('Daily report limit reached.',429);
-   await client.query('INSERT INTO fair_play_reports(id,game_id,reporter_id,subject_id,reason) VALUES($1,$2,$3,$4,$5)',[randomUUID(),id,user,g.white_id===user?g.black_id:g.white_id,reason]);
+   await client.query('INSERT INTO fair_play_reports(id,game_id,reporter_id,subject_id,reason) VALUES($1,$2,$3,$4,$5)',[randomUUID(),id,user,subject,reason]);
    await client.query('COMMIT');
    return {accepted:true};
   }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}

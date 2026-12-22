@@ -38,7 +38,7 @@ export class MobileSessions {
  // same user lock as password change/reset/logout-all. Check proof again
  // after the lock: the lookup before the transaction is only a locator.
  private async lockedFamily(client:PoolClient,proof:Proof,token:string):Promise<Family|null>{
-  const user=await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[proof.user_id]);
+  const user=await client.query('SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[proof.user_id]);
   if(user.rowCount!==1)return null;
   const {rows}=await client.query<Family>(`
     SELECT s.id,s.user_id,s.access_expires_at,s.idle_expires_at,s.absolute_expires_at,s.rotations,r.consumed_at

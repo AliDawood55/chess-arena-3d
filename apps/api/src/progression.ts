@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Injectable, Post, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Injectable, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 import type { PoolClient } from 'pg';
 import { Database } from './database.js';
@@ -106,9 +106,9 @@ export class Progression {
       SELECT stats.*,COALESCE(r.rating,1200)::int AS rating,COALESCE(r.games_played,0)::int AS ranked,
         rewards.*,cosmetic.cosmetic_xp,(rewards.ranked_xp+cosmetic.cosmetic_xp)::int AS xp,u.selected_board_level,u.verified_at IS NOT NULL AS verified,COALESCE(u.ranked_restricted_until>clock_timestamp(),false) AS restricted,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('code',code,'earnedAt',earned_at) ORDER BY earned_at,code) FROM user_achievements WHERE user_id=$1),'[]'::jsonb) AS earned
-      FROM stats CROSS JOIN rewards CROSS JOIN cosmetic JOIN users u ON u.id=$1 LEFT JOIN ratings r ON r.user_id=$1
+      FROM stats CROSS JOIN rewards CROSS JOIN cosmetic JOIN users u ON u.id=$1 LEFT JOIN ratings r ON r.user_id=$1 WHERE u.deleted_at IS NULL
     `,[user]);
-    const s=rows[0];const earned=new Map(s.earned.map(a=>[a.code,a.earnedAt]));
+    const s=rows[0];if(!s)throw new UnauthorizedException('Sign in first');const earned=new Map(s.earned.map(a=>[a.code,a.earnedAt]));
     return {
       casual:{played:s.played,wins:s.wins,losses:s.losses,draws:s.draws},
       ranked:{rating:s.rating,gamesPlayed:s.ranked,provisional:s.ranked<10,enabled:this.settings.rankedEnabled,eligible:this.settings.rankedEnabled&&s.verified&&!s.restricted,restricted:s.restricted},
@@ -124,7 +124,7 @@ export class Progression {
     const board=boardCatalog.find(b=>b.id===id);
     if(!board)throw new BadRequestException('Unknown board');
     // The session identifies the owner. No client-supplied XP or level is trusted.
-    const saved=await executor.query(`UPDATE users SET selected_board_level=$2 WHERE id=$1
+    const saved=await executor.query(`UPDATE users SET selected_board_level=$2 WHERE id=$1 AND deleted_at IS NULL
       AND COALESCE((SELECT sum(xp) FROM reward_events WHERE user_id=$1),0)
           +COALESCE((SELECT sum(xp) FROM cosmetic_xp_events WHERE user_id=$1),0)>=$3 RETURNING id`,[user,board.level,(board.level-1)*XP_PER_LEVEL]);
     if(!saved.rowCount)throw new ForbiddenException('Reach the required level to unlock this board');
@@ -136,7 +136,7 @@ export class Progression {
         SELECT row_number() OVER(ORDER BY r.rating DESC,r.games_played DESC,r.user_id)::int AS rank,
           u.username,r.rating,r.games_played AS "gamesPlayed"
         FROM ratings r JOIN users u ON u.id=r.user_id
-        WHERE r.games_played>0 AND u.verified_at IS NOT NULL AND (u.ranked_restricted_until IS NULL OR u.ranked_restricted_until<=clock_timestamp())
+        WHERE r.games_played>0 AND u.deleted_at IS NULL AND u.verified_at IS NOT NULL AND (u.ranked_restricted_until IS NULL OR u.ranked_restricted_until<=clock_timestamp())
       ) SELECT * FROM ranked ORDER BY rank LIMIT $1 OFFSET $2
     `,[limit+1,offset]);
     return {players:rows.slice(0,limit),limit,offset,hasMore:rows.length>limit,rankedEnabled:this.settings.rankedEnabled};

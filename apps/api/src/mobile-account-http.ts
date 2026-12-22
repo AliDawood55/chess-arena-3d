@@ -3,6 +3,7 @@ import type {Request,Response} from 'express';
 import {json} from 'express';
 import type {Database} from './database.js';
 import type {Accounts} from './accounts.js';
+import type {Games} from './games.js';
 import {type MobileSessions,withNativeSession} from './mobile-sessions.js';
 import {type Progression,pageValue} from './progression.js';
 import {consume} from './http.js';
@@ -11,7 +12,7 @@ const root='/api/v1/mobile';
 const methods:ReadonlyMap<string,readonly string[]>=new Map([
  ['/me',['GET']],['/me/avatar',['POST']],['/me/progression',['GET']],
  ['/me/boards',['GET','POST']],['/leaderboard',['GET']],['/auth/logout-all',['POST']],
- ['/auth/email/request',['POST']],['/auth/email/confirm',['POST']],['/auth/password/change',['POST']]
+ ['/auth/email/request',['POST']],['/auth/email/confirm',['POST']],['/auth/password/change',['POST']],['/auth/delete-account',['POST']]
 ]);
 const parse=json({limit:'16kb',inflate:false,strict:true});
 function pagination(raw:string){
@@ -22,7 +23,7 @@ function pagination(raw:string){
  if(q.getAll('limit').length>1||q.getAll('offset').length>1)throw new BadRequestException('Invalid pagination');
  return {limit:pageValue(q.get('limit')??undefined,20,1,50),offset:pageValue(q.get('offset')??undefined,0,0,10000)};
 }
-export function nativeAccountHandler(db:Database,accounts:Accounts,sessions:MobileSessions,progression:Progression){
+export function nativeAccountHandler(db:Database,accounts:Accounts,sessions:MobileSessions,progression:Progression,games:Games){
  return async(req:Request,res:Response):Promise<boolean>=>{
   if(!req.path.startsWith(root+'/'))return false;
   const path=req.path.slice(root.length),allowed=methods.get(path);
@@ -37,13 +38,13 @@ export function nativeAccountHandler(db:Database,accounts:Accounts,sessions:Mobi
   const respondError=(error:unknown)=>{
    if(res.headersSent||res.destroyed||res.writableEnded)return;
    const status=error instanceof HttpException?error.getStatus():503;
-   res.status(status).json({message:status===401?'Sign in again':status===403?'Not allowed':status===400?'Invalid account request':status===429?'Too many requests':'Service temporarily unavailable'});
+   res.status(status).json({message:status===401?'Sign in again':status===403?'Not allowed':status===400?'Invalid account request':status===409?'Account changed; confirm again':status===429?'Too many requests':'Service temporarily unavailable'});
   };
   const ip=req.ip||req.socket.remoteAddress||'unknown';
   try{
    if(!await consume(db,'native-account-ip:'+ip,120,60)){res.status(429).json({message:'Too many requests'});return true;}
    const {userId}=await sessions.authenticate(token);
-   if((path.startsWith('/auth/email/')||path==='/auth/password/change')&&!await consume(db,'account:'+ip,20,900)){res.status(429).json({message:'Too many requests'});return true;}
+   if((path.startsWith('/auth/email/')||path==='/auth/password/change'||path==='/auth/delete-account')&&!await consume(db,'account:'+ip,20,900)){res.status(429).json({message:'Too many requests'});return true;}
    if(!await consume(db,'native-account:'+userId,60,60)){res.status(429).json({message:'Too many requests'});return true;}
    if(read){
     if(path==='/me'){res.json(await accounts.nativeMe(userId,token));return true;}
@@ -59,6 +60,7 @@ export function nativeAccountHandler(db:Database,accounts:Accounts,sessions:Mobi
     try{
      if(path==='/auth/email/request'){await accounts.requestEmailVerification(req.body,token,ip,userId);res.status(202).json({accepted:true});return;}
      if(path==='/auth/email/confirm'){res.json(await accounts.confirmEmailVerification(req.body,token,ip,userId));return;}
+     if(path==='/auth/delete-account'){accounts.limit(ip);await accounts.deleteNativeAccount(req.body,token,userId,(client,user)=>games.closeForAccountDeletion(client,user));res.status(204).end();return;}
      if(path==='/auth/password/change'){accounts.limit(ip);await accounts.changeNativePassword(req.body,token,userId);res.status(204).end();return;}
      if(path==='/auth/logout-all'){
       if(!req.body||typeof req.body!=='object'||Array.isArray(req.body)||Object.keys(req.body).length!==0)throw new BadRequestException('Expected empty object');

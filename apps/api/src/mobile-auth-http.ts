@@ -20,7 +20,7 @@ const parse=json({limit:'16kb',inflate:false,strict:true});
 export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileSessions,events:GameEvents,games:Games,matchmaking:Matchmaking,progression:Progression){
  const gameHandler=nativeGameHandler(db,sessions,games);
  const queueHandler=nativeMatchmakingHandler(db,sessions,matchmaking);
- const accountHandler=nativeAccountHandler(db,accounts,sessions,progression);
+ const accountHandler=nativeAccountHandler(db,accounts,sessions,progression,games);
  return async(req:Request,res:Response)=>{
   const stream=/^\/api\/v1\/mobile\/games\/([a-f0-9-]{36})\/events$/.exec(req.path);
   if(stream&&req.originalUrl===req.path){

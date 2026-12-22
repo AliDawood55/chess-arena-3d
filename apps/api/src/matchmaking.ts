@@ -74,14 +74,14 @@ export class Matchmaking {
  }
  private async lockRequester(client:PoolClient,user:string,token:string|null,native=false):Promise<{hash:string|null;nativeId:string|null}>{
   if(native){
-   if((await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[user])).rowCount!==1)throw new UnauthorizedException('Sign in first');
+   if((await client.query('SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[user])).rowCount!==1)throw new UnauthorizedException('Sign in first');
    return {hash:null,nativeId:await requireMobileGameSession(client,user,token)};
   }
   if(!token||!tokenPattern.test(token))throw new UnauthorizedException('Sign in first');
   const hash=digest(token);
   // Shared with private seat reservation and credential changes. Recheck
   // the session after the user lock, not merely at HTTP admission.
-  if((await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[user])).rowCount!==1||!await this.liveSession(client,user,hash))throw new UnauthorizedException('Sign in first');
+  if((await client.query('SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[user])).rowCount!==1||!await this.liveSession(client,user,hash))throw new UnauthorizedException('Sign in first');
   return {hash,nativeId:null};
  }
  private async requireRanked(client:PoolClient,user:string,competition:Competition){
@@ -155,7 +155,7 @@ export class Matchmaking {
     JOIN matchmaking_tickets mine ON mine.user_id=$2 AND mine.request_id=$4
     LEFT JOIN ratings r ON r.user_id=t.user_id
     LEFT JOIN ratings my_rating ON my_rating.user_id=$2
-    WHERE t.clock_preset=$1 AND t.user_id<>$2 AND t.competition=$3 AND t.game_id IS NULL AND t.closed_reason IS NULL
+    WHERE u.deleted_at IS NULL AND t.clock_preset=$1 AND t.user_id<>$2 AND t.competition=$3 AND t.game_id IS NULL AND t.closed_reason IS NULL
     AND ($3='casual' OR (
       u.verified_at IS NOT NULL AND (u.ranked_restricted_until IS NULL OR u.ranked_restricted_until<=clock_timestamp())
       AND abs(COALESCE(r.rating,1200)::bigint-COALESCE(my_rating.rating,1200)::bigint)

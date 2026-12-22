@@ -40,7 +40,7 @@ export class Accounts {
   constructor(private readonly db:Database) {}
   async ready(){
     try{
-      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id,t.last_seen_at,t.competition,t.native_session_id,g.ranked_white_start,g.ranked_black_start,u.avatar_jpeg,u.ranked_restricted_until,r.reporter_id,f.kind,a.action FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t CROSS JOIN users u CROSS JOIN fair_play_reports r CROSS JOIN fair_play_signals f CROSS JOIN fair_play_audit a LIMIT 0');
+      await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id,t.last_seen_at,t.competition,t.native_session_id,g.ranked_white_start,g.ranked_black_start,u.avatar_jpeg,u.ranked_restricted_until,u.deleted_at,r.reporter_id,f.kind,a.action FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t CROSS JOIN users u CROSS JOIN fair_play_reports r CROSS JOIN fair_play_signals f CROSS JOIN fair_play_audit a LIMIT 0');
       await this.db.pool.query("SELECT arena_clock_deadline_utc(NULL::timestamptz,NULL::text,NULL::boolean,NULL::integer,NULL::integer)");
       await this.db.pool.query('SELECT s.access_hash,r.token_hash FROM mobile_sessions s CROSS JOIN mobile_refresh_tokens r LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
@@ -73,7 +73,7 @@ export class Accounts {
   // Serialize credential updates, session issuance and account-wide
   // revocation on the same user row. Never hold the lock during Argon2.
   private async lockUser(client:PoolClient,id:string):Promise<UserRow>{
-    const {rows}=await client.query<UserRow>('SELECT * FROM users WHERE id=$1 FOR UPDATE',[id]);
+    const {rows}=await client.query<UserRow>('SELECT * FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[id]);
     if(!rows[0])throw new UnauthorizedException('Sign in first');
     return rows[0];
   }
@@ -89,7 +89,7 @@ export class Accounts {
   async withRegistration<T>(input:unknown,issue:(client:PoolClient,user:ReturnType<typeof profile>)=>Promise<T>):Promise<T>{
     const data=fields(input);const username=typeof data.username==='string'?data.username.trim():'';
     const email=emailOf(data.email);const password=data.password;
-    if(!/^[A-Za-z0-9_]{3,24}$/.test(username)||!email||!validPassword(password))throw new BadRequestException('Use a username of 3–24 letters, digits or underscores, a valid email, and a 12–256 character password.');
+    if(!/^[A-Za-z0-9_]{3,24}$/.test(username)||/^deleted_[0-9a-f]{16}$/i.test(username)||!email||email.endsWith('@deleted.invalid')||!validPassword(password))throw new BadRequestException('Use a username of 3–24 letters, digits or underscores, a valid email, and a 12–256 character password.');
     const hash=await this.withHash(()=>argon2.hash(password,options));
     try {
       return await this.transaction(async client=>{
@@ -116,7 +116,7 @@ export class Accounts {
     try{allowed=await consume(this.db,'login-identity:'+email,20,900);}
     catch{throw new ServiceUnavailableException('Service temporarily unavailable');}
     if(!allowed)throw new HttpException('Too many attempts. Try again later.',429);
-    const {rows}=await this.db.pool.query<UserRow>('SELECT * FROM users WHERE email=$1',[email]);
+    const {rows}=await this.db.pool.query<UserRow>('SELECT * FROM users WHERE email=$1 AND deleted_at IS NULL',[email]);
     const user=rows[0];
     const ok=await this.withHash(async()=>{
       if(!user){await argon2.hash(password,options);return false;}
@@ -245,14 +245,14 @@ export class Accounts {
     const directory=await this.challengeAdmission('reset-request',ip);
     const data=fields(input),email=emailOf(data.email);
     if(Object.keys(data).length!==1||!email)throw new BadRequestException('Provide a valid email');
-    const {rows}=await this.db.pool.query<Pick<UserRow,'id'>>('SELECT id FROM users WHERE email=$1',[email]);
+    const {rows}=await this.db.pool.query<Pick<UserRow,'id'>>('SELECT id FROM users WHERE email=$1 AND deleted_at IS NULL',[email]);
     const user=rows[0];
     // Known/unknown addresses, account-specific quota exhaustion and
     // local delivery failure all have the same accepted response. This
     // does not establish identical timing or fully prevent enumeration.
     if(!user||!await this.challengeBudget('reset-user:'+user.id,3,3600))return;
     const message=await this.transaction(async client=>{
-      const {rows}=await client.query<UserRow>('SELECT * FROM users WHERE id=$1 FOR UPDATE',[user.id]);
+      const {rows}=await client.query<UserRow>('SELECT * FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[user.id]);
       const locked=rows[0];
       if(!locked||locked.email!==email)return null;
       return this.issueChallenge(client,locked,'reset_password');
@@ -284,13 +284,13 @@ export class Accounts {
   }
   async me(token:string|null) {
     if(!token||!tokenPattern.test(token))throw new UnauthorizedException('Sign in first');
-    const {rows}=await this.db.pool.query<UserRow>('SELECT u.id,u.email,u.username,u.created_at,u.verified_at,u.avatar_jpeg FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()',[digest(token)]);
+    const {rows}=await this.db.pool.query<UserRow>('SELECT u.id,u.email,u.username,u.created_at,u.verified_at,u.avatar_jpeg FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.deleted_at IS NULL',[digest(token)]);
     if(!rows[0])throw new UnauthorizedException('Sign in first');
     return profile(rows[0]);
   }
   async nativeMe(userId:string,accessToken:string){
     return withNativeSession(this.db,userId,accessToken,async client=>{
-      const {rows}=await client.query<UserRow>('SELECT id,email,username,created_at,verified_at,avatar_jpeg FROM users WHERE id=$1',[userId]);
+      const {rows}=await client.query<UserRow>('SELECT id,email,username,created_at,verified_at,avatar_jpeg FROM users WHERE id=$1 AND deleted_at IS NULL',[userId]);
       if(!rows[0])throw new UnauthorizedException('Sign in first');
       return profile(rows[0]);
     });
@@ -308,6 +308,51 @@ export class Accounts {
       if(nativeUser!==undefined)await requireMobileGameSession(client,user.id,token);
       return profile(rows[0]);
     });
+  }
+  // The callback is the trusted Games service, never client data.
+  // Game finalization and account erasure are committed together.
+  async deleteNativeAccount(input:unknown,accessToken:string,userId:string,closeGames:(client:PoolClient,user:string)=>Promise<void>){
+    const data=fields(input),password=data.currentPassword;
+    if(Object.keys(data).length!==2||data.confirm!=='DELETE'||!validPassword(password))throw new BadRequestException('Provide currentPassword and confirm DELETE');
+    await this.nativeMe(userId,accessToken);
+    let allowed:boolean;
+    try{allowed=await consume(this.db,'account-delete:'+userId,5,900);}
+    catch{throw new ServiceUnavailableException('Service temporarily unavailable');}
+    if(!allowed)throw new HttpException('Too many attempts. Try again later.',429);
+    const observed=(await this.db.pool.query<Pick<UserRow,'password_hash'>>('SELECT password_hash FROM users WHERE id=$1 AND deleted_at IS NULL',[userId])).rows[0]?.password_hash;
+    if(!observed||!await this.withHash(()=>argon2.verify(observed,password)))throw new UnauthorizedException('Current password is incorrect');
+    try{
+      await this.transaction(async client=>{
+        // Follow existing game -> user settlement lock ordering. Recheck
+        // for games created between the initial scan and the account lock.
+        await closeGames(client,userId);
+        const locked=await this.lockUser(client,userId);
+        if(locked.password_hash!==observed)throw new UnauthorizedException('Sign in first');
+        const open=await client.query("SELECT 1 FROM games WHERE (white_id=$1 OR black_id=$1) AND state<>'finished' LIMIT 1",[userId]);
+        if(open.rowCount)throw new ConflictException('A game changed during deletion. Confirm again.');
+        await requireMobileGameSession(client,userId,accessToken);
+        await this.revokeAccountSessions(client,userId);
+        await client.query('DELETE FROM account_challenges WHERE user_id=$1',[userId]);
+        await client.query('DELETE FROM matchmaking_tickets WHERE user_id=$1',[userId]);
+        for(const table of ['ratings','rating_events','reward_events','cosmetic_xp_events','user_achievements','fair_play_signals']){
+          await client.query('DELETE FROM '+table+' WHERE user_id=$1',[userId]);
+        }
+        await client.query('DELETE FROM fair_play_reports WHERE reporter_id=$1 OR subject_id=$1',[userId]);
+        await client.query('DELETE FROM game_invites WHERE redeemed_by=$1 OR game_id IN (SELECT id FROM games WHERE white_id=$1 OR black_id=$1)',[userId]);
+        await client.query('DELETE FROM game_presence WHERE game_id IN (SELECT id FROM games WHERE white_id=$1 OR black_id=$1)',[userId]);
+        const placeholder='Deleted_'+randomBytes(8).toString('hex');
+        await client.query(`UPDATE users SET username=$2,username_normalized=lower($2),
+          email=lower($2)||'@deleted.invalid',password_hash='!deleted!',avatar_jpeg=NULL,
+          verified_at=NULL,ranked_restricted_until=NULL,selected_board_level=1,
+          created_at=statement_timestamp(),deleted_at=statement_timestamp()
+          WHERE id=$1`,[userId,placeholder]);
+      });
+    }catch(error){
+      // A concurrent invite, review or settlement may contend for locks.
+      // Fail closed; never automatically replay a destructive request.
+      if(['55P03','57014','40P01','40001','23505'].includes((error as {code?:string}).code??''))throw new ServiceUnavailableException('Account deletion temporarily busy; confirm again');
+      throw error;
+    }
   }
   async logoutAll(token:string|null,nativeUser?:string){
     const user=nativeUser===undefined?await this.me(token):{id:nativeUser};
