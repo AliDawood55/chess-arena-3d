@@ -7,6 +7,8 @@ import { SESSION_MS } from './config.js';
 import { consume } from './http.js';
 import {LocalAccountMail,type AccountMessage,type ChallengePurpose} from './account-mail.js';
 import {avatarPhoto} from './avatar.js';
+import {mobileAccessPattern,mobileGuard} from './mobile-proof.js';
+type SessionChannel='web'|'mobile';
 
 type UserRow = { id:string; username:string; email:string; password_hash:string; created_at:Date; verified_at:Date|null; avatar_jpeg:string|null };
 type Fields = Record<string,unknown>;
@@ -76,12 +78,16 @@ export class Accounts {
     if(!rows[0])throw new UnauthorizedException('Sign in first');
     return rows[0];
   }
-  private async requireLockedSession(client:PoolClient,userId:string,token:string|null){
+  private async requireLockedSession(client:PoolClient,userId:string,token:string|null,channel:SessionChannel='web'){
+    if(channel==='mobile'){if(!token)throw new UnauthorizedException('Sign in first');await mobileGuard(userId,token)(client);return;}
     if(!token||!tokenPattern.test(token))throw new UnauthorizedException('Sign in first');
     const result=await client.query('SELECT 1 FROM sessions WHERE token_hash=$1 AND user_id=$2 AND expires_at>clock_timestamp() FOR UPDATE',[digest(token),userId]);
     if(result.rowCount!==1)throw new UnauthorizedException('Sign in first');
   }
   async register(input:unknown,oldToken:string|null) {
+    return this.withRegistration(input,async(client,user)=>({user,token:await this.newSession(client,user.id,oldToken)}));
+  }
+  async withRegistration<T>(input:unknown,issue:(client:PoolClient,user:ReturnType<typeof profile>)=>Promise<T>):Promise<T>{
     const data=fields(input);const username=typeof data.username==='string'?data.username.trim():'';
     const email=emailOf(data.email);const password=data.password;
     if(!/^[A-Za-z0-9_]{3,24}$/.test(username)||!email||!validPassword(password))throw new BadRequestException('Use a username of 3–24 letters, digits or underscores, a valid email, and a 12–256 character password.');
@@ -89,7 +95,7 @@ export class Accounts {
     try {
       return await this.transaction(async client=>{
         const {rows}=await client.query<UserRow>('INSERT INTO users(id,username,username_normalized,email,password_hash) VALUES($1,$2,$3,$4,$5) RETURNING *',[randomUUID(),username,username.toLowerCase(),email,hash]);
-        return {user:profile(rows[0]),token:await this.newSession(client,rows[0].id,oldToken)};
+        return issue(client,profile(rows[0]));
       });
     } catch(error) {
       if((error as {code?:string}).code==='23505')throw new ConflictException('Email or username is unavailable');
@@ -132,12 +138,15 @@ export class Accounts {
     await client.query('DELETE FROM mobile_sessions WHERE user_id=$1',[userId]);
   }
   async changePassword(input:unknown,token:string|null){
+    return this.withPasswordChange(input,token,'web',async(client,user)=>({user,token:await this.newSession(client,user.id,null)}));
+  }
+  async withPasswordChange<T>(input:unknown,token:string|null,channel:SessionChannel,issue:(client:PoolClient,user:ReturnType<typeof profile>)=>Promise<T>):Promise<T>{
     const data=fields(input),currentPassword=data.currentPassword,newPassword=data.newPassword;
     if(Object.keys(data).length!==2||!validPassword(currentPassword)||!validPassword(newPassword)){
       throw new BadRequestException('Provide currentPassword and a new 12–256 character password');
     }
     if(currentPassword===newPassword)throw new BadRequestException('Choose a different new password');
-    const user=await this.me(token);
+    const user=await this.me(token,channel);
     // Authenticated account-wide budget, independent of source IP, session
     // or replica. Count before expensive verification; fail closed on DB loss.
     let allowed:boolean;
@@ -154,14 +163,14 @@ export class Accounts {
     return this.transaction(async client=>{
       const locked=await this.lockUser(client,user.id);
       if(locked.password_hash!==observed)throw new UnauthorizedException('Sign in first');
-      await this.requireLockedSession(client,locked.id,token);
+      await this.requireLockedSession(client,locked.id,token,channel);
       await client.query('UPDATE users SET password_hash=$2 WHERE id=$1',[locked.id,hash]);
       // Atomic replacement: the password and all prior sessions either
       // change together or not at all. Only the requester receives a new
       // session. No verification, rating or profile fields are changed.
       await this.revokeAccountSessions(client,locked.id);
       await client.query('DELETE FROM account_challenges WHERE user_id=$1',[locked.id]);
-      return {user:profile(locked),token:await this.newSession(client,locked.id,null)};
+      return issue(client,profile(locked));
     });
   }
   private async challengeBudget(key:string,limit:number,seconds:number){
@@ -196,31 +205,31 @@ export class Accounts {
     const result=await client.query('DELETE FROM account_challenges WHERE user_id=$1 AND purpose=$2 AND email=$3 AND token_hash=$4 AND expires_at>clock_timestamp() RETURNING user_id',[user.id,purpose,user.email,digest(token)]);
     if(result.rowCount!==1)throw this.invalidChallenge();
   }
-  async requestEmailVerification(input:unknown,session:string|null,ip:string){
+  async requestEmailVerification(input:unknown,session:string|null,ip:string,channel:SessionChannel='web'){
     const directory=await this.challengeAdmission('verify-request',ip);
     if(Object.keys(fields(input)).length)throw new BadRequestException('No verification request fields accepted');
-    const user=await this.me(session);
+    const user=await this.me(session,channel);
     if(user.emailVerified)return;
     if(!await this.challengeBudget('verify-user:'+user.id,3,3600)){
       throw new HttpException('Too many attempts. Try again later.',429);
     }
     const message=await this.transaction(async client=>{
       const locked=await this.lockUser(client,user.id);
-      await this.requireLockedSession(client,locked.id,session);
+      await this.requireLockedSession(client,locked.id,session,channel);
       return locked.verified_at?null:this.issueChallenge(client,locked,'verify_email');
     });
     // The token is committed before delivery. A transport failure never
     // marks the email verified; a later bounded request can replace it.
     if(message)await this.mail.send(directory,message);
   }
-  async confirmEmailVerification(input:unknown,session:string|null,ip:string){
+  async confirmEmailVerification(input:unknown,session:string|null,ip:string,channel:SessionChannel='web'){
     await this.challengeAdmission('verify-confirm',ip);
     const data=fields(input),token=data.token;
     if(Object.keys(data).length!==1||typeof token!=='string'||!tokenPattern.test(token))throw this.invalidChallenge();
-    const user=await this.me(session);
+    const user=await this.me(session,channel);
     return this.transaction(async client=>{
       const locked=await this.lockUser(client,user.id);
-      await this.requireLockedSession(client,locked.id,session);
+      await this.requireLockedSession(client,locked.id,session,channel);
       await this.consumeChallenge(client,locked,'verify_email',token);
       const {rows}=await client.query<UserRow>('UPDATE users SET verified_at=COALESCE(verified_at,clock_timestamp()) WHERE id=$1 RETURNING *',[locked.id]);
       return profile(rows[0]);
@@ -267,30 +276,33 @@ export class Accounts {
       // No automatic login and no change to email verification or rewards.
     });
   }
-  async me(token:string|null) {
-    if(!token||!tokenPattern.test(token))throw new UnauthorizedException('Sign in first');
-    const {rows}=await this.db.pool.query<UserRow>('SELECT u.id,u.email,u.username,u.created_at,u.verified_at,u.avatar_jpeg FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()',[digest(token)]);
+  async me(token:string|null,channel:SessionChannel='web') {
+    if(!token||!(channel==='mobile'?mobileAccessPattern:tokenPattern).test(token))throw new UnauthorizedException('Sign in first');
+    const session=channel==='mobile'
+      ?'mobile_sessions s ON s.user_id=u.id WHERE s.access_hash=$1 AND s.access_expires_at>now() AND s.idle_expires_at>now() AND s.absolute_expires_at>now()'
+      :'sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()';
+    const {rows}=await this.db.pool.query<UserRow>('SELECT u.id,u.email,u.username,u.created_at,u.verified_at,u.avatar_jpeg FROM users u JOIN '+session,[digest(token)]);
     if(!rows[0])throw new UnauthorizedException('Sign in first');
     return profile(rows[0]);
   }
-  async changeAvatar(input:unknown,token:string|null){
+  async changeAvatar(input:unknown,token:string|null,channel:SessionChannel='web'){
     const data=fields(input);
     if(Object.keys(data).length!==1||!Object.hasOwn(data,'avatar'))throw new BadRequestException('Provide one profile photo');
-    const user=await this.me(token);
+    const user=await this.me(token,channel);
     const avatar=avatarPhoto(data.avatar);
     if(!await this.challengeBudget('avatar:'+user.id,8,60))throw new HttpException('Too many attempts. Try again later.',429);
     return this.transaction(async client=>{
       await this.lockUser(client,user.id);
-      await this.requireLockedSession(client,user.id,token);
+      await this.requireLockedSession(client,user.id,token,channel);
       const {rows}=await client.query<UserRow>('UPDATE users SET avatar_jpeg=$2 WHERE id=$1 RETURNING *',[user.id,avatar]);
       return profile(rows[0]);
     });
   }
-  async logoutAll(token:string|null){
-    const user=await this.me(token);
+  async logoutAll(token:string|null,channel:SessionChannel='web'){
+    const user=await this.me(token,channel);
     await this.transaction(async client=>{
       await this.lockUser(client,user.id);
-      await this.requireLockedSession(client,user.id,token);
+      await this.requireLockedSession(client,user.id,token,channel);
       await this.revokeAccountSessions(client,user.id);
     });
   }
