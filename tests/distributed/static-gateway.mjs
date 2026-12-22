@@ -40,7 +40,7 @@ assert.ok(entry&&css,'Expected production bundle URLs');
 const bundleFiles=await readdir(join(dist,'assets'));
 const board=bundleFiles.find(name=>/^board-.*[.]js$/.test(name));
 assert.ok(board,'Expected deferred board chunk');
-const paths=[entry,css,'/assets/'+board,'/engine/stockfish-19.0.2/stockfish-19-lite-single.js','/engine/stockfish-19.0.2/stockfish-19-lite-single.wasm','/models/royal/board.glb','/models/royal/hall.glb','/models/royal/manifest.json','/index.html'];
+const paths=[entry,css,'/assets/'+board,'/manifest.webmanifest','/sw.js','/icons/icon-192.png','/icons/icon-512.png','/icons/maskable-512.png','/icons/apple-touch-icon.png','/engine/stockfish-19.0.2/stockfish-19-lite-single.js','/engine/stockfish-19.0.2/stockfish-19-lite-single.wasm','/models/royal/board.glb','/models/royal/hall.glb','/models/royal/manifest.json','/index.html'];
 const samples=[];
 for(const path of paths){
  const original=await readFile(join(dist,path.slice(1)));
@@ -84,11 +84,17 @@ for(const path of paths){
  else assert.equal(fresh.headers['cache-control'],'no-cache',path);
 }
 for(const path of [entry,css,'/assets/'+board])assert.ok(samples.some(s=>s.path===path),'Expected precompressed JS/CSS: '+path);
-for(const path of ['/assets/missing-AbCd1234.js','/engine/stockfish-19.0.2/missing.wasm',entry+'.gz']){
+for(const path of ['/assets/missing-AbCd1234.js','/engine/stockfish-19.0.2/missing.wasm','/icons/missing.png',entry+'.gz']){
  const missing=await get(path,{'Accept-Encoding':'gzip'});
  assert.equal(missing.status,404,path);
  assert.equal(missing.headers['cache-control'],'no-store',path);
 }
+const manifest=await get('/manifest.webmanifest');
+assert.match(manifest.headers['content-type'],/^application\/manifest\+json/);
+assert.equal(JSON.parse(manifest.body).display,'standalone');
+const worker=await get('/sw.js');
+assert.match(worker.headers['content-type'],/^(?:text|application)\/javascript/);
+assert.equal(worker.headers['cache-control'],'no-cache');
 const api=await get('/api/v1/ready',{'Accept-Encoding':'gzip'});
 assert.equal(api.status,200);
 assert.match(api.headers['cache-control'],/no-store/);
