@@ -1,6 +1,6 @@
 # Royal Arena native testing
 
-Testing gate only. The provisional identifier is `com.royalarena.chess`, with a separate `.debug` suffix. The owner must approve names, artwork, signing identities and identifiers before signing for distribution or registering with stores. No production endpoint, signing material, account bridge or verified domain is included.
+Testing gate only. The provisional identifier is `com.royalarena.chess`, with a separate `.debug` suffix. The owner must approve names, artwork, signing identities and identifiers before signing for distribution or registering with stores. Production endpoints, release signing and account bridge registration are disabled. Only the instrumented loopback test attaches an Android exchange.
 
 ## Toolchains
 
@@ -12,7 +12,18 @@ This directory is a standalone npm project. Keep the existing shared web and ser
 
 ## Inputs and builds
 
-Use a trusted, fresh shared Vite build from the intended commit with court.webp, the split JS and CSS and all 14 Royal GLBs. The shared pipeline builds with `npm run build --workspace=@arena/web` using its own dependencies and prepared assets. Native scripts read `../apps/web/dist` or an explicit `ARENA_WEB_DIST` directory. Never point it at private data. No source mirror. Run one sync at a time from mobile. Each sync recreates the ignored www directory and copies only to the selected platform. Always sync the intended profile immediately before building. Raw cap run/sync can reuse stale files.
+Build from the three reviewed Git objects listed in INTEGRATION.md. From mobile, prepare the ignored detached integration worktree once. Supply the existing Royal directory containing manifest.json and 14 models. The preparation command refuses to reuse an existing checkout. The detached index is intentionally staged to verify the exact combined tree. No merge or shared branch changes. Use the compatible shared toolchain for npm ci inside that worktree. Return to mobile and its standalone Node 24 environment before sync.
+
+```sh
+node scripts/prepare-reviewed.mjs /absolute/path/to/models/royal
+cd .tools/integrated
+npm ci
+npm run build --workspace=@arena/api
+cd ../..
+node scripts/build-reviewed.mjs
+```
+
+Every bundled sync builds its own reviewed distribution afresh. No ordinary dist input. The default uses dist-native. Pass native-test or native-bridge-test as the last argument to scripts/sync.mjs for the corresponding test profile. Only the bridge test includes the PR 68 profiling flag and the provider. The mobile Vite adapter changes the in-memory game entry to keep the flat renderer active until the Royal assets finish. A source mismatch fails the build. Each sync recreates ignored www. Run one sync at a time. Use [ACCEPTANCE.md](ACCEPTANCE.md) for the isolated live test.
 
 Windows PowerShell, with JAVA_HOME and ANDROID_HOME set to JDK 21 and the SDK for this shell only
 
@@ -20,7 +31,7 @@ Windows PowerShell, with JAVA_HOME and ANDROID_HOME set to JDK 21 and the SDK fo
 Set-Location mobile
 npm.cmd ci
 npm.cmd run check
-npm.cmd run sync:android
+node scripts/sync.mjs bundled android native-bridge-test
 Set-Location android
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
 Set-Location ..
@@ -35,7 +46,7 @@ macOS iOS simulator
 cd mobile
 npm ci
 npm run check
-npm run sync:ios
+node scripts/sync.mjs bundled ios native-bridge-test
 xcodebuild -resolvePackageDependencies -project ios/App/App.xcodeproj -scheme App
 xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 open ios/App/App.xcodeproj
@@ -66,12 +77,12 @@ The standalone Keychain check uses a unique service on macOS. Repeat on a simula
 
 See [final acceptance and security evidence](ACCEPTANCE.md) and [the protocol handoff](INTEGRATION.md). Android debug networking uses OkHttp 5.5.1 and Gson 2.15.0. Both native origins remain unconfigured. No shared code depends on these components.
 
-Tested the bundled profile with the same isolated Vite 8.4.4 build and existing GLBs as the first native milestone. See [the measurement log](PERFORMANCE.md). No staging origin or physical device was used. No account creation or authentication traffic.
+See [the measurement log](PERFORMANCE.md) and [current test evidence](ACCEPTANCE.md). Only disposable loopback test accounts were used. No staging or physical devices.
 
 - Node 24 can require the patched ESM plist namespace. The local npm override moves all three dependency paths from plist 3.1.1 to 5.0.1, the [patched release](https://github.com/advisories/GHSA-rwwr-mcmf-whxp). This crosses the CLI's declared major range. Preserve the lock and parser round-trip tests until upstream supports the patched version directly. Clean install, full audit, both platform syncs, Xcode project parsing and XML/binary fixture checks succeeded. npm audit reported zero known vulnerabilities. Actual Apple device deployment with native-run remains untested.
 - Run npm run check for seven Node tests and the type check. Twenty-two Android JVM tests exercise origin validation, session and protocol fixtures. Nine instrumentation tests exercise app identity, navigation isolation, gameplay, lifecycle, layout, automatic graphics profiling and protected storage. Run only on a dedicated test AVD. The profile script is in androidTest assets and is never injected into the application APK.
 - The optional reinstall test is destructive to the test app only. Use a new isolated emulator and confirm its serial. Run VaultTest#reinstallProbe with instrumentation arguments -e reinstall seed, uninstall only the debug app on that disposable device, install the same debug APK, then repeat with -e reinstall verify. Do not use a player's installation. Both phases passed here.
-- No Xcode toolchain is available on Windows. On a supported Mac run the eleven XCTest cases from mobile/ios with Xcode 27. Select available iPhone and iPad simulators using their UDIDs. The package tests exercise the app's actual Swift files independently of deployment. Run the main app build separately. The marker test simulates loss of the installation marker. A physical device uninstall and locked-device test is still necessary.
+- No Xcode toolchain is available on Windows. On a supported Mac run the twelve XCTest cases from mobile/ios with Xcode 27. Select available iPhone and iPad simulators using their UDIDs. The package tests exercise the app's actual Swift files independently of deployment. Run the main app build separately. The marker test simulates loss of the installation marker. A physical device uninstall and locked-device test is still necessary.
 
 ```sh
 cd ios
