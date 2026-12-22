@@ -41,6 +41,7 @@ export class Accounts {
     try{
       await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id,t.last_seen_at,t.competition,g.ranked_white_start,g.ranked_black_start,u.avatar_jpeg,u.ranked_restricted_until,r.reporter_id,f.kind,a.action FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t CROSS JOIN users u CROSS JOIN fair_play_reports r CROSS JOIN fair_play_signals f CROSS JOIN fair_play_audit a LIMIT 0');
       await this.db.pool.query("SELECT arena_clock_deadline_utc(NULL::timestamptz,NULL::text,NULL::boolean,NULL::integer,NULL::integer)");
+      await this.db.pool.query('SELECT s.access_hash,r.token_hash FROM mobile_sessions s CROSS JOIN mobile_refresh_tokens r LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
   }
   limit(ip:string) {
@@ -96,6 +97,11 @@ export class Accounts {
     }
   }
   async login(input:unknown,oldToken:string|null) {
+    return this.withVerifiedLogin(input,async(client,user)=>({user,token:await this.newSession(client,user.id,oldToken)}));
+  }
+  // Internal issuance hook: shared Argon2 admission and stale-password
+  // protection. No raw password hash or proof escapes the user lock.
+  async withVerifiedLogin<T>(input:unknown,issue:(client:PoolClient,user:ReturnType<typeof profile>)=>Promise<T>):Promise<T>{
     const data=fields(input), email=emailOf(data.email),password=data.password;
     if(!email||!validPassword(password))throw new UnauthorizedException('Invalid email or password');
     // A per-IP budget alone cannot bound guesses against one identity
@@ -118,8 +124,12 @@ export class Accounts {
       // A password rotation may have committed during that interval. Do not
       // issue a fresh session using proof of a now-invalid credential.
       if(current.password_hash!==user.password_hash||current.email!==email)throw new UnauthorizedException('Invalid email or password');
-      return {user:profile(current),token:await this.newSession(client,current.id,oldToken)};
+      return issue(client,profile(current));
     });
+  }
+  private async revokeAccountSessions(client:PoolClient,userId:string){
+    await client.query('DELETE FROM sessions WHERE user_id=$1',[userId]);
+    await client.query('DELETE FROM mobile_sessions WHERE user_id=$1',[userId]);
   }
   async changePassword(input:unknown,token:string|null){
     const data=fields(input),currentPassword=data.currentPassword,newPassword=data.newPassword;
@@ -149,7 +159,7 @@ export class Accounts {
       // Atomic replacement: the password and all prior sessions either
       // change together or not at all. Only the requester receives a new
       // session. No verification, rating or profile fields are changed.
-      await client.query('DELETE FROM sessions WHERE user_id=$1',[locked.id]);
+      await this.revokeAccountSessions(client,locked.id);
       await client.query('DELETE FROM account_challenges WHERE user_id=$1',[locked.id]);
       return {user:profile(locked),token:await this.newSession(client,locked.id,null)};
     });
@@ -252,7 +262,7 @@ export class Accounts {
       const locked=await this.lockUser(client,rows[0].user_id);
       await this.consumeChallenge(client,locked,'reset_password',token);
       await client.query('UPDATE users SET password_hash=$2 WHERE id=$1',[locked.id,hash]);
-      await client.query('DELETE FROM sessions WHERE user_id=$1',[locked.id]);
+      await this.revokeAccountSessions(client,locked.id);
       await client.query('DELETE FROM account_challenges WHERE user_id=$1',[locked.id]);
       // No automatic login and no change to email verification or rewards.
     });
@@ -281,7 +291,7 @@ export class Accounts {
     await this.transaction(async client=>{
       await this.lockUser(client,user.id);
       await this.requireLockedSession(client,user.id,token);
-      await client.query('DELETE FROM sessions WHERE user_id=$1',[user.id]);
+      await this.revokeAccountSessions(client,user.id);
     });
   }
   async logout(token:string|null){
