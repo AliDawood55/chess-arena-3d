@@ -3,6 +3,7 @@ import {createPhysicalClock} from './physical-clock.js';
 import {annotations,inscriptions} from './annotations.js';
 import {preferences} from './preferences.js';
 import {graphicsProfile} from './mobile-quality.js';
+import {buildFallbackTemplates,loadRoyalAssets,disposeRoyalRoots} from './royal-assets.js';
 import {createTapTracker} from './tap-tracker.js';
 import {DEFAULT_BOARD,validBoard} from './board-themes.js';
 import {cue} from './audio.js';
@@ -61,6 +62,9 @@ function windowLight(){
 
 export function createBoard(host,onSquare,onContextLost=()=>{}){
  let black=false,hallRoot,clock;
+ const startup=performance.now(),profileAssets=import.meta.env.DEV||import.meta.env.MODE==='renderer-profile';
+ const assetProfile={};let royalFrameRecorded=false;
+ const publishAssetProfile=()=>{if(profileAssets)host.dataset.royalProfile=JSON.stringify(assetProfile);};
  const overlay=annotations(host),print=inscriptions();
  host.dataset.orientation='w';
  const fallbackResources=new Set();
@@ -76,9 +80,17 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  const metrics={frames:0,shadowUpdates:0,contactUpdates:0,rebuilds:0};
  function invalidateShadows(){renderer.shadowMap.needsUpdate=true;}
  function invalidateGeometry(){contactsDirty=true;invalidateShadows();}
+ // Kick off the manifest before synchronous reflection generation and
+ // procedural scene setup. The bounded worker pool starts when JS yields.
+ host.dataset.assets='loading';
+ const royalBase=import.meta.env.BASE_URL+'models/royal/',royalLoader=new GLTFLoader();
+ const pendingRoyal=loadRoyalAssets({base:royalBase,parse:async(buffer,base)=>(await royalLoader.parseAsync(buffer,base)).scene});
+ void pendingRoyal.catch(()=>{}); // Observed again by loadRoyal below.
+ const environmentStart=performance.now();
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
  const reflection=pmrem.fromScene(studio,.04);scene.environment=reflection.texture;scene.environmentIntensity=.48;studio.dispose();pmrem.dispose();
- host.dataset.assets='loading';const assetStatus=document.getElementById('asset-status');
+ if(profileAssets){assetProfile.environmentMs=performance.now()-environmentStart;publishAssetProfile();}
+const assetStatus=document.getElementById('asset-status');
  const showAssets=(value,message)=>{host.dataset.assets=value;const loading=document.getElementById('loading');if(loading)loading.hidden=true;if(assetStatus)assetStatus.textContent=t(message);};
  const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.44,0);controls.enablePan=false;controls.enableDamping=true;controls.minDistance=8;controls.maxDistance=23;controls.maxPolarAngle=Math.PI/2.65;controls.update();controls.saveState();
  scene.add(new THREE.HemisphereLight(0xfff7ed,0xffd8ab,.69));
@@ -189,7 +201,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
   contacts.count=i;contacts.instanceMatrix.needsUpdate=true;
  }
  const materials={w:mat('#f2d7aa',.25,.32),b:mat('#30313b',.45,.29)};
- const models={};for(const color of ['w','b'])for(const type of ['p','r','n','b','q','k'])models[color+type]=makePiece(type,materials[color]);
+ const models=buildFallbackTemplates(makePiece,materials);
  const selectedMat=mat('#f1bc45',.13,.45);
  const originMat=mat('#cf9d55',.1,.5),destinationMat=mat('#efc374',.12,.45),checkMat=mat('#bf4834',.08,.5);
  // Keyboard and pointer input share the same legal-move handler.
@@ -290,7 +302,17 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
    overlay.draw(camera);
    projectionChanged?.();
    if(import.meta.env.DEV&&renderer.shadowMap.enabled&&renderer.shadowMap.needsUpdate)metrics.shadowUpdates++;
+   const renderStart=profileAssets?performance.now():0;
    renderer.render(scene,camera);
+   if(profileAssets){
+    if(assetProfile.initialFrameMs===undefined)assetProfile.initialFrameMs=performance.now()-startup;
+    if(host.dataset.assets==='royal'&&!royalFrameRecorded){
+     royalFrameRecorded=true;assetProfile.royalFrameMs=performance.now()-startup;
+     assetProfile.royalRenderCpuMs=performance.now()-renderStart;
+     assetProfile.drawCalls=renderer.info.render.calls;assetProfile.triangles=renderer.info.render.triangles;
+    }
+    if(!royalFrameRecorded||assetProfile.royalFrameMs!==undefined&&host.dataset.royalProfile!==JSON.stringify(assetProfile))publishAssetProfile();
+   }
    if(import.meta.env.DEV){
     metrics.frames++;
     host.dataset.renderFrames=String(metrics.frames);
@@ -505,15 +527,12 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  motionPreference();
  reducedMotion.addEventListener('change',motionPreference);
  async function loadRoyal(){
-  const base=import.meta.env.BASE_URL+'models/royal/';
+  let staged,installing=false;
   try{
-    const response=await fetch(base+'manifest.json',{signal:AbortSignal.timeout(8000)});
-    if(!response.ok)throw Error('Asset manifest unavailable');
-    const manifest=await response.json();
-    const keys=Object.keys(models);
-    if(manifest.theme!=='royal'||manifest.pieces!==12||![...keys,'board','hall'].every(k=>manifest.files[k+'.glb']>0))throw Error('Invalid asset manifest');
-    const loader=new GLTFLoader();
-    const assets=await Promise.all([...keys,'board','hall'].map(async k=>[k,(await loader.loadAsync(base+k+'.glb')).scene]));
+    const {assets,stats}=await pendingRoyal;
+    staged=assets;
+    if(profileAssets)Object.assign(assetProfile,stats);
+    const validationStart=performance.now(),keys=Object.keys(models);
     const map=new Map(assets);
     for(const [name,root] of assets){
       root.traverse(obj=>{if(obj.isMesh){obj.castShadow=!/paving|satin|wall/i.test(obj.name);obj.receiveShadow=true;}});
@@ -535,6 +554,8 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
       const center=new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3()),[x,z]=pos(name);
       if(Math.abs(center.x-x)>.025||Math.abs(center.z-z)>.025||Math.abs(center.y-.055)>.025)throw Error('Square coordinate mismatch: '+name);
     }
+    if(profileAssets)assetProfile.validationMs=performance.now()-validationStart;
+    const installStart=performance.now();installing=true;
     restoreOriginals(); // Never dispose the reusable theme materials during a GLB swap.
     for(const root of [fallbackBoard,...Object.values(models)]){
       root.traverse(obj=>{
@@ -560,8 +581,14 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
     applyTheme();
     if(last){if(!activeMotion)rebuildPieces(last.board);highlight(last.selected,last.legal,true);requestFrame();}
     showAssets('royal','ROYAL ARENA / BLENDER GLB');
+    if(profileAssets){assetProfile.installMs=performance.now()-installStart;publishAssetProfile();}
+    requestFrame();
   }catch{
+    if(staged&&!installing)disposeRoyalRoots(staged.map(([,root])=>root));
     showAssets('fallback','CLASSIC / PROCEDURAL FALLBACK');
+    // A failure during installation may leave a partially replaced scene.
+    // Do not present it as a playable fallback; switch to the existing 2D path.
+    if(installing)onContextLost();
   }
  }
  loadRoyal();
