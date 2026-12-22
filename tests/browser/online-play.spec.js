@@ -1,6 +1,17 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 const origin=process.env.ARENA_TEST_ORIGIN||'http://127.0.0.1:5173';
+// Live-match screenshots are documentation, not screenshot assertions.
+// Opt in on a developer machine; shared CI must exercise the complete
+// online protocol without blocking on a Chromium compositor capture.
+async function preview(page,path){
+ if(process.env.ARENA_ONLINE_PREVIEWS!=='1')return;
+ try{await page.screenshot({path,timeout:10000,animations:'disabled'});}
+ catch(error){
+  if(error?.name!=='TimeoutError')throw error;
+  console.warn('[online-preview] optional capture timed out: '+path);
+ }
+}
 async function register(context){
  const suffix=randomUUID().slice(0,8),credentials={username:'Online_'+suffix,email:'online_'+suffix+'@example.test',password:'disposable-browser-online-123'};
  const response=await context.request.post(origin+'/api/v1/auth/register',{headers:{Origin:origin},data:credentials});
@@ -56,7 +67,7 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   await expect(pa.locator('#online-search-status')).toHaveText('Searching for a real opponent…');
   await expect(pa.locator('#search-compatibility')).toContainText('same match type and time control');
   await expect(pa.locator('#search-countdown')).toHaveText(/^Search time remaining: [0-2]:[0-5][0-9]$/);
-  await pa.screenshot({path:'test-results/online-search.png',timeout:15000,animations:'disabled'});
+  await preview(pa,'test-results/online-search.png');
   // Two real accounts, mismatched presets: both tickets must wait.
   const secondJoin=pb.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/join')&&r.status()===200);
   await pb.locator('#play-online').click();
@@ -91,8 +102,8 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   expect(ga.competition).toBe('casual');expect(ga.rated).toBe(false);expect(ga.myColor).not.toBe(gb.myColor);
   await expect(pa.locator('#match-title')).toHaveText('Public online match');
   await expect(pb.locator('#match-title')).toHaveText('مباراة عامة عبر الإنترنت');
-  await pa.screenshot({path:'test-results/online-match-desktop.png',timeout:15000,animations:'disabled'});
-  await pb.screenshot({path:'test-results/online-match-mobile-ar.png',timeout:15000,animations:'disabled'});
+  await preview(pa,'test-results/online-match-desktop.png');
+  await preview(pb,'test-results/online-match-mobile-ar.png');
   const white=ga.myColor==='w'?left:right;
   const move=await white.request.post(origin+gamePath+'/moves',{headers:{Origin:origin},data:{from:'e2',to:'e4',expectedVersion:ga.version,clientMoveId:randomUUID()}});
   expect(move.status()).toBe(200);
@@ -108,6 +119,7 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   const failSnapshot=route=>route.fulfill({status:503,contentType:'application/json',body:'{}'});
   const failedRead=pa.waitForResponse(r=>r.url()===gameURL&&r.request().method()==='GET'&&r.status()===503,{timeout:30000});
   await pa.route(gameURL,failSnapshot);
+  await pa.evaluate(()=>window.dispatchEvent(new Event('online')));
   await failedRead;
   await expect(pa.locator('#match-notice')).toContainText('Reconnecting…');
   await pa.unroute(gameURL,failSnapshot);

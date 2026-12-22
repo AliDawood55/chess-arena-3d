@@ -54,3 +54,25 @@ screenshots and concurrent independent page/portrait setup. No change
 to queue lease, global Playwright timeout, rate limits or product
 behavior. The new named step will identify any remaining bottleneck;
 full reruns are required before merge.
+
+## Second CI follow-up: live screenshot capture
+On bef3a18, the push run 51050756557 identified the remaining error in
+the named "Verify one authoritative match, both layouts and committed
+move" phase: Chromium page.screenshot exceeded 15 seconds at the
+desktop preview, after both players had paired and their boards,
+avatars and match identities were confirmed. This does not establish
+that the later move/recovery assertions passed; those still must run.
+
+The three online preview PNGs are documentation only (not pixel
+comparisons). Make this capture opt-in via ARENA_ONLINE_PREVIEWS=1,
+with an explicit warning on capture timeout. No runtime exception or
+functional assertion is suppressed. Mandatory desktop/mobile layout,
+overflow, clock, avatars, real match, authoritative move, score sheet,
+503 response, authenticated recovery, reload, resignation, and all
+existing visual/3D/replay tests remain. Trigger the existing online
+refresh handler immediately after intercepting the 503 snapshot to
+avoid dependence on a background polling interval. The handler must
+still receive the 503 and then a real 200. No changes to application
+timeouts, security policy, or runtime code. Existing preview artifacts
+may omit these three PNGs by default; other screenshot tests are intact.
+Full exact-head CI is required before merge.
