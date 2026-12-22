@@ -33,6 +33,15 @@ export function boundary(db:Database,metrics:Metrics){
     res.on('finish',()=>{
       if(res.statusCode>=500)console.error(JSON.stringify({requestId,status:res.statusCode}));
     });
+    // Cookies are also sent on some cross-site top-level GET navigations.
+    // Game polling can update presence and finalize expired clocks. Block
+    // foreign browser contexts before authentication, SQL or body parsing.
+    // Native/test clients without these headers remain supported.
+    const origin=req.headers?.origin,site=req.headers?.['sec-fetch-site'];
+    if((origin!==undefined&&origin!==settings.appOrigin)||
+       (site!==undefined&&site!=='same-origin'&&site!=='none')){
+      return res.status(403).json({message:'Origin not allowed'});
+    }
     // Bound concurrent work before allocating a DB connection. Reserve the
     // lightweight liveness route so overload does not trigger restart loops.
     if(req.method==='GET'&&req.path==='/api/v1/health')return next();
