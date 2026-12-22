@@ -22,5 +22,8 @@ export const journeyArabic = {
   "Connection interrupted. Checking the saved match before another action.": "انقطع الاتصال. جارٍ التحقق من حالة المباراة المحفوظة قبل إجراء آخر.",
   "You are offline. Reconnect before playing a move or pressing the clock.": "أنت غير متصل. أعد الاتصال قبل تنفيذ نقلة أو ضغط الساعة.",
   "Creating account…": "جارٍ إنشاء الحساب…",
-  "Signing in…": "جارٍ تسجيل الدخول…"
+  "Signing in…": "جارٍ تسجيل الدخول…",
+  "Private game": "مباراة خاصة",
+  "Resume active match": "استئناف المباراة الجارية",
+  "Open pending invitation": "فتح الدعوة المنتظرة"
 };

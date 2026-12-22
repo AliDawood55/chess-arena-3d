@@ -47,11 +47,32 @@ once and preserve avatar/Arabic/reload/move assertions. No added account
 registrations. Unit checks cover lease calculation, clock formatting,
 error mapping and dynamic translation coverage.
 
+## Increment 2: match continuity and actionable states
+Recent games prioritize active games and pending invitations ahead of
+completed history, while keeping server recency within each state.
+Existing cards show the match type, time control and action. No hidden
+or fabricated games. The backend still returns the most recent 20.
+Style existing .recent-match[data-match-state] cards in the visual branch.
+
+A failed authoritative snapshot or ambiguous mutation response pauses
+move and manual clock input until a successful authenticated snapshot.
+Do not replay mutations. An online browser event is not proof of game
+recovery; offline pauses polling until reconnect, and HTTP 404 is
+distinguished from session expiry. The existing match notice and friend
+message carry these states. The two-account browser regression includes
+a simulated HTTP 503 snapshot followed by confirmed recovery.
+No added account registration.
+
+Account form feedback is localized, including busy/validation states
+and rate-limit responses. In-flight form values cannot be edited, and
+no password storage is added. Localize already-open result copy when the
+language changes, without reopening the dialog.
+
 ## Further player-journey increments
-- Account and email/recovery feedback, form errors and focus.
-- Saved and active game discoverability, resume and ranked eligibility.
-- Live match connection and recovery status, no unsupported connectivity claims.
-- End-of-game next actions and recovery from errors.
+- Email/recovery flow review; real email delivery remains outside scope.
+- Ranked eligibility and saved-game discoverability integration with
+  Codex layout, including no fake availability.
+- Review post-match navigation and error recovery with the visual branch.
 - Joint review with visual branch: desktop/mobile, Arabic/RTL, keyboard,
   accessible announcements, real match flow and no regressions.
 

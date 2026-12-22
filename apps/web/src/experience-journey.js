@@ -46,3 +46,9 @@ export function classifySearchError(status,key){
  if(status===400||status===404||status===409)return {phase:'unavailable',terminal:true,retry:true};
  return {phase:status===429||status===503?'busy':'reconnecting',terminal:false};
 }
+
+// Keep server recency within each state while putting actionable games first.
+export function prioritizeRecentGames(games,limit=4){
+ const priority={active:0,waiting:1,finished:2};
+ return games.filter(g=>g&&Object.hasOwn(priority,g.state)).map((g,i)=>({g,i})).sort((a,b)=>priority[a.g.state]-priority[b.g.state]||a.i-b.i).slice(0,limit).map(x=>x.g);
+}
