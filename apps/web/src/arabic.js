@@ -1,5 +1,14 @@
 // Local UI copy only. Do not translate notation, player data or protocol values.
 export const arabic={
+  "Delete account": "حذف الحساب",
+  "Permanently delete your account": "حذف حسابك نهائيًا",
+  "This cannot be undone. Your account data and sessions will be removed, active games will end, and limited game records may be retained for other players.": "لا يمكن التراجع عن هذا الإجراء. ستُزال بيانات حسابك وجلساتك، وستنتهي المباريات النشطة، وقد تُحتفظ بسجلات محدودة للمباريات لصالح اللاعبين الآخرين.",
+  "Type DELETE to confirm": "اكتب DELETE للتأكيد",
+  "Permanently delete account": "حذف الحساب نهائيًا",
+  "Enter your current password and type DELETE exactly.": "أدخل كلمة مرورك الحالية واكتب DELETE كما هي.",
+  "Your account has been deleted. Your sessions have been revoked.": "تم حذف حسابك وإلغاء جلساتك.",
+  "Account deletion was rejected. Check your account before trying again.": "رُفض طلب حذف الحساب. تحقّق من حسابك قبل المحاولة مرة أخرى.",
+  "Account deletion could not be confirmed. Do not repeat it. Sign out and check your account status before deciding what to do next.": "تعذّر تأكيد حذف الحساب. لا تكرر الطلب. سجّل الخروج وتحقّق من حالة حسابك قبل اتخاذ قرارك التالي.",
   "Chess Arena 3D — Royal Edition": "ساحة الشطرنج ثلاثية الأبعاد — الإصدار الملكي",
   "CHESS ARENA": "ساحة الشطرنج",
   "Royal Edition": "الإصدار الملكي",

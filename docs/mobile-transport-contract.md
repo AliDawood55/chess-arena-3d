@@ -244,3 +244,20 @@ provider, device, signing, mail and approved domain gates are unchanged.
 Refresh pinned revisions after review; a path overlap fails the workflow
 instead of silently selecting one implementation. New workflow results
 must be verified before claiming combined acceptance.
+
+
+## Native account deletion UI
+
+The shared account-security module renders the deletion action only for
+the explicit native transport profile. It requires the current password
+and the literal DELETE confirmation, displays irreversible consequences
+and limited record retention, clears form inputs on every attempt,
+prevents dismissal/double submission during a request, and signs the
+renderer out only after the exact 204/no-body response. An ambiguous
+outcome is not success: automatic retries are prohibited, and another
+deletion attempt is blocked until the user leaves the current account
+session. The OS provider must still clear its vault on confirmed deletion
+and fail closed on uncertain terminal outcomes. The UI-only Playwright
+regressions inject a request fixture; the real cross-replica native
+contract separately checks PostgreSQL deletion and revocation. The
+ordinary web and offline builds do not expose this action.
