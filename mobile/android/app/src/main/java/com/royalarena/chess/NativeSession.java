@@ -4,7 +4,7 @@ import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
-// Inert until a native transport is reviewed. Never register this as a JS plugin.
+/** One native instance per account generation. Never registered with Capacitor. */
 final class NativeSession {
     interface Vault {
         byte[] retrieve() throws Exception;
@@ -13,6 +13,8 @@ final class NativeSession {
     }
     interface Exchange {
         Rotation rotate(byte[] credential) throws Exception;
+        default Rotation login(String email,String password) throws Exception { throw new InvalidSession(); }
+        default void revoke(byte[] credential) throws Exception { throw new InvalidSession(); }
     }
     static final class Rotation {
         final byte[] next;
@@ -30,6 +32,8 @@ final class NativeSession {
     private final Executor worker;
     private boolean active, online, closed;
     private CompletableFuture<Access> pending;
+    private Access cached;
+    private byte[] rotating;
 
     NativeSession(Vault vault, Exchange exchange, Executor worker) {
         this.vault = vault;
@@ -38,20 +42,32 @@ final class NativeSession {
     }
 
     synchronized void availability(boolean active, boolean online) {
-        this.active = active;
-        this.online = online;
+        this.active=active;
+        this.online=online;
     }
 
-    synchronized CompletableFuture<Access> refresh() {
-        if (closed || !active || !online) return rejected();
-        if (pending == null) {
-            CompletableFuture<Access> flight = new CompletableFuture<>();
-            pending = flight;
-            try { worker.execute(() -> rotate(flight)); }
-            catch (RuntimeException rejected) { pending = null; return rejected(); }
-            return flight.thenApply(value -> value);
-        }
-        return pending.thenApply(value -> value);
+    synchronized CompletableFuture<Access> access() {
+        if(closed || !active || !online)return rejected();
+        if(pending==null && cached!=null && cached.expiresAt>System.currentTimeMillis()+15000)
+            return CompletableFuture.completedFuture(cached);
+        return refresh();
+    }
+
+    synchronized CompletableFuture<Access> login(String email,String password) {
+        if(email==null || password==null || pending!=null || cached!=null)return rejected();
+        return begin(email,password);
+    }
+
+    synchronized CompletableFuture<Access> refresh() { return begin(null,null); }
+
+    private CompletableFuture<Access> begin(String email,String password) {
+        if(closed || !active || !online)return rejected();
+        if(pending!=null)return pending.thenApply(value->value);
+        CompletableFuture<Access> flight=new CompletableFuture<>();
+        pending=flight;
+        try { worker.execute(()->rotate(flight,email,password)); }
+        catch(RuntimeException rejected){pending=null;return rejected();}
+        return flight.thenApply(value->value);
     }
 
     private CompletableFuture<Access> rejected() {
@@ -60,48 +76,70 @@ final class NativeSession {
         return result;
     }
 
-    private void rotate(CompletableFuture<Access> flight) {
-        byte[] current = null;
-        Rotation rotation = null;
-        Access access = null;
-        boolean clearFailed = false;
+    private void rotate(CompletableFuture<Access> flight,String email,String password) {
+        byte[] current=null;
+        Rotation rotation=null;
+        boolean clearFailed=false;
         try {
-            synchronized (this) {
-                if (closed || !active || !online) return;
-                current = vault.retrieve();
-                if (current == null) throw new InvalidSession();
+            synchronized(this){
+                if(closed || !active || !online)return;
+                current=vault.retrieve();
+                if(email==null){
+                    if(current==null)throw new InvalidSession();
+                    // Consume locally before dispatch, including across a crash or lost reply.
+                    vault.clear();
+                    rotating=current;
+                } else if(current!=null) {
+                    // Restoration or explicit logout is required before switching accounts.
+                    return;
+                }
+                cached=null;
             }
-            rotation = exchange.rotate(current);
-            synchronized (this) {
-                if (closed) return;
-                // Commit a completed server rotation even if backgrounded during the request.
-                vault.store(rotation.next);
-                if (active && online) access = rotation.access;
+            rotation=email==null?exchange.rotate(current):exchange.login(email,password);
+            synchronized(this){
+                if(!closed){
+                    vault.store(rotation.next);
+                    cached=rotation.access;
+                    return;
+                }
             }
-        } catch (InvalidSession invalid) {
-            synchronized (this) {
-                closed = true;
-                try { vault.clear(); }
-                catch (Exception failure) { clearFailed = true; }
+            // Logout won while login/rotation was in flight. Never touch a new owner's vault.
+            exchange.revoke(rotation.next);
+        } catch(Exception unavailable){
+            synchronized(this){
+                if(!closed){
+                    closed=true;
+                    cached=null;
+                    try {vault.clear();} catch(Exception failure){clearFailed=true;}
+                }
             }
-        } catch (Exception unavailable) {
-            // Do not forward a transport exception containing credentials.
-            access = null;
         } finally {
-            if (current != null) Arrays.fill(current, (byte) 0);
-            if (rotation != null && rotation.next != null) Arrays.fill(rotation.next, (byte) 0);
-            synchronized (this) {
-                pending = null;
-                if (access != null && !closed && active && online) flight.complete(access);
-                else flight.completeExceptionally(new IllegalStateException(clearFailed ? "Clear failed" : "Session unavailable"));
+            synchronized(this){
+                rotating=null;
+                if(current!=null)Arrays.fill(current,(byte)0);
+                if(rotation!=null && rotation.next!=null)Arrays.fill(rotation.next,(byte)0);
+                pending=null;
+                if(rotation!=null && cached!=null && !closed && active && online)flight.complete(cached);
+                else flight.completeExceptionally(new IllegalStateException(clearFailed?"Clear failed":"Session unavailable"));
             }
         }
     }
 
-    // Terminal for this instance. Run on an IO thread. No server revocation exists here.
-    synchronized void logout() throws Exception {
-        closed = true;
-        if (pending != null) pending.cancel(false);
-        vault.clear();
+    // Call on an IO executor. Local closure is terminal even if remote revocation fails.
+    void logout() throws Exception { finish(true); }
+    void accountDeleted() throws Exception { finish(false); }
+    private void finish(boolean revoke) throws Exception {
+        byte[] proof=null;
+        try {
+            synchronized(this){
+                if(closed)return;
+                closed=true;
+                cached=null;
+                if(pending!=null)pending.cancel(false);
+                try { if(revoke)proof=rotating!=null?rotating.clone():vault.retrieve(); }
+                finally { vault.clear(); }
+            }
+            if(proof!=null)exchange.revoke(proof);
+        } finally { if(proof!=null)Arrays.fill(proof,(byte)0); }
     }
 }

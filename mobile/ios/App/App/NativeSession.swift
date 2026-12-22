@@ -15,18 +15,29 @@ struct NativeAccess: Sendable {
 
 enum SessionFailure: Error { case rejected, unavailable, clearFailed }
 
-// A single instance represents one login. No HTTP implementation or JS entry point.
+// One actor per account. Wait for logout to complete before a new owner uses the vault.
 actor NativeSession {
-    typealias Exchange = @Sendable (Data) async throws -> (Data, NativeAccess)
+    typealias Pair = (Data, NativeAccess)
+    typealias Exchange = @Sendable (Data) async throws -> Pair
+    typealias Login = @Sendable (String, String) async throws -> Pair
+    typealias Revoke = @Sendable (Data) async throws -> Void
     private let vault: any SessionVault
     private let exchange: Exchange
+    private let signIn: Login?
+    private let revoke: Revoke?
     private var pending: Task<NativeAccess, Error>?
+    private var rotating: Data?
+    private var finishing = false
+    private var cached: NativeAccess?
     private var active = false
     private var online = false
     private var closed = false
 
-    init(vault: any SessionVault, exchange: @escaping Exchange) {
+    init(vault: any SessionVault, login: Login? = nil, revoke: Revoke? = nil,
+         exchange: @escaping Exchange) {
         self.vault = vault
+        self.signIn = login
+        self.revoke = revoke
         self.exchange = exchange
     }
 
@@ -35,41 +46,77 @@ actor NativeSession {
         self.online = online
     }
 
-    func refresh() async throws -> NativeAccess {
+    func access() async throws -> NativeAccess {
         guard active && online && !closed else { throw SessionFailure.unavailable }
-        if pending == nil {
-            pending = Task { try await self.rotate() }
-        }
+        if pending == nil, let cached, cached.expiresAt.timeIntervalSinceNow > 15 { return cached }
+        return try await refresh()
+    }
+
+    func login(email: String, password: String) async throws -> NativeAccess {
+        guard signIn != nil, pending == nil, cached == nil else { throw SessionFailure.unavailable }
+        return try await begin((email,password))
+    }
+
+    func refresh() async throws -> NativeAccess { try await begin(nil) }
+
+    private func begin(_ input: (String,String)?) async throws -> NativeAccess {
+        guard active && online && !closed else { throw SessionFailure.unavailable }
+        if pending == nil { pending = Task { try await self.issue(input) } }
         guard let flight = pending else { throw SessionFailure.unavailable }
         let result = try await flight.value
         guard active && online && !closed else { throw SessionFailure.unavailable }
         return result
     }
 
-    private func rotate() async throws -> NativeAccess {
-        defer { pending = nil }
+    private func issue(_ input: (String,String)?) async throws -> NativeAccess {
+        defer { pending = nil; rotating = nil }
+        guard !closed && active && online else { throw SessionFailure.unavailable }
+        let current = try await vault.retrieve()
+        guard !closed && active && online else { throw SessionFailure.unavailable }
+        if input != nil && current != nil { throw SessionFailure.unavailable }
+        cached = nil
         do {
-            guard !closed && active && online else { throw SessionFailure.unavailable }
-            guard let current = try await vault.retrieve() else { throw SessionFailure.rejected }
-            guard !closed && active && online else { throw SessionFailure.unavailable }
-            let (next, access) = try await exchange(current)
+            let pair: Pair
+            if let input, let signIn {
+                pair = try await signIn(input.0, input.1)
+            } else {
+                guard let current else { throw SessionFailure.rejected }
+                // Crash or unknown server outcome must never allow replay of this proof.
+                try await vault.clear()
+                rotating = current
+                pair = try await exchange(current)
+            }
+            if closed {
+                if finishing, let revoke { try await revoke(pair.0) }
+                throw SessionFailure.unavailable
+            }
+            try await vault.store(pair.0)
             guard !closed else { throw SessionFailure.unavailable }
-            try await vault.store(next)
-            return access
-        } catch SessionFailure.rejected {
-            closed = true
-            do { try await vault.clear() } catch { throw SessionFailure.clearFailed }
-            throw SessionFailure.rejected
+            cached = pair.1
+            return pair.1
         } catch {
+            if !closed {
+                closed = true
+                do { try await vault.clear() } catch { throw SessionFailure.clearFailed }
+            }
+            if case SessionFailure.rejected = error { throw SessionFailure.rejected }
             throw SessionFailure.unavailable
         }
     }
 
-    func logout() async throws {
+    func logout() async throws { try await finish(revokeServer: true) }
+    func accountDeleted() async throws { try await finish(revokeServer: false) }
+
+    private func finish(revokeServer: Bool) async throws {
+        guard !closed else { return }
         closed = true
-        pending?.cancel()
-        // A write already executing on the vault must settle before the final clear.
+        finishing = revokeServer
+        cached = nil
+        let original = rotating
         if let flight = pending { _ = await flight.result }
+        let persisted = try await vault.retrieve()
+        let proof = persisted ?? original
         do { try await vault.clear() } catch { throw SessionFailure.clearFailed }
+        if revokeServer, let proof, let revoke { try await revoke(proof) }
     }
 }

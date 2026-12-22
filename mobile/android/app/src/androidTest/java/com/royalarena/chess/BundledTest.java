@@ -24,6 +24,50 @@ public class BundledTest {
         fail("WebView did not reach " + condition);
     }
 
+    @Test public void rtlLtrAndLifecycle() throws Exception {
+        try (ActivityScenario<MainActivity> app=ActivityScenario.launch(MainActivity.class)) {
+            until(app,"location.origin==='https://localhost' && document.readyState==='complete'");
+            for (String language : new String[]{"ar","en"}) {
+                js(app,"var set=(key,v)=>{const f=document.querySelector('[name='+key+']');f.value=v;f.dispatchEvent(new Event('input',{bubbles:true}))};set('view','2d');set('speed','disabled');set('language','"+language+"')");
+                until(app,"document.documentElement.lang==='"+language+"' && document.documentElement.scrollWidth<=innerWidth+1");
+                js(app,"document.querySelector('#play-local').click()");
+                until(app,"document.querySelector('#flat-grid').offsetWidth>0");
+                until(app,"[...document.querySelectorAll('#flat-grid,#back-lobby,#match-menu')].every(n=>{let r=n.getBoundingClientRect();return r.width>0 && r.left>=-1 && r.right<=innerWidth+1 && r.top>=-1 && r.bottom<=innerHeight+1})");
+                app.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
+                app.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+                until(app,"document.querySelector('#flat-grid').offsetWidth>0");
+                js(app,"document.querySelector('#back-lobby').click()");
+                until(app,"document.querySelector('#play-local').offsetWidth>0");
+            }
+            js(app,"set('speed','normal')");
+        }
+    }
+    @Test public void requestIsolation() {
+        for(String raw:new String[]{"https://localhost/","https://localhost:443/","https://localhost.example.invalid/",
+                "https://localhost@example.invalid/","http://localhost/","https://localhost:444/",
+                "content://localhost/","file:///android_asset/","blob:https://localhost/test"}){
+            android.webkit.WebResourceRequest request=new android.webkit.WebResourceRequest(){
+                public android.net.Uri getUrl(){return android.net.Uri.parse(raw);}
+                public boolean isForMainFrame(){return true;}
+                public boolean isRedirect(){return false;}
+                public boolean hasGesture(){return false;}
+                public String getMethod(){return "POST";}
+                public java.util.Map<String,String> getRequestHeaders(){return java.util.Collections.emptyMap();}
+            };
+            boolean allowed=raw.equals("https://localhost/")||raw.equals("https://localhost:443/");
+            assertEquals(!allowed,MainActivity.blocked(request,"localhost"));
+        }
+    }
+
+    @Test public void nestedBackPreservesPreviousDialog() throws Exception {
+        try (ActivityScenario<MainActivity> app=ActivityScenario.launch(MainActivity.class)) {
+            until(app,"location.origin==='https://localhost' && document.readyState==='complete'");
+            js(app,"var layers=[1,2].map(()=>{let d=document.createElement('dialog');d.append(document.createElement('button'));document.body.append(d);d.showModal();return d})");
+            app.onActivity(a -> a.getOnBackPressedDispatcher().onBackPressed());
+            until(app,"!layers[1].open && layers[0].open");
+        }
+    }
+
     @Test public void localMoveAndBack() throws Exception {
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             app.onActivity(activity -> {

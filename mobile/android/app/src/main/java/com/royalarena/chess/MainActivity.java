@@ -60,6 +60,11 @@ public class MainActivity extends BridgeActivity {
         super.load();
         restrict(bridge.getWebView());
         bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // Never resubmit an action or reload the failed page in a crash loop.
+                finish();
+                return true;
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 if (blocked(request, "localhost")) return denied();
                 return super.shouldInterceptRequest(view, request);
@@ -89,6 +94,11 @@ public class MainActivity extends BridgeActivity {
         staging.getSettings().setDomStorageEnabled(true);
         restrict(staging);
         staging.setWebViewClient(new WebViewClient() {
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // Never resubmit an action or reload the failed page in a crash loop.
+                finish();
+                return true;
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return blocked(request, uri.getHost()) ? denied() : null;
             }
@@ -102,7 +112,7 @@ public class MainActivity extends BridgeActivity {
 
     // shouldOverrideUrlLoading alone misses form POSTs. Restrict network
     // requests too, without disabling the renderer's blob workers.
-    private static boolean blocked(WebResourceRequest request, String host) {
+    static boolean blocked(WebResourceRequest request, String host) {
         Uri url = request.getUrl();
         if (!request.isForMainFrame() && "blob".equals(url.getScheme())) return false;
         return !"https".equals(url.getScheme()) || !host.equals(url.getHost()) ||
@@ -119,7 +129,8 @@ public class MainActivity extends BridgeActivity {
         if (!"https".equals(uri.getScheme()) || uri.getUserInfo() != null ||
             (uri.getPort() != -1 && uri.getPort() != 443)) return true;
         if (host.equals(uri.getHost())) return false;
-        if (StagingOrigin.valid("https://" + uri.getHost()) && request.isForMainFrame() && request.hasGesture() && !request.isRedirect()) {
+        if (uri.getEncodedFragment()==null && uri.getEncodedQuery()==null && "GET".equals(request.getMethod())
+            && StagingOrigin.valid("https://" + uri.getHost()) && request.isForMainFrame() && request.hasGesture() && !request.isRedirect()) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)); }
             catch (ActivityNotFoundException unavailable) { return true; }
         }

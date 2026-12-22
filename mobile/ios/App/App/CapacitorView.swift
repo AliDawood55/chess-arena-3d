@@ -28,7 +28,8 @@ final class NavigationPolicy: CAPPlugin, CAPBridgedPlugin {
     override func shouldOverrideLoad(_ action: WKNavigationAction) -> NSNumber? {
         guard let url = action.request.url, url.user == nil, url.password == nil else { return true }
         if url.scheme == "capacitor" && url.host == "localhost" && url.port == nil { return nil }
-        if action.navigationType == .linkActivated && action.sourceFrame.isMainFrame &&
+        if url.fragment == nil && url.query == nil && action.request.httpMethod == "GET" &&
+               action.navigationType == .linkActivated && action.sourceFrame.isMainFrame &&
            url.scheme == "https" && url.host != nil && (url.port ?? 443) == 443 {
             DispatchQueue.main.async { UIApplication.shared.open(url) }
         }

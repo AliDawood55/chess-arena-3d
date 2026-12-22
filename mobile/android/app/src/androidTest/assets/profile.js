@@ -8,6 +8,40 @@
   const stats=window.arenaStats={};
   const scene=document.getElementById('scene');
   const gl=WebGL2RenderingContext.prototype;
+  const startPage=performance.getEntriesByType('navigation')[0];
+  stats.domReadyMs=Math.round(startPage.domContentLoadedEventEnd);
+  stats.pageLoadMs=Math.round(startPage.loadEventEnd);
+  const timings=stats.calls={};
+  const hooks=[];
+  function monitor(proto,key){
+    const original=proto[key];
+    const metric=timings[key]={count:0,totalMs:0,maxMs:0};
+    proto[key]=function(...args){
+      const t=performance.now();
+      try{return original.apply(this,args);}
+      finally{
+        const ms=performance.now()-t;
+        metric.count++;
+        metric.totalMs=Math.round((metric.totalMs+ms)*100)/100;
+        metric.maxMs=Math.max(metric.maxMs,Math.round(ms));
+      }
+    };
+    hooks.push(()=>{proto[key]=original;});
+  }
+  monitor(HTMLCanvasElement.prototype,'getContext');
+  for(const key of ['compileShader','linkProgram','getProgramParameter','bufferData'])monitor(gl,key);
+  const parse=JSON.parse;
+  stats.gltfJSON={count:0,totalMs:0};
+  JSON.parse=function(input,...rest){
+    const t=performance.now();
+    const result=parse.call(this,input,...rest);
+    if(result?.asset?.version==='2.0' && Array.isArray(result.meshes)){
+      stats.gltfJSON.count++;
+      stats.gltfJSON.totalMs=Math.round((stats.gltfJSON.totalMs+performance.now()-t)*100)/100;
+    }
+    return result;
+  };
+  hooks.push(()=>{JSON.parse=parse;});
   const clear=gl.clear;
   let frames=0;
   gl.clear=function(mask){
@@ -29,7 +63,7 @@
     change('quality','auto');
     change('view','2d');
     document.getElementById('play-local').click();
-    await wait(()=>document.getElementById('flat-grid').offsetWidth);
+    stats.firstFlatMs=await wait(()=>document.getElementById('flat-grid').offsetWidth);
     const start=performance.now();
     let last=start,maxGap=0;
     const mark=()=>{const now=performance.now();maxGap=Math.max(maxGap,now-last);last=now;};
@@ -60,6 +94,6 @@
     stats.warmMs=await wait(()=>scene.offsetWidth && scene.dataset.assets==='royal');
     stats.done=true;
   }
-  run().catch(()=>stats.failed=true).finally(()=>{ gl.clear=clear; });
+  run().catch(()=>stats.failed=true).finally(()=>{ gl.clear=clear;hooks.forEach(restore=>restore()); });
   return true;
 })()

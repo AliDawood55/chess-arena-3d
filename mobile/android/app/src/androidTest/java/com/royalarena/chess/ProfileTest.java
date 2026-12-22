@@ -21,6 +21,7 @@ public class ProfileTest {
 
     @Test public void automaticGraphics() throws Exception {
         var runner=InstrumentationRegistry.getInstrumentation();
+        long launched=android.os.SystemClock.elapsedRealtime();
         try (ActivityScenario<MainActivity> app=ActivityScenario.launch(MainActivity.class);
              InputStream source=runner.getContext().getAssets().open("profile.js");
              Scanner scanner=new Scanner(source,StandardCharsets.UTF_8.name())) {
@@ -29,6 +30,7 @@ public class ProfileTest {
                 assertTrue(android.os.SystemClock.elapsedRealtime()<end);
                 android.os.SystemClock.sleep(100);
             }
+            long ready=android.os.SystemClock.elapsedRealtime()-launched;
             assertEquals("true",evaluate(app,scanner.useDelimiter("\\\\A").next()));
             JSONObject stats;
             do {
@@ -37,6 +39,7 @@ public class ProfileTest {
                 assertFalse(stats.toString(),stats.optBoolean("failed"));
                 assertTrue(stats.toString(),android.os.SystemClock.elapsedRealtime()<end);
             } while(!stats.optBoolean("done"));
+            stats.put("activityReadyMs",ready);
             Bundle report=new Bundle();
             report.putString("stream","RoyalProfile "+stats+"\n");
             runner.sendStatus(0,report);

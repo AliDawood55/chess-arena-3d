@@ -73,7 +73,8 @@ private struct StagingView: UIViewRepresentable {
                 decisionHandler(.allow)
                 return
             }
-            if action.navigationType == .linkActivated && action.sourceFrame.isMainFrame {
+            if url.fragment == nil && url.query == nil && action.request.httpMethod == "GET" &&
+               action.navigationType == .linkActivated && action.sourceFrame.isMainFrame {
                 UIApplication.shared.open(url)
             }
             decisionHandler(.cancel)

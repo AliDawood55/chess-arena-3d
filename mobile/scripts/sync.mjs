@@ -1,3 +1,4 @@
+import {verifyInventory} from './inventory.mjs';
 import {cpSync,writeFileSync,readFileSync,rmSync,mkdirSync} from 'node:fs';
 import {resolve,relative,basename} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -23,6 +24,7 @@ if(html){
   writeFileSync(dest+'/index.html',html.replace('<head>','<head><meta http-equiv="Content-Security-Policy" content="'+policy+'"><script defer src="/native-shell.js"></script>'));
   cpSync('scripts/native-shell.js',dest+'/native-shell.js');
   validateDist(dest);
+  verifyInventory(dest);
 }else{
   writeFileSync(dest+'/index.html','<!doctype html><html><head><title>Royal Arena</title></head><body>Debug profile requires the native staging view.</body></html>');
 }
@@ -31,5 +33,5 @@ execFileSync(process.execPath,['node_modules/@capacitor/cli/bin/capacitor','sync
 const root=target==='android'?'android/app/src/main/assets':'ios/App/App';
 const config=JSON.parse(readFileSync(root+'/capacitor.config.json'));
 if(config.server.url||config.server.allowNavigation||config.server.cleartext) throw Error('Unsafe bridge configuration');
-if(html)validateDist(root+'/public');
+if(html){validateDist(root+'/public');verifyInventory(root+'/public');}
 if(readFileSync(root+'/public/native-profile.json','utf8')!==JSON.stringify(profile))throw Error('Profile mismatch');

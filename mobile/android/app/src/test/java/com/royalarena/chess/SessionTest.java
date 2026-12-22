@@ -37,7 +37,7 @@ public class SessionTest {
         assertArrayEquals(new byte[]{2},vault.value);
     }
 
-    @Test public void transientFailureCanRecoverWithoutAutomaticRetry() {
+    @Test public void ambiguousFailureRequiresNewLogin() {
         AtomicInteger count=new AtomicInteger();
         NativeSession s=session(bytes->{
             if(count.incrementAndGet()==1) throw new IOException("mock transport");
@@ -46,14 +46,11 @@ public class SessionTest {
         var failure=s.refresh();
         tasks.remove().run();
         assertTrue(failure.isCompletedExceptionally());
-        assertArrayEquals(new byte[]{1},vault.value);
-        s.availability(true,false);
-        assertTrue(s.refresh().isCompletedExceptionally());
+        assertNull(vault.value);
         s.availability(true,true);
+        assertTrue(s.refresh().isCompletedExceptionally());
         assertTrue(tasks.isEmpty());
-        var success=s.refresh();
-        tasks.remove().run();
-        assertEquals(42,success.join().expiresAt);
+        assertEquals(1,count.get());
     }
 
     @Test public void rejectedRefreshClearsAndCloses() {
@@ -76,10 +73,13 @@ public class SessionTest {
 
     @Test public void lateRotationCannotUndoLogout() throws Exception {
         CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
-        NativeSession s=session(bytes->{
+        NativeSession s=session(new NativeSession.Exchange(){
+            public void revoke(byte[] ignored) {}
+            public NativeSession.Rotation rotate(byte[] bytes) throws Exception {
             entered.countDown();
             if(!release.await(5,TimeUnit.SECONDS)) throw new TimeoutException();
             return next();
+            }
         });
         var old=s.refresh();
         Thread worker=new Thread(tasks.remove());

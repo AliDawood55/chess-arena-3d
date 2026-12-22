@@ -8,7 +8,7 @@ let package = Package(
     products: [.library(name: "ArenaNative", targets: ["ArenaNative"])],
     targets: [
         .target(name: "ArenaNative", path: "App/App",
-                sources: ["RefreshVault.swift", "NativeSession.swift"]),
+                sources: ["RefreshVault.swift", "NativeSession.swift", "MobileAPI.swift", "Realtime.swift"]),
         .testTarget(name: "ArenaNativeTests", dependencies: ["ArenaNative"])
     ],
     swiftLanguageModes: [.v5]
