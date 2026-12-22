@@ -1,0 +1,57 @@
+name: Multi-room database pool profile
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        pool: [2, 6]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: arena
+          POSTGRES_PASSWORD: arena_load_ci_only
+          POSTGRES_DB: arena
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arena -d arena"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://arena:arena_load_ci_only@127.0.0.1:5432/arena
+      APP_ORIGIN: http://127.0.0.1:5173
+      NODE_ENV: test
+      ARENA_DISPOSABLE_LOAD: '1'
+      ARENA_LOAD_POOL_SIZE: ${{ matrix.pool }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run db:migrate
+      - run: npm run build --workspace=@arena/api
+      - name: Profile independent rooms with real API replicas
+        run: |
+          export ARENA_LOAD_REPORT="$RUNNER_TEMP/arena-load-$ARENA_LOAD_POOL_SIZE.json"
+          node tests/load/multi-room.mjs
+          {
+            echo "### Mixed-room profile (pool $ARENA_LOAD_POOL_SIZE)"
+            echo '~~~json'
+            cat "$ARENA_LOAD_REPORT"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain aggregate measurement report
+        uses: actions/upload-artifact@v4
+        with:
+          name: multi-room-pool-${{ matrix.pool }}
+          path: ${{ runner.temp }}/arena-load-${{ matrix.pool }}.json
+          if-no-files-found: error
+          retention-days: 14
