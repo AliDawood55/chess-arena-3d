@@ -1,7 +1,15 @@
 import { defineConfig, devices } from '@playwright/test';
 const origin='http://127.0.0.1:5173';
+// Full-suite phases run in independent Playwright processes, and therefore
+// independent API processes. Keep the real registration budget enabled.
+const suite=process.env.ARENA_BROWSER_SUITE;
+if(suite!==undefined&&!['core','online'].includes(suite))throw Error('Invalid browser test suite');
+const onlineSpecs=['**/online-play.spec.js','**/ranked-matchmaking.spec.js','**/timed-match.spec.js'];
+const selection=suite==='core'?{testIgnore:onlineSpecs}:suite==='online'?{testMatch:onlineSpecs}:{};
 export default defineConfig({
+  ...selection,
   testDir:'./tests/browser',timeout:120000,workers:1,
+  outputDir:'test-results/playwright'+(suite?'-'+suite:''),
   expect:{timeout:20000},
   reporter:process.env.CI?'line':'list',
   use:{...devices['Desktop Chrome'],baseURL:origin,launchOptions:{args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}},
