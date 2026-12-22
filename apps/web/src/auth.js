@@ -1,7 +1,9 @@
+import {apiFetch,nativeTransportSelected} from './api-client.js';
 import {t,errorKey} from './i18n.js';
 import { loadProgression, clearProgression } from './progression.js';
 import {paintAvatar,prepareAvatar} from './avatars.js';
 import {createAccountSecurity,takeAccountLink} from './experience-journey-account.js';
+import {nativeLinkInbox} from './verified-links.js';
 let accountLink=takeAccountLink();
 let pendingVerification=accountLink?.kind==='verify-email'?accountLink.token:null;
 if(pendingVerification)accountLink=null;
@@ -9,7 +11,7 @@ let security;
 const $=id=>document.getElementById(id);
 let mode='login',user=null,busy=false,epoch=0,avatarBusy=false,verifyBusy=false;
 async function request(path,method='GET',body){
-  const response=await fetch('/api/v1'+path,{method,credentials:'same-origin',signal:AbortSignal.timeout(15000),headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  const response=await apiFetch(path,{method,timeoutMs:15000,headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   if(response.status===204)return null;
   if(!response.headers.get('content-type')?.includes('application/json')){
     const error=new Error('Account service unavailable. Local play is still available.');
@@ -39,6 +41,11 @@ window.addEventListener('arena:language',()=>{
   if($('profile-dialog').open)loadProgression();
 });
 function showAccount(profile,message){
+  // Guest-to-account sign-in may be the explicit continuation of a link.
+  // An existing account leaving or changing identity must discard links.
+  if(user&&user.id!==profile?.id){
+    nativeLinkInbox.clear();pendingVerification=null;accountLink=null;
+  }
   user=profile;
   avatarMessage();verifyMessage();$('verify-token').value='';
   clearProgression();
@@ -167,8 +174,8 @@ $('logout-all').addEventListener('click',async()=>{
   finally{setBusy(false);}
 });
 security=createAccountSecurity({
- request,getUser:()=>user,isAccountBusy:()=>busy||avatarBusy||verifyBusy,
- onChanged(profile){epoch++;showAccount(profile);loadProgression();},
+ request,getUser:()=>user,isAccountBusy:()=>busy||avatarBusy||verifyBusy,nativeMode:nativeTransportSelected,
+ onChanged(profile){epoch++;showAccount(profile);if(profile)loadProgression();else $('profile-dialog').close();},
  async onReset(){
   if(!user)return;
   const current=++epoch;
@@ -177,6 +184,36 @@ security=createAccountSecurity({
  },
  onReturnToLogin(){if(!user&&!$('account-dialog').open)open('login');}
 });
+// Native verified account links may arrive while the app is running.
+ // Show a non-destructive dashboard notice; no raw URL, auto-confirm,
+ // auto-reset or new API call is triggered by delivery.
+if(nativeTransportSelected){
+ const notice=document.createElement('section'),copy=document.createElement('p'),openLink=document.createElement('button'),dismiss=document.createElement('button');
+ notice.id='native-account-link';notice.className='invite-notice';notice.hidden=true;
+ copy.setAttribute('role','status');openLink.type=dismiss.type='button';openLink.id='native-account-link-open';dismiss.id='native-account-link-dismiss';dismiss.className='subtle';
+ notice.append(copy,openLink,dismiss);$('invite-notice').after(notice);
+ function paintLink(){
+  const kind=nativeLinkInbox.kind();notice.hidden=!['verify-email','reset-password'].includes(kind);
+  copy.textContent=t(kind==='verify-email'?'You received a private email verification link.':'You received a private password recovery link.');
+  openLink.textContent=t('Open account link');dismiss.textContent=t('Dismiss link');
+ }
+ nativeLinkInbox.subscribe(paintLink);window.addEventListener('arena:language',paintLink);
+ dismiss.addEventListener('click',()=>{
+  const kind=nativeLinkInbox.kind();if(kind==='verify-email'||kind==='reset-password')nativeLinkInbox.take(kind);
+ });
+ openLink.addEventListener('click',()=>{
+  if(busy||avatarBusy||verifyBusy||security.isBusy()||document.querySelector('dialog[open]'))return;
+  const kind=nativeLinkInbox.kind();
+  if(kind==='verify-email'&&user?.emailVerified){
+   copy.textContent=t('Sign in to the account that requested verification, or dismiss this link.');return;
+  }
+  if(kind!=='reset-password'&&kind!=='verify-email')return;
+  const link=nativeLinkInbox.take(kind);if(!link)return;
+  if(kind==='reset-password'){security.openReset(link.token);return;}
+  pendingVerification=link.token;
+  if(user)$('profile').click();else open('login');
+ });
+}
 const initial=epoch;
 request('/me').then(profile=>{if(initial===epoch)showAccount(profile);}).catch(e=>{if(initial===epoch)showAccount(null,e.status===401?undefined:'Account service unavailable · local play still available.');}).finally(()=>{
  const link=accountLink;accountLink=null;

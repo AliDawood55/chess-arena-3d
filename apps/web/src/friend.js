@@ -1,16 +1,13 @@
+import {apiFetch,gameEventsSupported,openGameEvents,nativeTransportSelected} from './api-client.js';
 import {t,errorKey,isolate} from './i18n.js';
 import {estimateClock} from './match-clock.js';
 import {paintAvatar} from './avatars.js';
+import {createMatchNavigation,nativeLinkInbox} from './verified-links.js';
 const $=id=>document.getElementById(id);
 const validId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validToken=/^[a-f0-9]{64}$/;
-function readLink(){
-  const params=new URLSearchParams(location.hash.slice(1));
-  const invite=params.get('invite'),game=params.get('game');
-  return {invite:invite&&validToken.test(invite)?invite:null,game:game&&validId.test(game)?game:null};
-}
 async function request(path,method='GET',data,version){
-  const response=await fetch('/api/v1'+path,{method,credentials:'same-origin',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json',...(version!=null?{'X-Game-Version':String(version)}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+  const response=await apiFetch(path,{method,timeoutMs:10000,headers:{Accept:'application/json',...(version!=null?{'X-Game-Version':String(version)}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
   if(!response.headers.get('content-type')?.includes('application/json')){
     const error=new Error('Game service unavailable');error.status=response.ok?undefined:response.status;throw error;
   }
@@ -23,9 +20,11 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   let pollingFailures=0,state=null,roomId=null,invite=null,share=null,busy=false,generation=0,timer=null,message='',blocked=false,polling=false;
   let clockReceivedAt=0,invitationPreview=null,previewLoading=false,blockedReason='';
   let stream=null,streamReady=false,streamRetryAt=0,handshake=null,refreshPending=false,pageSuspended=false;
-  function setHash(key,value){
-    const url=new URL(location.href);url.hash=key?key+'='+encodeURIComponent(value):'';history.replaceState(null,'',url);
-  }
+  let nativeSuspended=false,nativeOffline=false,nativeLifecycleEpoch=0;
+  const navigation=createMatchNavigation({native:nativeTransportSelected,location,history});
+  const readLink=()=>navigation.read();
+  const suspended=()=>pageSuspended||nativeSuspended;
+  const offline=()=>navigator.onLine===false||nativeOffline;
   function clearTimer(){clearTimeout(timer);timer=null;}
   function stopStream(){
     clearTimeout(handshake);handshake=null;
@@ -35,13 +34,13 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   function resetStream(){stopStream();streamRetryAt=0;refreshPending=false;delete $('friend-controls').dataset.eventVersion;}
   function wake(){refreshPending=true;if(!busy&&!polling)schedule();}
   function ensureStream(){
-    if(stream||!state||state.state==='finished'||pageSuspended||navigator.onLine===false||typeof EventSource!=='function'||performance.now()<streamRetryAt)return;
+    if(stream||!state||state.state==='finished'||suspended()||offline()||!gameEventsSupported()||performance.now()<streamRetryAt)return;
     const id=roomId,epoch=generation;
     const backoff=()=>{streamRetryAt=performance.now()+10000+Math.random()*2000;};
     let source;
-    try{source=new EventSource('/api/v1/games/'+encodeURIComponent(id)+'/events');}catch{backoff();return;}
+    try{source=openGameEvents(id);}catch{backoff();return;}
     stream=source;
-    const current=()=>source===stream&&generation===epoch&&id===roomId&&isFriend()&&!blocked&&!pageSuspended;
+    const current=()=>source===stream&&generation===epoch&&id===roomId&&isFriend()&&!blocked&&!suspended();
     const lost=()=>{if(!current())return;stopStream();backoff();wake();};
     handshake=setTimeout(lost,8000);
     source.addEventListener('ready',()=>{
@@ -78,11 +77,11 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     // Preserve the invitation and previous room until the snapshot has been
     // validated and applied. A failed local update must not consume the link.
     setSnapshot(next);share=state?.state==='waiting'?link:null;invite=null;
-    roomId=state.id;setHash('game',state.id);message='';blocked=false;blockedReason='';pollingFailures=0;
+    roomId=state.id;navigation.resume(state.id);message='';blocked=false;blockedReason='';pollingFailures=0;
   }
   function schedule(){
     clearTimer();
-    if(!isFriend()||!roomId||blocked||state?.state==='finished'||pageSuspended||navigator.onLine===false){stopStream();return;}
+    if(!isFriend()||!roomId||blocked||state?.state==='finished'||suspended()||offline()){stopStream();return;}
     if(busy||polling)return;
     ensureStream();
     // Notifications accelerate updates; periodic snapshots still refresh
@@ -96,11 +95,11 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     timer=setTimeout(sync,refreshPending?0:delay);
   }
   async function sync(){
-    if(!isFriend()||!roomId||busy||polling||blocked||pageSuspended||navigator.onLine===false)return;
-    const id=roomId,epoch=generation;refreshPending=false;polling=true;
+    if(!isFriend()||!roomId||busy||polling||blocked||suspended()||offline())return;
+    const id=roomId,epoch=generation,lifecycle=nativeLifecycleEpoch;refreshPending=false;polling=true;
     try{
       const next=await request('/games/'+encodeURIComponent(id),'GET',undefined,state?.version);
-      if(epoch===generation&&id===roomId&&!busy&&isFriend()){
+      if(epoch===generation&&id===roomId&&!busy&&isFriend()&&lifecycle===nativeLifecycleEpoch&&(!nativeTransportSelected||!suspended()&&!offline())){
         const changed=!next.unchanged||state?.opponentPresent!==next.opponentPresent||pollingFailures>0;
         pollingFailures=0;
         setSnapshot(next);
@@ -108,7 +107,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
         if(changed)render();
       }
     }catch(e){
-      if(epoch===generation&&id===roomId&&isFriend()){
+      if(epoch===generation&&id===roomId&&isFriend()&&lifecycle===nativeLifecycleEpoch){
         pollingFailures=Math.min(4,pollingFailures+1);
         blocked=e.status===401||e.status===404;
         blockedReason=e.status===404?'Match unavailable. Open your recent games.':blocked?'Sign in again':'';
@@ -118,10 +117,14 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   }
   async function action(fn){
     if(busy||!isFriend())return;
-    if(navigator.onLine===false){message='You are offline. Reconnect before playing a move or pressing the clock.';render();return;}
-    const epoch=generation;busy=true;clearTimer();message='';render();
-    try{const result=await fn();if(epoch===generation&&isFriend())result?.();}
-    catch(e){if(epoch===generation&&isFriend()){
+    if(offline()||suspended()){message='You are offline. Reconnect before playing a move or pressing the clock.';render();return;}
+    const epoch=generation,lifecycle=nativeLifecycleEpoch;busy=true;clearTimer();message='';render();
+    try{
+      const result=await fn();
+      if(epoch===generation&&isFriend()&&lifecycle===nativeLifecycleEpoch&&(!nativeTransportSelected||!suspended()&&!offline()))result?.();
+      else if(epoch===generation&&isFriend()&&roomId){pollingFailures=Math.max(1,pollingFailures);refreshPending=true;}
+    }
+    catch(e){if(epoch===generation&&isFriend()&&lifecycle===nativeLifecycleEpoch){
       message=errorText(e);
       if(e.status===401){blocked=true;blockedReason='Sign in again';}
       else if(roomId&&state?.state!=='finished'&&(e.status===undefined||e.status>=500||e.message==='Game version changed; refresh and try again')){
@@ -144,6 +147,24 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   });
   window.addEventListener('pagehide',()=>{pageSuspended=true;clearTimer();stopStream();});
   window.addEventListener('pageshow',()=>{if(pageSuspended){pageSuspended=false;streamRetryAt=0;wake();}});
+  if(nativeTransportSelected){
+    window.addEventListener('arena:visibility',event=>{
+      if(typeof event.detail?.active!=='boolean')return;
+      const next=!event.detail.active;if(next===nativeSuspended)return;
+      nativeSuspended=next;nativeLifecycleEpoch++;
+      if(nativeSuspended){clearTimer();stopStream();if(isFriend())pollingFailures=Math.max(1,pollingFailures);}
+      else{streamRetryAt=0;if(roomId&&isFriend())wake();}
+      if(isFriend())render();
+    });
+    window.addEventListener('arena:network',event=>{
+      if(typeof event.detail?.online!=='boolean')return;
+      const next=!event.detail.online;if(next===nativeOffline)return;
+      nativeOffline=next;nativeLifecycleEpoch++;
+      if(nativeOffline){clearTimer();stopStream();if(isFriend())pollingFailures=Math.max(1,pollingFailures);}
+      else{streamRetryAt=0;if(roomId&&isFriend())wake();}
+      if(isFriend())render();
+    });
+  }
   async function loadInvitationPreview(){
     if(!invite||previewLoading||!isFriend())return;
     const token=invite,epoch=generation;previewLoading=true;
@@ -156,17 +177,21 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   function enter(){
     pollingFailures=0;
     generation++;clearTimer();resetStream();state=null;share=null;busy=false;blocked=false;blockedReason='';message='';invitationPreview=null;previewLoading=false;resetBoard();
-    const link=readLink();invite=link.invite;roomId=link.game;
+    const link=readLink();
+    // An explicit resumed game takes precedence over a newly queued link.
+    invite=link.invite||(!link.game&&nativeTransportSelected?nativeLinkInbox.take('invite')?.token:null)||null;roomId=link.game;
     if(invite)message='You received a private invitation. Sign in, then accept it.';
     render();if(roomId)sync();else if(invite)void loadInvitationPreview();
   }
   function leave(){
     generation++;clearTimer();resetStream();state=null;roomId=null;invite=null;share=null;busy=false;blocked=false;blockedReason='';message='';invitationPreview=null;previewLoading=false;
-    if(readLink().game||readLink().invite)setHash(null);
+    navigation.clear();
   }
   $('create-match').addEventListener('click',()=>action(async()=>{
     const timeControl=$('friend-time-control').value;
     const result=await request('/games','POST',{timeControl,clockMode:timeControl==='untimed'?'automatic':$('friend-clock-mode').value});
+    // Bundled localhost is not a verified public invitation domain.
+    if(nativeTransportSelected)return ()=>openRoom(result.game,null);
     const url=new URL(location.pathname,location.origin);url.hash='invite='+result.invitation.token;
     return ()=>openRoom(result.game,url.toString());
   }));
@@ -181,7 +206,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
         // Redemption is already idempotent for the same authenticated player
         // and token. A response can be lost after the database has committed.
         // Do not retry authorization, invalid/used invitations or rate limits.
-        if(error.status!==undefined&&error.status<500)throw error;
+        if(nativeTransportSelected||error.status!==undefined&&error.status<500)throw error;
         if(epoch!==generation||invite!==token||!isFriend())return;
         message='Connection interrupted. Retrying invitation…';render();
         await new Promise(resolve=>setTimeout(resolve,250));
@@ -220,25 +245,37 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     action(async()=>{const next=await request('/games/'+encodeURIComponent(id));return ()=>openRoom(next);});
   });
   $('resign-match').addEventListener('click',()=>{
-    if(!state||state.state==='finished'||busy||blocked||pollingFailures||navigator.onLine===false)return;
+    if(!state||state.state==='finished'||busy||blocked||pollingFailures||offline()||suspended())return;
     const label=state.state==='waiting'?'Cancel this private invitation?':'Resign this match?';
     if(!confirm(t(label)))return;
     const current=state;
     action(async()=>{const next=await request('/games/'+current.id+'/resign','POST',{expectedVersion:current.version});return ()=>setSnapshot(next);});
   });
+  if(nativeTransportSelected){
+    const notice=$('invite-notice'),dismiss=document.createElement('button');
+    dismiss.type='button';dismiss.id='native-invite-dismiss';dismiss.className='subtle';dismiss.textContent=t('Dismiss invitation');
+    dismiss.addEventListener('click',()=>nativeLinkInbox.take('invite'));
+    notice.append(dismiss);
+    nativeLinkInbox.subscribe(kind=>{
+      dismiss.hidden=kind!=='invite';
+      notice.hidden=kind!=='invite'&&!readLink().invite&&!readLink().game;
+    });
+    window.addEventListener('arena:language',()=>{dismiss.textContent=t('Dismiss invitation');});
+  }
   window.addEventListener('arena:account',e=>{
     if(!isFriend())return;
     if(e.detail.signedIn){blocked=false;blockedReason='';message=invite?'Invitation ready. Accept to join.':'';render();if(roomId)sync();else if(invite)void loadInvitationPreview();}
     else{recent=[];describeMatches();generation++;clearTimer();resetStream();busy=false;blocked=true;blockedReason='Sign in again';state=null;share=null;resetBoard();message='Sign in to create, join or resume a friend match.';render();}
   });
   return {
-    hasLink:()=>!!(readLink().invite||readLink().game),
+    prepareResume:id=>navigation.resume(id),
+    hasLink:()=>!!(readLink().invite||readLink().game||nativeTransportSelected&&nativeLinkInbox.kind()==='invite'),
     snapshot:()=>state,clock:()=>estimateClock(state?.clock,performance.now()-clockReceivedAt),connection:()=>blocked?blockedReason||'Sign in again':pollingFailures?'Reconnecting…':'',enter,leave,
-    canMove:turn=>!!(isFriend()&&state?.state==='active'&&state.myColor===turn&&!state.awaitingClockPress&&!busy&&!blocked&&!pollingFailures&&navigator.onLine!==false),
-    canPressClock:side=>!!(isFriend()&&state?.state==='active'&&state.clockMode==='manual'&&state.awaitingClockPress&&state.myColor===side&&state.clock?.running===side&&!busy&&!blocked&&!pollingFailures&&navigator.onLine!==false),
+    canMove:turn=>!!(isFriend()&&state?.state==='active'&&state.myColor===turn&&!state.awaitingClockPress&&!busy&&!blocked&&!pollingFailures&&!offline()&&!suspended()),
+    canPressClock:side=>!!(isFriend()&&state?.state==='active'&&state.clockMode==='manual'&&state.awaitingClockPress&&state.myColor===side&&state.clock?.running===side&&!busy&&!blocked&&!pollingFailures&&!offline()&&!suspended()),
     clockMessage:()=>message,
     pressClock(side){
-      if(!state||state.state!=='active'||state.clockMode!=='manual'||!state.awaitingClockPress||state.myColor!==side||state.clock?.running!==side||busy||blocked||pollingFailures||navigator.onLine===false)return;
+      if(!state||state.state!=='active'||state.clockMode!=='manual'||!state.awaitingClockPress||state.myColor!==side||state.clock?.running!==side||busy||blocked||pollingFailures||offline()||suspended())return;
       const current=state;
       action(async()=>{
         const next=await request('/games/'+current.id+'/clock/press','POST',{expectedVersion:current.version});
@@ -246,7 +283,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
       });
     },
     move(from,to,promotion){
-      if(!state||state.state!=='active'||state.awaitingClockPress||busy||blocked||pollingFailures||navigator.onLine===false)return;
+      if(!state||state.state!=='active'||state.awaitingClockPress||busy||blocked||pollingFailures||offline()||suspended())return;
       const current=state;
       action(async()=>{
         const next=await request('/games/'+current.id+'/moves','POST',{from,to,...(promotion?{promotion}:{}),expectedVersion:current.version,clientMoveId:crypto.randomUUID()});
@@ -279,9 +316,9 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
       $('share-match').hidden=!(share&&state?.state==='waiting');
       $('invite-link').value=share||'';
       if(share)$('whatsapp-share').href='https://wa.me/?text='+encodeURIComponent(t('Join my Chess Arena {0} match: {1}',t(state?.timeControl||'private'),share));else $('whatsapp-share').removeAttribute('href');
-      $('resign-match').hidden=!state||state.state==='finished';$('resign-match').disabled=busy||!!pollingFailures||blocked||navigator.onLine===false;
+      $('resign-match').hidden=!state||state.state==='finished';$('resign-match').disabled=busy||!!pollingFailures||blocked||offline()||suspended();
       $('resign-match').textContent=state?.state==='waiting'?t('Cancel invitation'):t('Resign');
-      $('friend-message').textContent=t(message)||((state?.state==='waiting'&&!share)?t('Invitation link was shown at creation. Cancel and recreate if you lost it.'):'');
+      $('friend-message').textContent=t(message)||((state?.state==='waiting'&&!share)?t(nativeTransportSelected?'Invitation sharing is unavailable in this test build.':'Invitation link was shown at creation. Cancel and recreate if you lost it.'):'');
     }
   };
 }

@@ -1,9 +1,10 @@
+import {apiFetch} from './api-client.js';
 import {t,isolate} from './i18n.js';
 const $=id=>document.getElementById(id);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validGame=game=>game&&uuid.test(game.id||'')&&['active','waiting'].includes(game.state)&&['private','casual','ranked'].includes(game.competition)&&['w','b'].includes(game.myColor)&&Number.isInteger(game.version)&&game.version>=0&&typeof game.white==='string'&&(game.black===null||typeof game.black==='string');
 async function request(path,body){
- const response=await fetch('/api/v1'+path,{method:body?'POST':'GET',credentials:'same-origin',headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(12000)});
+ const response=await apiFetch(path,{method:body?'POST':'GET',headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),timeoutMs:12000});
  if(!response.ok||!response.headers.get('content-type')?.includes('application/json')){
   const error=Error('Match request failed');error.status=response.ok?undefined:response.status;throw error;
  }

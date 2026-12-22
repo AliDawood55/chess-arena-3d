@@ -13,7 +13,7 @@ const exec=promisify(execFile);
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const archiveName='arena.dump',manifestName='manifest.json';
 const deadline=15*60*1000;
-const tables=['schema_migrations','users','sessions','games','game_invites','game_moves','ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets','fair_play_reports','fair_play_signals','fair_play_audit'];
+const tables=['schema_migrations','users','sessions','games','game_invites','game_moves','ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets','fair_play_reports','fair_play_signals','fair_play_audit','mobile_sessions','mobile_refresh_tokens'];
 const idPattern=/^[a-f0-9]{12,64}$/;
 function containerId(value){
  if(typeof value!=='string'||!idPattern.test(value))throw Error('Expected exact Docker container ID');
@@ -134,6 +134,14 @@ export async function verifyBackup(directory,verify=async()=>{}){
   const counts=await tableCounts(id,'arena_restore');
   const version=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='016_fair_play.sql'");
   if(version!=='1')throw Error('Expected integrated schema migration 016 not found; use the matching release verifier');
+  const mobileVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='017_mobile_sessions.sql'");
+  if(mobileVersion!=='1')throw Error('Expected mobile session schema migration 017 not found; use the matching release verifier');
+  const queueVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='018_native_matchmaking.sql'");
+  if(queueVersion!=='1')throw Error('Expected native matchmaking migration 018 not found; use the matching release verifier');
+  const erasureVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='019_account_erasure.sql'");
+  if(erasureVersion!=='1')throw Error('Expected account erasure migration 019 not found; use the matching release verifier');
+  const nativeIndex=await sql(id,'arena_restore',"SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE i.indrelid='public.mobile_refresh_tokens'::regclass AND c.relname='mobile_refresh_current_idx' AND i.indisunique AND i.indisvalid AND i.indisready");
+  if(nativeIndex!=='1')throw Error('Restored current-refresh uniqueness index missing');
   const deadlineIndex=await sql(id,'arena_restore',"SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE i.indrelid='public.games'::regclass AND c.relname='games_active_clock_due_idx' AND i.indisvalid AND i.indisready");
   if(deadlineIndex!=='1')throw Error('Restored clock deadline index missing or invalid');
   const trigger=await sql(id,'arena_restore',"SELECT count(*) FROM pg_trigger WHERE tgrelid='public.games'::regclass AND tgname='arena_game_version_changed' AND tgenabled='O'");

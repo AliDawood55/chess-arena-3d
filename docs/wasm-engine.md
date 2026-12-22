@@ -12,3 +12,48 @@
 Both push and PR runs passed 29 browser tests, 28 unit tests, 22 API tests, independent replicas and the real Docker gateway WASM test/failover. Across four smoke samples with previously requested assets, startup was 118, 121, 171 and 167 ms; requested 900 ms search measured 901, 901, 901 and 905 ms; total 1019, 1023, 1072 and 1072 ms. Gateway end-to-end UI samples were 1112 and 1172 ms, with legal results, verified assets, scoped worker CSP and no native AI request. These are not cold-cache, real-device, RSS or comparative-strength benchmarks.
 
 Runs: https://github.com/AliDawood55/chess-arena-3d/actions/runs/50879964567 and https://github.com/AliDawood55/chess-arena-3d/actions/runs/50879976275.
+
+
+## Engine-free native distribution profiles
+
+The ordinary web build retains pinned Stockfish.js, worker-only CSP,
+source/notice and the existing web and gateway tests. Native packaging
+must use a different artifact, not a filtered copy of web dist.
+
+Generate the same Royal assets first (npm run art:generate), then:
+
+- npm run build:native --workspace=@arena/web
+  -> apps/web/dist-native/ (mode native-bundled, offline debug).
+- npm run build:native-test --workspace=@arena/web
+  -> apps/web/dist-native-test/ (mode native-test, shared native exchange
+  contract; unavailable until the trusted native composition root is installed).
+
+Neither script runs engine:prepare or postbuild compression. Vite disables
+the normal public directory and copies only the exact validated 14 GLBs,
+manifest, court image and known optional icons. A compile-time alias replaces
+the WASM adapter, not just its filenames. Easy/Medium/Hard use the existing
+bounded JavaScript worker and validated legal moves, with no server Stockfish
+fallback. Replay and PGN remain; advanced analysis is explicitly unavailable.
+No fake evaluation or engine label. Engine/source links are removed from
+native HTML, and PWA registration is disabled after PWA integration.
+
+The offline bundle rejects online requests without sending them; native-test
+retains the separately gated transport selection. Neither enables production
+auth, native bridges, external engine downloads, or app store releases.
+
+Verification fails on the original WASM adapter in the emitted module graph,
+pinned runtime markers, unexpected files, WASM magic, symlinks or changed
+public assets. CI builds both profiles, one before and one after the normal
+web build prepares Stockfish, then runs built-artifact Chromium tests using
+only the local static server: legal replies at all three difficulties,
+game review, disabled analysis and zero API/engine/external requests.
+This is a bounded packaging and runtime regression, not a complete software
+composition or license audit. Physical device tests and independent review
+of actual APK/IPA inventory, upstream/third-party licenses and store terms
+remain required.
+
+Codex handoff: use dist-native for the engine-free debug shell; dist-native-test
+only after the reviewed native exchange is wired, never a web dist filtered
+by filenames. Existing renderer-profile work is separate; a combined native
+profiling mode should be agreed during integration. Do not change mobile/
+or replace the already tested shell in this PR. No publishing.

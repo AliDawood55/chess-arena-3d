@@ -1,0 +1,132 @@
+name: Combined mobile integration
+on:
+  push:
+    branches: [feature/mobile-shared-transport]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  combined:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: arena
+          POSTGRES_PASSWORD: arena_combined_ci_only
+          POSTGRES_DB: arena
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arena -d arena"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://arena:arena_combined_ci_only@127.0.0.1:5432/arena
+      APP_ORIGIN: http://127.0.0.1:5173
+      STOCKFISH_PATH: /usr/games/stockfish
+      CI_ROYAL_REQUIRED: '1'
+      BASE_SHA: 2bdc7c86eae7545e02aac5e44ec1ce67ca0f4e32
+      PWA_SHA: a289bcb51b060cc7f100a5abbb00263bfd99091a
+      BACKEND_SHA: 19a82f759d51d982b551dd2f697c57549b548b06
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Checkout reviewed PWA and renderer snapshot
+        uses: actions/checkout@v7
+        with:
+          ref: a289bcb51b060cc7f100a5abbb00263bfd99091a
+          path: .combined-pwa
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Checkout reviewed backend snapshot
+        uses: actions/checkout@v7
+        with:
+          ref: 19a82f759d51d982b551dd2f697c57549b548b06
+          path: .combined-backend
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Assemble exact non-overlapping changes in disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C .combined-pwa rev-parse HEAD)" = "$PWA_SHA"
+          test "$(git -C .combined-backend rev-parse HEAD)" = "$BACKEND_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD
+          git -C .combined-pwa merge-base --is-ancestor "$BASE_SHA" "$PWA_SHA"
+          git -C .combined-backend merge-base --is-ancestor "$BASE_SHA" "$BACKEND_SHA"
+          export LC_ALL=C
+          git diff --name-only "$BASE_SHA" HEAD | sort -u > "$RUNNER_TEMP/arena-transport-paths"
+          git -C .combined-pwa diff --name-only "$BASE_SHA" "$PWA_SHA" | sort -u > "$RUNNER_TEMP/arena-pwa-paths"
+          git -C .combined-backend diff --name-only "$BASE_SHA" "$BACKEND_SHA" | sort -u > "$RUNNER_TEMP/arena-backend-paths"
+          for pair in "transport pwa" "transport backend" "pwa backend"; do
+            read -r left right <<< "$pair"
+            overlap="$(comm -12 "$RUNNER_TEMP/arena-$left-paths" "$RUNNER_TEMP/arena-$right-paths")"
+            if [ -n "$overlap" ]; then
+              printf 'Overlapping changes need review:\n%s\n' "$overlap"
+              exit 1
+            fi
+          done
+          cat "$RUNNER_TEMP"/arena-{transport,pwa,backend}-paths | grep '^mobile/' && exit 1 || true
+          git -C .combined-pwa diff --binary "$BASE_SHA" "$PWA_SHA" > "$RUNNER_TEMP/arena-pwa.patch"
+          git -C .combined-backend diff --binary "$BASE_SHA" "$BACKEND_SHA" > "$RUNNER_TEMP/arena-backend.patch"
+          git apply --check --index "$RUNNER_TEMP/arena-pwa.patch"
+          git apply --index "$RUNNER_TEMP/arena-pwa.patch"
+          git apply --check --index "$RUNNER_TEMP/arena-backend.patch"
+          git apply --index "$RUNNER_TEMP/arena-backend.patch"
+          git diff --cached --check
+          printf 'Combined tested tree: %s\n' "$(git write-tree)"
+          printf 'Transport: %s\nPWA: %s\nBackend: %s\n' "$GITHUB_SHA" "$PWA_SHA" "$BACKEND_SHA"
+          rm -rf -- .combined-pwa .combined-backend
+          # No commit, merge, push, mobile/** changes or deployment.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Validate combined gateway configuration
+        run: docker run --rm -v "$PWD/deploy/nginx-staging.conf:/etc/nginx/conf.d/default.conf:ro" nginx:1.28-alpine nginx -t
+      - name: Install Blender and native Stockfish
+        run: sudo apt-get update -qq && sudo apt-get install -y stockfish blender python3-numpy
+      - run: npm ci
+      - run: npm run art:generate
+      - run: npm run art:validate
+      - run: npm run check
+      - run: npm test
+      - name: Build combined offline native bundle
+        run: npm run build:native --workspace=@arena/web
+      - name: Build combined web and API
+        run: npm run build
+      - name: Build combined unbound native test bundle
+        run: npm run build:native-test --workspace=@arena/web
+      - run: npm run db:migrate
+      - run: npm run test:api
+      - run: npm run test:distributed
+      - name: Create separate disposable contract database
+        run: docker exec "${{ job.services.postgres.id }}" createdb -U arena arena_native_contract
+      - name: Verify actual shared native contract in the combined tree
+        env:
+          DATABASE_URL: postgresql://arena:arena_combined_ci_only@127.0.0.1:5432/arena_native_contract
+          NODE_ENV: test
+          ARENA_NATIVE_CONTRACT_TEST: '1'
+          ARENA_NATIVE_CONTRACT_COMBINED: '1'
+          ARENA_RANKED_ENABLED: '1'
+        run: |
+          npm run db:migrate
+          node --test tests/integration/native-contract.test.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Run combined browser suite
+        run: npm run test:browser
+      - name: Build disposable gateway stack
+        run: docker compose -f compose.distributed.yaml up -d --build --scale api=3 --wait --wait-timeout 180
+      - name: Verify combined PWA, web engine and static gateway
+        env:
+          ARENA_DISPOSABLE_STACK: '1'
+        run: |
+          npm run test:static-gateway
+          npm run test:engine-gateway
+          npm run test:gateway
+      - name: Dispose isolated gateway
+        if: always()
+        run: docker compose -f compose.distributed.yaml down -v

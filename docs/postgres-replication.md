@@ -8,7 +8,7 @@ The dedicated CI job creates a unique Docker bridge and two fresh PostgreSQL 17 
 
 1. Create a physical standby using pg_basebackup with streamed WAL and recovery configuration. Verify the same system identifier, read-only recovery mode and WAL streaming.
 2. Require FIRST 1 (arena_standby) and synchronous_commit=remote_apply on the primary. Confirm the standby is synchronous and streaming before applying migrations and creating test data. Remote apply trades write latency and availability for acknowledgement of replayed commits; losing the only synchronous standby can stall writes.
-3. Through normal authenticated APIs on independent Node processes, create actual users, a completed 18-ply game earning cosmetic XP, an active timed manual-handoff game, and a revoked session. Validate committed version notifications. Verify the standby replayed the primary flush LSN and compare row fingerprints across the 14 small fixture tables, including sessions, games, moves, rewards, presence and migration records.
+3. Through normal authenticated APIs on independent Node processes, create actual users, a completed 18-ply game earning cosmetic XP, an active timed manual-handoff game, and a revoked session. Validate committed version notifications. Verify the standby replayed the primary flush LSN and compare row fingerprints across the 21 small fixture tables, including sessions, games, moves, rewards, presence and migration records.
 4. Kill only the exact primary container created by the drill. Verify it is stopped with restart policy disabled, verify the old API is live but not ready, and stop the old APIs. Promote the standby explicitly with pg_promote. Never allow the old primary back as a writer. Compare the promoted database with the acknowledged fixture state.
 5. Launch replacement APIs pointing at the promoted database. Reuse legitimate session cookies, reject the revoked session, resume the pending manual clock handoff, repeat an acknowledged move ID without duplicating history, make further legal moves and settle the result. Confirm the previously awarded XP remains unchanged and new committed SSE hints arrive. Assert the old primary is still fenced. Delete only the fresh drill containers and their anonymous volumes, then the unique network.
 
@@ -32,3 +32,5 @@ https://www.postgresql.org/docs/17/app-pgbasebackup.html
 https://www.postgresql.org/docs/17/warm-standby.html
 https://www.postgresql.org/docs/17/runtime-config-wal.html
 https://www.postgresql.org/docs/17/functions-admin.html
+
+With schema 017, the drill also issues and rotates an internal mobile session before the fenced failover, fingerprints both native tables, then authenticates and rotates on the promoted writer. Reusing the old refresh proof must revoke the family on the new writer. No native HTTP endpoints are activated. No credentials or row contents are printed.
