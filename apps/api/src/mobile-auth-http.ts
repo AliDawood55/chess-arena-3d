@@ -7,6 +7,7 @@ import type {Database} from './database.js';
 import type {GameEvents} from './game-events.js';
 import {consume} from './http.js';
 import type {Games} from './games.js';
+import type {FairPlay} from './fair-play.js';
 import {nativeGameHandler} from './mobile-game-http.js';
 import {nativeAccountHandler} from './mobile-account-http.js';
 import type {Progression} from './progression.js';
@@ -17,8 +18,8 @@ import type {Matchmaking} from './matchmaking.js';
 // Origin absence is not authentication; credentials are always required.
 const paths=new Set(['/api/v1/mobile/auth/login','/api/v1/mobile/auth/register','/api/v1/mobile/auth/refresh','/api/v1/mobile/auth/logout','/api/v1/mobile/auth/password/reset/request','/api/v1/mobile/auth/password/reset/confirm']);
 const parse=json({limit:'16kb',inflate:false,strict:true});
-export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileSessions,events:GameEvents,games:Games,matchmaking:Matchmaking,progression:Progression){
- const gameHandler=nativeGameHandler(db,sessions,games);
+export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileSessions,events:GameEvents,games:Games,matchmaking:Matchmaking,progression:Progression,fairPlay:FairPlay){
+ const gameHandler=nativeGameHandler(db,sessions,games,fairPlay);
  const queueHandler=nativeMatchmakingHandler(db,sessions,matchmaking);
  const accountHandler=nativeAccountHandler(db,accounts,sessions,progression,games);
  return async(req:Request,res:Response)=>{

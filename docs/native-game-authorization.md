@@ -38,3 +38,23 @@ remain disabled. PR #71 contains an alternative older auth experiment; do not
 merge both implementations. This branch uses native-networking-only auth and
 keeps raw refresh responses out of JS; coordinate a reviewed bridge contract
 with mobile/ owners before device integration.
+
+
+## Native fair-play reporting
+
+POST /api/v1/mobile/games/:id/report is available only in the existing
+explicit loopback test handler. Requires a current ma_ access proof and
+the same one-field reason object as the web route. Returns 202 with
+{accepted:true}, including a duplicate of a previously accepted report.
+The target is derived from the authenticated player's completed match,
+not any supplied account ID. Shared 30-day eligibility, five reports per
+24 hours, idempotency and private moderation rules remain unchanged.
+No automatic restriction or rating change follows a report.
+
+The shared reporting service locks the game before user rows (ordered
+by ID), and the native session guard executes immediately before commit,
+including the duplicate branch. Invalidated access cannot insert or
+confirm a report. The API regression uses two replicas, reciprocal
+reports, a rotated access proof, wrong credentials, mixed cookies,
+the shared quota and actual PostgreSQL rows. No production route or
+native bridge is enabled by this change.

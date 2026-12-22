@@ -3,14 +3,15 @@ import type {Request,Response} from 'express';
 import {json} from 'express';
 import type {Database} from './database.js';
 import type {Games} from './games.js';
+import type {FairPlay} from './fair-play.js';
 import type {MobileSessions} from './mobile-sessions.js';
 import {consume} from './http.js';
 
 const root='/api/v1/mobile';
 const uuid='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
-const gamePath=new RegExp('^'+root+'/games/('+uuid+')(?:/(moves|clock/press|resign|players))?$');
+const gamePath=new RegExp('^'+root+'/games/('+uuid+')(?:/(moves|clock/press|resign|players|report))?$');
 const parse=json({limit:'16kb',inflate:false,strict:true});
-export function nativeGameHandler(db:Database,sessions:MobileSessions,games:Games){
+export function nativeGameHandler(db:Database,sessions:MobileSessions,games:Games,fairPlay:FairPlay){
  return async(req:Request,res:Response):Promise<boolean>=>{
   const match=gamePath.exec(req.path),collection=req.path===root+'/games',open=req.path===root+'/games/open',redeem=req.path===root+'/invitations/redeem',preview=req.path===root+'/invitations/preview';
   if(!match&&!collection&&!open&&!redeem&&!preview)return false;
@@ -46,6 +47,7 @@ export function nativeGameHandler(db:Database,sessions:MobileSessions,games:Game
      if(redeem){res.status(200).json(await games.redeem(userId,input,token));return;}
      if(preview){res.status(200).json(await games.previewInvite(userId,input,token));return;}
      const id=match![1],action=match![2];
+     if(action==='report'){res.status(202).json(await fairPlay.report(userId,id,input,token));return;}
      const result=action==='moves'?await games.move(userId,id,input,token):action==='clock/press'?await games.pressClock(userId,id,input,token):await games.resign(userId,id,input,token);
      res.status(200).json(result);
     }catch(error){respondError(error);}
