@@ -8,6 +8,9 @@ import {Chess} from 'chess.js';
 import pg from 'pg';
 import {applyReview} from '../../apps/api/dist/fair-play-review.js';
 import {startApp} from '../../apps/api/dist/app.js';
+import {Accounts} from '../../apps/api/dist/accounts.js';
+import {Database} from '../../apps/api/dist/database.js';
+import {MobileSessions} from '../../apps/api/dist/mobile-sessions.js';
 import {backupDatabase,inspectBackup,verifyBackup,sql,tableCounts} from '../../apps/api/scripts/backup-distributed.mjs';
 
 if(process.env.CI!=='true'||process.env.ARENA_DISPOSABLE_RECOVERY!=='1')throw Error('Requires disposable recovery CI database');
@@ -52,6 +55,11 @@ async function fingerprints(id,database,counts){
 }
 try{
  const a=await player(),b=await player();
+ // Internal-only native fixture; no HTTP native route is enabled.
+ const native=new MobileSessions(app.get(Database),app.get(Accounts));
+ const initialNative=await native.login({email:a.data.email,password:'disposable-recovery-password-123'});
+ const rotatedNative=await native.rotate(initialNative.refreshToken);
+ assert.equal((await native.authenticate(rotatedNative.accessToken)).userId,a.data.id);
  let active=await game(a,b,{timeControl:'5+0',clockMode:'manual'});
  active=await move(active,a,'e2','e4');
  assert.equal(active.awaitingClockPress,true);
@@ -92,7 +100,8 @@ try{
  assert.equal(counts.cosmetic_xp_events,2);assert.equal(counts.user_achievements,4);
  // Ranked rating settles once; ranked currency remains disabled.
  assert.equal(counts.game_settlements,1);assert.equal(counts.rating_events,2);assert.equal(counts.reward_events,0);assert.equal(counts.ratings,2);
- assert.equal(counts.game_presence,2);assert.equal(counts.schema_migrations,16);
+ assert.equal(counts.game_presence,2);assert.equal(counts.schema_migrations,19);
+ assert.equal(counts.mobile_sessions,1);assert.equal(counts.mobile_refresh_tokens,2);
  assert.equal(counts.account_challenges,1);assert.equal(counts.matchmaking_tickets,2);
  assert.equal(counts.fair_play_reports,1);assert.equal(counts.fair_play_signals,1);assert.equal(counts.fair_play_audit,1);
  const expected=await fingerprints(source,'arena',counts);
@@ -105,6 +114,7 @@ try{
  const result=await verifyBackup(backup.directory,async(id,restored)=>{
   assert.deepEqual(restored,counts);
   assert.deepEqual(await fingerprints(id,'arena_restore',restored),expected);
+  assert.equal(await sql(id,'arena_restore','SELECT count(*) FROM mobile_refresh_tokens WHERE consumed_at IS NOT NULL'),'1');
   const handoff=await sql(id,'arena_restore',"SELECT count(*) FROM games WHERE state='active' AND clock_mode='manual' AND awaiting_clock_press");
   assert.equal(handoff,'1');
   await assert.rejects(sql(id,'arena_restore',"BEGIN; INSERT INTO users SELECT * FROM users LIMIT 1; ROLLBACK"),/Docker command failed/);

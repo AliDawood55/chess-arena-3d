@@ -17,7 +17,7 @@ export async function consume(db:Database,key:string,limit:number,seconds:number
   return result.rowCount===1;
 }
 
-export function boundary(db:Database,metrics:Metrics){
+export function boundary(db:Database,metrics:Metrics,native?:(req:Request,res:Response)=>Promise<void>){
   const settings=config();
   const parse=json({limit:'16kb',inflate:false,strict:true});
   let inflight=0;
@@ -54,6 +54,7 @@ export function boundary(db:Database,metrics:Metrics){
     let released=false;
     const release=()=>{if(!released){released=true;inflight--;}};
     res.once('finish',release);res.once('close',release);
+    if(native&&req.path.startsWith('/api/v1/mobile/'))return native(req,res);
     if(req.method!=='POST')return next();
     if(req.headers.origin!==settings.appOrigin)return res.status(403).json({message:'Origin not allowed'});
     if((req.headers['transfer-encoding']||Number(req.headers['content-length']))&&!req.is('application/json')){

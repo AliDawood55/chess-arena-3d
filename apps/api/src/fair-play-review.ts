@@ -30,7 +30,7 @@ export async function applyReview(pool:Pool,id:string,action:Decision,operator:s
   const report=rows[0];if(!report)throw Error('Report not found');
   if(report.status!=='pending'&&(action==='dismiss'||action==='review'))throw Error('Report already reviewed');
   if(report.status==='dismissed'&&action==='restrict')throw Error('Cannot restrict on a dismissed report');
-  await client.query('SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE',[report.subject_id]);
+  if((await client.query('SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR NO KEY UPDATE',[report.subject_id])).rowCount!==1)throw Error('Account unavailable');
   if(action==='restrict')await client.query("UPDATE users SET ranked_restricted_until=GREATEST(COALESCE(ranked_restricted_until,clock_timestamp()),clock_timestamp()+$2::int*interval '1 day') WHERE id=$1",[report.subject_id,days]);
   if(action==='clear')await client.query('UPDATE users SET ranked_restricted_until=NULL WHERE id=$1',[report.subject_id]);
   if(report.status==='pending')await client.query('UPDATE fair_play_reports SET status=$2,reviewed_at=clock_timestamp() WHERE id=$1',[id,action==='dismiss'?'dismissed':'reviewed']);
