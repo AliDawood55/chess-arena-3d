@@ -1,6 +1,6 @@
 import {setupLanguage,setLanguage,t} from './i18n.js';
 // Only device preferences are stored. Authentication stays in HttpOnly cookies.
-const defaults={language:'en',view:'3d',speed:'normal',quality:'auto',volume:32,mute:false,hints:true,coordinates:true};
+const defaults={presentation:'immersive',language:'en',view:'3d',speed:'normal',quality:'auto',volume:32,mute:false,hints:true,coordinates:true};
 const key='arena.preferences.v1';
 export const preferences={...defaults};
 export function setupPreferences(changed){
