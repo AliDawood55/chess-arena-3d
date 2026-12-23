@@ -181,3 +181,18 @@ test('qualification playoff pools balance every opponent and color, even with od
   assert.ok(qualificationPlayoffSchedule(players,1).every(g=>g.timeControl==='3+2'));
  }
 });
+
+test('adjudicated withdrawal preserves past scores and excludes player from qualification and ties',()=>{
+ const player=schedule.groups[0].players[0].id;
+ assert.equal(monthlyQualification(schedule,allDraw,{withdrawn:[player]}).status,'review');
+ const options={resolvedWithdrawals:[player]},pending=monthlyQualification(schedule,allDraw,options);
+ assert.equal(pending.status,'playoff');assert.ok(pending.ties.every(t=>!t.players.includes(player)));
+ const orders=Object.fromEntries(pending.ties.map(t=>[t.key,t.players.slice().reverse()]));
+ const next=monthlyQualification(schedule,allDraw,{...options,playoffOrders:orders});
+ assert.equal(next.status,'playoff');orders[next.ties[0].key]=next.ties[0].players;
+ const result=monthlyQualification(schedule,allDraw,{...options,playoffOrders:orders});
+ assert.equal(result.status,'qualified');assert.equal(result.players.length,16);assert.ok(!result.players.some(p=>p.id===player));
+ assert.equal(groupStandings(schedule,allDraw).groups[0].players.find(p=>p.id===player).points,4.5);
+ assert.equal(monthlyQualification(schedule,allDraw,{resolvedWithdrawals:schedule.groups[0].players.slice(0,9).map(p=>p.id)}).status,'review');
+ assert.throws(()=>monthlyQualification(schedule,allDraw,{withdrawn:[player],resolvedWithdrawals:[player]}));
+});

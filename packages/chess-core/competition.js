@@ -6,7 +6,7 @@
 export const MONTHLY_FORMAT=Object.freeze({
  capacity:100,groups:10,groupSize:10,groupRounds:9,qualifiers:16,
  groupControl:'15+10',playoffControls:Object.freeze(['15+10','5+3','3+2']),
- version:'royal-monthly-v1'
+ version:'royal-monthly-v2'
 });
 const compareId=(a,b)=>a<b?-1:a>b?1:0;
 const ensure=(condition,message)=>{if(!condition)throw new Error(message);};
@@ -116,20 +116,24 @@ function orderForCut(sorted,cut,key,playoffOrders,unresolved){
  const ranks=new Map(order.map((id,index)=>[id,index]));
  return [...sorted].sort((a,b)=>tieCompare(a,b)||(ranks.has(a.id)&&ranks.has(b.id)?ranks.get(a.id)-ranks.get(b.id):compareId(a.id,b.id)));
 }
-export function monthlyQualification(schedule,results,{playoffOrders={},withdrawn=[]}={}){
+export function monthlyQualification(schedule,results,{playoffOrders={},withdrawn=[],resolvedWithdrawals=[]}={}){
  ensure(Array.isArray(withdrawn)&&new Set(withdrawn).size===withdrawn.length&&withdrawn.every(id=>schedule.groups.some(g=>g.players.some(p=>p.id===id))),'Invalid withdrawn list');
+ ensure(Array.isArray(resolvedWithdrawals)&&new Set(resolvedWithdrawals).size===resolvedWithdrawals.length&&resolvedWithdrawals.every(id=>!withdrawn.includes(id)&&schedule.groups.some(g=>g.players.some(p=>p.id===id))),'Invalid resolved withdrawals');
  if(withdrawn.length)return {status:'review',reason:'withdrawals',withdrawn:[...withdrawn]};
+ const excluded=new Set(resolvedWithdrawals);
+ if(schedule.groups.some(g=>g.players.filter(p=>!excluded.has(p.id)).length<2))return {status:'review',reason:'withdrawals',withdrawn:[...resolvedWithdrawals]};
  const standings=groupStandings(schedule,results);
  if(!standings.complete)return {status:'pending',reason:'group-results',remaining:standings.total-standings.settled};
  const unresolved=[],winners=[],runners=[];
  for(const group of standings.groups){
-  let sorted=group.players;
+  const eligible=group.players.filter(p=>!excluded.has(p.id));
+  let sorted=eligible;
   const first=orderForCut(sorted,1,'group-'+group.id+'-first',playoffOrders,unresolved);
   if(!first)continue;
   sorted=first;
   // When the same exact tied set spans first and second, one verified
   // playoff order resolves both boundaries consistently.
-  const firstTie=boundaryTie(group.players,1),secondTie=boundaryTie(group.players,2);
+  const firstTie=boundaryTie(eligible,1),secondTie=boundaryTie(eligible,2);
   const same=firstTie&&secondTie&&firstTie.players.length===secondTie.players.length&&firstTie.players.every(id=>secondTie.players.includes(id));
   if(!same){
    sorted=orderForCut(sorted,2,'group-'+group.id+'-second',playoffOrders,unresolved);
