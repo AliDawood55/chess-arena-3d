@@ -10,6 +10,7 @@ import { Progression } from './progression.js';
 import {requireMobileGameSession} from './mobile-sessions.js';
 type NativeProof={userId:string;accessToken:string};
 import {parsePreset,parseClockMode,presetSettings,readClock,flagResult,type ClockRow} from './clock.js';
+import {tournamentForfeitResult} from './monthly-rules.js';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const square=/^[a-h][1-8]$/;
@@ -69,7 +70,7 @@ export class Games {
   private async expire(client:PoolClient,g:GameRow,now:Date){
     const clock=readClock(g,now);
     if(!clock?.running||(clock.running==='w'?clock.whiteMs:clock.blackMs)>0)return g;
-    const result=flagResult(g.current_fen,clock.running);
+    const result=g.competition==='tournament'?tournamentForfeitResult(g.current_fen,clock.running):flagResult(g.current_fen,clock.running);
     await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason='timeout',ended_at=$3,white_ms=$4,black_ms=$5,turn_started_at=NULL,awaiting_clock_press=false WHERE id=$1",[g.id,result,now,clock.whiteMs,clock.blackMs]);
     if(g.rated)await this.progression.settleFinishedGame(client,g.id);
     // The game row and rating settlement commit together.
@@ -321,7 +322,7 @@ export class Games {
     if(g.state==='finished')return;
     const side=color(g,user);
     if(!side)throw new ForbiddenException('Not a player in this game');
-    const result=g.state==='waiting'?null:g.competition==='tournament'?flagResult(g.current_fen,side):side==='w'?'0-1':'1-0';
+    const result=g.state==='waiting'?null:g.competition==='tournament'?tournamentForfeitResult(g.current_fen,side):side==='w'?'0-1':'1-0';
     await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason=$3,ended_at=$4,white_ms=$5,black_ms=$6,turn_started_at=NULL,awaiting_clock_press=false WHERE id=$1",[g.id,result,g.state==='waiting'?'cancelled':'resign',at,clock?.whiteMs??null,clock?.blackMs??null]);
     if(result)await this.progression.settleFinishedGame(client,g.id);
   }

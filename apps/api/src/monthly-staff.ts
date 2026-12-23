@@ -3,6 +3,8 @@ import {randomUUID} from 'node:crypto';
 import type {Request} from 'express';
 import type {PoolClient} from 'pg';
 import {Accounts} from './accounts.js';
+import {adjudicateWithdrawal} from './monthly-withdrawals.js';
+import {tournamentRuleEvidence} from './monthly-rules.js';
 import {loadFairPlayContext} from './fair-play-context.js';
 import {Database} from './database.js';
 import {config} from './config.js';
@@ -15,8 +17,8 @@ import {cancelMonthlyCompetition,rescheduleMonthlyFixture} from './monthly-opera
 
 export const monthlyStaffEnabled=()=>monthlyEnabled()&&process.env.ARENA_MONTHLY_STAFF_ENABLED==='1';
 const permissions={
- admin:['create','freeze','advance','reschedule','cancel','publish'],
- arbiter:['review','appeal'],
+ admin:['create','freeze','advance','reschedule','cancel','publish','withdraw'],
+ arbiter:['review','appeal','resolve-withdrawal'],
  reviewer:['report']
 } as const;
 type Role=keyof typeof permissions;
@@ -25,7 +27,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fields={
  create:[],freeze:[],advance:[],cancel:[],publish:[],
  review:['fixtureId','decision'],appeal:['fixtureId','appellantId','decision'],
- reschedule:['fixtureId','scheduledAt'],report:['fixtureId','reportId','decision']
+ reschedule:['fixtureId','scheduledAt'],report:['fixtureId','reportId','decision'],withdraw:['playerId'],'resolve-withdrawal':['playerId']
 } as const;
 function parseAction(input:unknown){
  if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid staff action');
@@ -78,11 +80,12 @@ export class MonthlyStaff {
    const month=competitionMonth(input),offset=offsetValue===undefined?0:typeof offsetValue==='string'&&/^\d{1,5}$/.test(offsetValue)?Number(offsetValue):-1;
    if(offset<0||offset>10000)throw new BadRequestException('Invalid page offset');
    await scope(client,user,month);
-   const event=(await client.query("SELECT t.month,t.state,t.first_round_at,t.registration_opens_at,t.registration_closes_at,t.checkin_closes_at,(p.month IS NOT NULL) AS published FROM monthly_competitions t LEFT JOIN monthly_competition_publications p USING(month) WHERE t.month=$1",[month])).rows[0];
+   const event=(await client.query("SELECT t.month,t.state,t.rules_version,t.first_round_at,t.registration_opens_at,t.registration_closes_at,t.checkin_closes_at,(p.month IS NOT NULL) AS published FROM monthly_competitions t LEFT JOIN monthly_competition_publications p USING(month) WHERE t.month=$1",[month])).rows[0];
    if(!event)throw new NotFoundException('Tournament unavailable');
    const counts=(await client.query("SELECT count(*) FILTER (WHERE withdrawn_at IS NULL)::int AS registered,count(*) FILTER (WHERE checked_in_at IS NOT NULL AND withdrawn_at IS NULL)::int AS checked_in,count(*) FILTER (WHERE draw_number IS NOT NULL)::int AS selected,count(*) FILTER (WHERE withdrawn_at IS NOT NULL)::int AS withdrawn FROM monthly_competition_entries WHERE month=$1",[month])).rows[0];
    const fixtures=(await client.query("SELECT f.fixture_id,f.round_number,f.scheduled_at,f.time_control,f.reviewed_result,f.reviewed_at,g.state AS game_state,g.result AS game_result,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black,(SELECT count(*)::int FROM monthly_competition_appeals a WHERE a.month=f.month AND a.fixture_id=f.fixture_id AND a.decision='pending') AS appeals,(SELECT count(*)::int FROM fair_play_reports r WHERE r.game_id=f.game_id AND r.status='pending') AS reports,z.state AS analysis_state FROM monthly_competition_fixtures f JOIN users w ON w.id=f.white_id JOIN users b ON b.id=f.black_id LEFT JOIN games g ON g.id=f.game_id LEFT JOIN monthly_competition_analysis z ON z.game_id=f.game_id WHERE f.month=$1 ORDER BY f.round_number,f.fixture_id LIMIT 101 OFFSET $2",[month,offset])).rows;
-   return {role,actions:permissions[role],event,counts,fixtures:fixtures.slice(0,100),nextOffset:fixtures.length>100?offset+100:null};
+   const roster=role==='reviewer'?[]:(await client.query("SELECT e.user_id AS id,e.group_number,e.withdrawn_at,e.withdrawal_resolved_at,CASE WHEN u.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(u.display_name,u.username) END AS name FROM monthly_competition_entries e JOIN users u ON u.id=e.user_id WHERE e.month=$1 AND e.draw_number IS NOT NULL ORDER BY e.group_number,e.seat_number LIMIT 100",[month])).rows;
+   return {role,actions:permissions[role],event,counts,roster,fixtures:fixtures.slice(0,100),nextOffset:fixtures.length>100?offset+100:null};
   });
  }
  inspect(token:string|null,input:unknown,fixture:unknown){
@@ -92,7 +95,7 @@ export class MonthlyStaff {
    await scope(client,user,month);
    const f=(await client.query('SELECT fixture_id,game_id,scheduled_at,reviewed_result,reviewed_at,reviewer,review_reason FROM monthly_competition_fixtures WHERE month=$1 AND fixture_id=$2',[month,id])).rows[0];
    if(!f)throw new NotFoundException('Fixture unavailable');
-   const game=f.game_id?(await client.query('SELECT initial_fen,result,reason,state FROM games WHERE id=$1',[f.game_id])).rows[0]??null:null;
+   const game=f.game_id?(await client.query('SELECT initial_fen,current_fen,result,reason,state FROM games WHERE id=$1',[f.game_id])).rows[0]??null:null;
    const moves=f.game_id?(await client.query('SELECT ply,san,created_at FROM game_moves WHERE game_id=$1 ORDER BY ply LIMIT 513',[f.game_id])).rows:[];
    const engine=f.game_id?(await client.query('SELECT state,attempts,completed_at,evidence FROM monthly_competition_analysis WHERE game_id=$1',[f.game_id])).rows[0]??null:null;
    const reports=f.game_id?(await client.query('SELECT id,reason,status,CASE WHEN subject_id=(SELECT white_id FROM games WHERE id=$1) THEN $2 ELSE $3 END AS subject_color FROM fair_play_reports WHERE game_id=$1 ORDER BY created_at,id',[f.game_id,'white','black'])).rows:[];
@@ -100,7 +103,8 @@ export class MonthlyStaff {
    await audit(client,user,role,month,'inspect','Accessed private fixture evidence',id);
    const canDecideAppeal=role==='arbiter'&&!!(await client.query("SELECT 1 FROM monthly_competition_fixtures f JOIN monthly_staff_audit a ON a.month=f.month AND a.fixture_id=f.fixture_id AND a.action='review' AND f.reviewer='staff-'||a.actor_id::text WHERE f.month=$1 AND f.fixture_id=$2 AND a.actor_id<>$3",[month,id,user])).rowCount;
    const context=f.game_id&&game?.state==='finished'?await loadFairPlayContext(client,f.game_id,engine?.evidence):null;
-   return {role,fixture:f,game,moves:moves.slice(0,512),movesTruncated:moves.length>512,engine,context,reports,appeals,canDecideAppeal,warning:'Evidence is not a cheating verdict. Human review is required.'};
+   const rules=game?.state==='finished'?tournamentRuleEvidence(game.current_fen,game.result,game.reason):null;
+   return {role,fixture:f,game,rules,moves:moves.slice(0,512),movesTruncated:moves.length>512,engine,context,reports,appeals,canDecideAppeal,warning:'Evidence is not a cheating verdict. Human review is required.'};
   });
  }
  history(token:string|null,input:unknown){
@@ -136,6 +140,12 @@ export class MonthlyStaff {
      const prior=(await client.query("SELECT 1 FROM monthly_competition_fixtures f JOIN monthly_staff_audit a ON a.month=f.month AND a.fixture_id=f.fixture_id AND a.action='review' AND f.reviewer='staff-'||a.actor_id::text WHERE f.month=$1 AND f.fixture_id=$2 AND a.actor_id<>$3",[month,id,user])).rowCount;
      if(!prior)throw new ConflictException('Independent authenticated initial reviewer required');
      result=await decideMonthlyAppeal(client,month,id!,target,data.decision,operator,reason);break;
+    }
+    case 'withdraw':
+    case 'resolve-withdrawal':{
+     if(typeof data.playerId!=='string'||!uuid.test(data.playerId))throw new BadRequestException('Invalid participant');
+     target=data.playerId;
+     result=await adjudicateWithdrawal(client,month,target,user,action==='resolve-withdrawal');break;
     }
     case 'report':{
      result=await reportDecision(client,month,id!,data.reportId,data.decision,operator,reason);
