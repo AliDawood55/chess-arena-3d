@@ -1,4 +1,5 @@
 import type {PoolClient} from 'pg';
+import {loadFairPlayGraph} from './fair-play-graph.js';
 
 type Executor=Pick<PoolClient,'query'>;
 type Competition='ranked'|'tournament';
@@ -106,5 +107,6 @@ export async function loadFairPlayContext(db:Executor,gameId:string,evidence:unk
   return {ranked,tournament,engine,signals,priority:priority(signals,(!ranked.truncated&&ranked.total.games>=MIN_RANKED)||engine.samples>=10)};
  }
  const white=await side('w',anchor.white_id,anchor.black_id),black=await side('b',anchor.black_id,anchor.white_id);
- return {version:'fair-play-context-v1',windowDays:30,asOf:anchor.ended_at,white,black,warning:'Uncalibrated review-priority signals; not a probability or verdict. Scheduled rematches, skill, network delay and missing data can explain patterns. Human review only.'};
+ const graph=await loadFairPlayGraph(db,anchor.white_id,anchor.black_id,anchor.ended_at);
+ return {version:'fair-play-context-v2',windowDays:30,asOf:anchor.ended_at,white,black,graph,warning:'Uncalibrated review-priority signals; not a probability or verdict. Scheduled rematches, skill, network delay and missing data can explain patterns. Human review only.'};
 }
