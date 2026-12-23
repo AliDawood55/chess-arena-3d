@@ -35,7 +35,7 @@ async function getMonth(db:Executor,month:string,lock=false){
  return row;
 }
 async function eligible(db:Executor,user:string){
- return !!(await db.query('SELECT 1 FROM users WHERE id=$1 AND deleted_at IS NULL AND verified_at IS NOT NULL AND COALESCE(ranked_restricted_until<=clock_timestamp(),true)',[user])).rowCount;
+ return !!(await db.query('SELECT 1 FROM users u WHERE id=$1 AND deleted_at IS NULL AND verified_at IS NOT NULL AND COALESCE(ranked_restricted_until<=clock_timestamp(),true) AND NOT EXISTS(SELECT 1 FROM monthly_staff s WHERE s.user_id=u.id AND s.revoked_at IS NULL)',[user])).rowCount;
 }
 function phase(row:MonthRow){
  if(row.state!=='registration')return row.state;
@@ -86,6 +86,7 @@ export async function freezeMonthlyCompetition(pool:MonthlyDb,input:unknown){
   FROM monthly_competition_entries e JOIN users u ON u.id=e.user_id LEFT JOIN ratings r ON r.user_id=u.id
   WHERE e.month=$1 AND e.checked_in_at IS NOT NULL AND e.withdrawn_at IS NULL AND u.deleted_at IS NULL
   AND u.verified_at IS NOT NULL AND COALESCE(u.ranked_restricted_until<=clock_timestamp(),true)
+  AND NOT EXISTS(SELECT 1 FROM monthly_staff s WHERE s.user_id=u.id AND s.revoked_at IS NULL)
   ORDER BY e.joined_at,e.user_id LIMIT 100 FOR UPDATE OF e`,[month])).rows;
   if(chosen.length!==100)throw new ConflictException('Exactly 100 eligible checked-in players required; reschedule or cancel');
   // Secure lottery only for equal-rating seed placement. Persist each

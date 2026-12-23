@@ -69,7 +69,7 @@ export class MonthlyStaff {
   return this.accounts.withShopAccount(token,async(client,id)=>fn(client,id,await requireStaff(client,id)));
  }
  list(token:string|null){return this.access(token,false,async(client,_user,role)=>{
-  const months=(await client.query("SELECT month,state,registration_opens_at,first_round_at FROM monthly_competitions ORDER BY month DESC LIMIT 24")).rows;
+  const months=(await client.query("SELECT t.month,CASE WHEN p.month IS NOT NULL THEN 'published' ELSE t.state END AS state,t.registration_opens_at,t.first_round_at FROM monthly_competitions t LEFT JOIN monthly_competition_publications p USING(month) ORDER BY t.month DESC LIMIT 24")).rows;
   return {role,actions:permissions[role],months};
  });}
  overview(token:string|null,input:unknown,offsetValue:unknown){
@@ -77,7 +77,7 @@ export class MonthlyStaff {
    const month=competitionMonth(input),offset=offsetValue===undefined?0:typeof offsetValue==='string'&&/^\d{1,5}$/.test(offsetValue)?Number(offsetValue):-1;
    if(offset<0||offset>10000)throw new BadRequestException('Invalid page offset');
    await scope(client,user,month);
-   const event=(await client.query("SELECT month,state,first_round_at,registration_opens_at,registration_closes_at,checkin_closes_at FROM monthly_competitions WHERE month=$1",[month])).rows[0];
+   const event=(await client.query("SELECT t.month,t.state,t.first_round_at,t.registration_opens_at,t.registration_closes_at,t.checkin_closes_at,(p.month IS NOT NULL) AS published FROM monthly_competitions t LEFT JOIN monthly_competition_publications p USING(month) WHERE t.month=$1",[month])).rows[0];
    if(!event)throw new NotFoundException('Tournament unavailable');
    const counts=(await client.query("SELECT count(*) FILTER (WHERE withdrawn_at IS NULL)::int AS registered,count(*) FILTER (WHERE checked_in_at IS NOT NULL AND withdrawn_at IS NULL)::int AS checked_in,count(*) FILTER (WHERE draw_number IS NOT NULL)::int AS selected,count(*) FILTER (WHERE withdrawn_at IS NOT NULL)::int AS withdrawn FROM monthly_competition_entries WHERE month=$1",[month])).rows[0];
    const fixtures=(await client.query("SELECT f.fixture_id,f.round_number,f.scheduled_at,f.time_control,f.reviewed_result,f.reviewed_at,g.state AS game_state,g.result AS game_result,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black,(SELECT count(*)::int FROM monthly_competition_appeals a WHERE a.month=f.month AND a.fixture_id=f.fixture_id AND a.decision='pending') AS appeals,(SELECT count(*)::int FROM fair_play_reports r WHERE r.game_id=f.game_id AND r.status='pending') AS reports,z.state AS analysis_state FROM monthly_competition_fixtures f JOIN users w ON w.id=f.white_id JOIN users b ON b.id=f.black_id LEFT JOIN games g ON g.id=f.game_id LEFT JOIN monthly_competition_analysis z ON z.game_id=f.game_id WHERE f.month=$1 ORDER BY f.round_number,f.fixture_id LIMIT 101 OFFSET $2",[month,offset])).rows;
@@ -89,15 +89,16 @@ export class MonthlyStaff {
    if(role==='admin')throw new ForbiddenException('Evidence requires arbiter or reviewer permission');
    const month=competitionMonth(input),id=monthlyFixtureId(fixture);
    await scope(client,user,month);
-   const f=(await client.query('SELECT fixture_id,game_id,reviewed_result,reviewed_at,reviewer,review_reason FROM monthly_competition_fixtures WHERE month=$1 AND fixture_id=$2',[month,id])).rows[0];
+   const f=(await client.query('SELECT fixture_id,game_id,scheduled_at,reviewed_result,reviewed_at,reviewer,review_reason FROM monthly_competition_fixtures WHERE month=$1 AND fixture_id=$2',[month,id])).rows[0];
    if(!f)throw new NotFoundException('Fixture unavailable');
    const game=f.game_id?(await client.query('SELECT initial_fen,result,reason,state FROM games WHERE id=$1',[f.game_id])).rows[0]??null:null;
    const moves=f.game_id?(await client.query('SELECT ply,san,created_at FROM game_moves WHERE game_id=$1 ORDER BY ply LIMIT 513',[f.game_id])).rows:[];
    const engine=f.game_id?(await client.query('SELECT state,attempts,completed_at,evidence FROM monthly_competition_analysis WHERE game_id=$1',[f.game_id])).rows[0]??null:null;
    const reports=f.game_id?(await client.query('SELECT id,reason,status,CASE WHEN subject_id=(SELECT white_id FROM games WHERE id=$1) THEN $2 ELSE $3 END AS subject_color FROM fair_play_reports WHERE game_id=$1 ORDER BY created_at,id',[f.game_id,'white','black'])).rows:[];
-   const appeals=role==='arbiter'?(await client.query('SELECT appellant_id,reason,decision,original_result,corrected_result FROM monthly_competition_appeals WHERE month=$1 AND fixture_id=$2 ORDER BY created_at,appellant_id',[month,id])).rows:[];
+   const appeals=role==='arbiter'?(await client.query('SELECT a.appellant_id,a.reason,a.decision,a.original_result,a.corrected_result,CASE WHEN a.appellant_id=f.white_id THEN 'white' ELSE 'black' END AS appellant_color FROM monthly_competition_appeals a JOIN monthly_competition_fixtures f USING(month,fixture_id) WHERE a.month=$1 AND a.fixture_id=$2 ORDER BY a.created_at,a.appellant_id',[month,id])).rows:[];
    await audit(client,user,role,month,'inspect','Accessed private fixture evidence',id);
-   return {fixture:f,game,moves:moves.slice(0,512),movesTruncated:moves.length>512,engine,reports,appeals,warning:'Evidence is not a cheating verdict. Human review is required.'};
+   const canDecideAppeal=role==='arbiter'&&!!(await client.query("SELECT 1 FROM monthly_competition_fixtures f JOIN monthly_staff_audit a ON a.month=f.month AND a.fixture_id=f.fixture_id AND a.action='review' AND f.reviewer='staff-'||a.actor_id::text WHERE f.month=$1 AND f.fixture_id=$2 AND a.actor_id<>$3",[month,id,user])).rowCount;
+   return {role,fixture:f,game,moves:moves.slice(0,512),movesTruncated:moves.length>512,engine,reports,appeals,canDecideAppeal,warning:'Evidence is not a cheating verdict. Human review is required.'};
   });
  }
  history(token:string|null,input:unknown){
@@ -106,7 +107,7 @@ export class MonthlyStaff {
    const month=competitionMonth(input);await scope(client,user,month);
    const records=(await client.query('SELECT id,actor_id,actor_role,action,fixture_id,target_id,justification,created_at FROM monthly_staff_audit WHERE month=$1 ORDER BY id DESC LIMIT 100',[month])).rows;
    await audit(client,user,role,month,'audit-read','Accessed staff decision history');
-   return {records};
+   return {role,records};
   });
  }
  act(token:string|null,input:unknown,body:unknown){

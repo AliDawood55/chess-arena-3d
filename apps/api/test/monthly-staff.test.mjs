@@ -67,12 +67,13 @@ test('authentic review and independent appeal use the same transaction and prese
  const f=(await pool.query('SELECT reviewer,reviewed_result FROM monthly_competition_fixtures WHERE month=$1',[month])).rows[0];
  assert.equal(f.reviewer,'staff-'+first.id);assert.equal(f.reviewed_result,'1-0');
  assert.equal((await request('/me/competitions/monthly/'+month+'/appeal',black.cookie,{fixtureId,reason:'The missed match result is disputed'})).status,200);
+ const ownReview=await request(root+'/'+month+'/fixtures/'+fixtureId,first.cookie);assert.equal((await ownReview.json()).canDecideAppeal,false);
  const appeal={fixtureId,appellantId:black.id,decision:'deny'};
  assert.equal((await act(first,'appeal',appeal)).status,409);
  assert.equal((await act(second,'appeal',appeal)).status,200);
  assert.equal((await act(second,'appeal',appeal)).status,409);
  assert.equal((await request(root+'/'+month+'/fixtures/'+fixtureId,admin.cookie)).status,403);
  const detail=await request(root+'/'+month+'/fixtures/'+fixtureId,second.cookie);
- assert.equal(detail.status,200);assert.equal((await detail.json()).appeals[0].decision,'denied');
+ assert.equal(detail.status,200);const inspected=await detail.json();assert.equal(inspected.role,'arbiter');assert.equal(inspected.canDecideAppeal,true);assert.equal(inspected.appeals[0].decision,'denied');assert.equal(inspected.appeals[0].appellant_color,'black');
  assert.deepEqual((await pool.query("SELECT actor_id,action FROM monthly_staff_audit WHERE month=$1 AND action IN ('review','appeal') ORDER BY id",[month])).rows,[{actor_id:first.id,action:'review'},{actor_id:second.id,action:'appeal'}]);
 });

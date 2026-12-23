@@ -25,6 +25,9 @@ export function config() {
   const monthly=process.env.ARENA_MONTHLY_ENABLED;
   if(monthly!==undefined&&!['0','1'].includes(monthly))throw new Error('Invalid ARENA_MONTHLY_ENABLED');
   if(production&&monthly==='1')throw new Error('Monthly competition registration is experimental; production release is not enabled');
+  const staff=process.env.ARENA_MONTHLY_STAFF_ENABLED;
+  if(staff!==undefined&&!['0','1'].includes(staff))throw new Error('Invalid ARENA_MONTHLY_STAFF_ENABLED');
+  if(staff==='1'&&(production||monthly!=='1'))throw new Error('Tournament staff administration requires an experimental monthly environment');
   return {databaseUrl,production,rankedEnabled:ranked==='1',appOrigin,cookieName:production?'__Host-arena_session':'arena_session',
     poolMax:boundedInt('API_POOL_MAX',10,1,50),maxInflight:boundedInt('API_MAX_INFLIGHT',128,8,2048),
     sharedLimits:production||sharedLimits==='1',proxyIp};
