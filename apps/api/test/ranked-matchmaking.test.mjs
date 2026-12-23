@@ -176,7 +176,7 @@ test('private reports are owner-bound, idempotent, rate-limited and only explici
  assert.equal((await pool.query('SELECT count(*)::int n FROM fair_play_signals WHERE game_id=$1 AND user_id=$2',[id,black.id])).rows[0].n,1);
  const before=(await request(1,'/me/progression',{p:black})).data.ranked;
  assert.equal(before.rating,1184);assert.equal(before.eligible,true);assert.equal(before.restricted,false);
- const evidence=await inspectReport(pool,row[0].id);assert.equal(evidence.report.game_id,id);assert.equal(evidence.signals.length,1);assert.ok(!('email' in evidence.report));
+ const evidence=await inspectReport(pool,row[0].id);assert.equal(evidence.report.game_id,id);assert.equal(evidence.signals.length,1);assert.ok(!('email' in evidence.report));assert.equal(evidence.pairSummary.windowDays,30);assert.ok(evidence.pairSummary.ranked.games>=1);assert.ok(evidence.pairSummary.ranked.earlyWins+evidence.pairSummary.ranked.earlyLosses>=1);assert.equal(evidence.engine,null);
  // Fill the rolling quota using completed isolated fixture games; no live
  // production fixture or API shortcut can create these stored rows.
  for(let k=0;k<5;k++){

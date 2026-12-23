@@ -96,12 +96,10 @@ export function createBoard(host,onSquare,onContextLost=()=>{},prepared=null){
  const metrics={frames:0,shadowUpdates:0,contactUpdates:0,rebuilds:0};
  function invalidateShadows(){renderer.shadowMap.needsUpdate=true;}
  function invalidateGeometry(){contactsDirty=true;invalidateShadows();}
- // Kick off the manifest before synchronous reflection generation and
- // procedural scene setup. The bounded worker pool starts when JS yields.
+ // A slow software GPU can spend seconds in synchronous reflection
+ // generation. Do not start a network deadline during this blocking work.
  host.dataset.assets='loading';
  const royalLoader=new GLTFLoader();
- const pendingRoyal=prepared?(prepared.result?Promise.resolve(prepared.result):Promise.reject(prepared.error)):fetchRoyal(royalLoader);
- void pendingRoyal.catch(()=>{}); // Observed again by loadRoyal below.
  const environmentStart=performance.now();
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
  const reflection=pmrem.fromScene(studio,.04);scene.environment=reflection.texture;scene.environmentIntensity=.48;studio.dispose();pmrem.dispose();
@@ -567,7 +565,8 @@ const assetStatus=document.getElementById('asset-status');
  async function loadRoyal(){
   let staged,installing=false;
   try{
-    const {assets,stats}=await pendingRoyal;
+    if(prepared&&!prepared.result)throw prepared.error;
+    const {assets,stats}=prepared?prepared.result:await fetchRoyal(royalLoader);
     staged=assets;
     if(profileAssets)Object.assign(assetProfile,stats);
     const validationStart=performance.now(),keys=Object.keys(models);
@@ -621,7 +620,9 @@ const assetStatus=document.getElementById('asset-status');
     showAssets('royal','ROYAL ARENA / BLENDER GLB');
     if(profileAssets){assetProfile.installMs=performance.now()-installStart;publishAssetProfile();}
     requestFrame();
-  }catch{
+  }catch(error){
+    // Local developer diagnostic only; never expose request URLs or user data.
+    if(profileAssets){assetProfile.failure=installing?'install':staged?'validation':error?.name==='AbortError'?'transfer-timeout':'transfer-or-decode';publishAssetProfile();}
     if(staged&&!installing)disposeRoyalRoots(staged.map(([,root])=>root));
     showAssets('fallback','CLASSIC / PROCEDURAL FALLBACK');
     // A failure during installation may leave a partially replaced scene.

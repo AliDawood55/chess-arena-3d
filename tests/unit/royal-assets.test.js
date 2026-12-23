@@ -90,3 +90,21 @@ test('disposal deduplicates shared geometry, material and texture resources',()=
  disposeRoyalRoots([root,root.clone()]);
  assert.deepEqual(seen,[1,1,1]);
 });
+
+test('transient asset transport failure retries the same validated file once',async()=>{
+ const f=fixture();let tries=0;
+ const fetcher=async(url,opts)=>{
+  if(url.endsWith('/manifest.json')&&++tries===1)return new Response('',{status:503});
+  if(url.endsWith('/manifest.json'))assert.equal(opts.cache,'reload');
+  return f.opts.fetcher(url,opts);
+ };
+ const result=await loadRoyalAssets({...f.opts,fetcher});
+ assert.equal(tries,2);assert.equal(result.assets.length,14);assert.equal(result.stats.bytes,336);
+});
+test('missing and malformed assets do not trigger retry',async()=>{
+ const f=fixture();let tries=0;
+ await assert.rejects(loadRoyalAssets({...f.opts,fetcher:async()=>{tries++;return new Response('',{status:404});}}),/unavailable/);
+ assert.equal(tries,1);
+ const bad=fixture({bad:'board'});await assert.rejects(loadRoyalAssets(bad.opts),/size mismatch/);
+ assert.equal(bad.fetched.filter(x=>x==='board.glb').length,1);
+});

@@ -319,7 +319,9 @@ export class Games {
   private async finishForfeit(client:PoolClient,g:GameRow,user:string,at:Date,clock=readClock(g,at)){
     member(g,user);
     if(g.state==='finished')return;
-    const result=g.state==='waiting'?null:color(g,user)==='w'?'0-1':'1-0';
+    const side=color(g,user);
+    if(!side)throw new ForbiddenException('Not a player in this game');
+    const result=g.state==='waiting'?null:g.competition==='tournament'?flagResult(g.current_fen,side):side==='w'?'0-1':'1-0';
     await client.query("UPDATE games SET state='finished',version=version+1,result=$2,reason=$3,ended_at=$4,white_ms=$5,black_ms=$6,turn_started_at=NULL,awaiting_clock_press=false WHERE id=$1",[g.id,result,g.state==='waiting'?'cancelled':'resign',at,clock?.whiteMs??null,clock?.blackMs??null]);
     if(result)await this.progression.settleFinishedGame(client,g.id);
   }

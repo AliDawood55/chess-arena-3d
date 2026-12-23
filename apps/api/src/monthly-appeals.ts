@@ -17,7 +17,7 @@ export async function submitMonthlyAppeal(client:PoolClient,month:string,id:stri
  return {accepted:true};
 }
 export async function decideMonthlyAppeal(pool:Pool,month:string,id:string,user:string,result:unknown,operator:unknown,reason:unknown){
- if(typeof operator!=='string'||!operatorPattern.test(operator)||!validReason(reason)||typeof user!=='string'||!/^[0-9a-f-]{36}$/i.test(user)||typeof result!=='string'||!['deny','1-0','0-1','1/2-1/2','0-0'].includes(result))throw new BadRequestException('Invalid appeal decision');
+ if(typeof operator!=='string'||!operatorPattern.test(operator)||!validReason(reason)||typeof user!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user)||typeof result!=='string'||!['deny','1-0','0-1','1/2-1/2','0-0'].includes(result))throw new BadRequestException('Invalid appeal decision');
  return monthTransaction(pool,month,async client=>{
   if((await client.query('SELECT 1 FROM monthly_competition_publications WHERE month=$1',[month])).rowCount)throw new ConflictException('Championship published');
   const f=(await client.query<Fixture&{reviewer:string}>('SELECT * FROM monthly_competition_fixtures WHERE month=$1 AND fixture_id=$2 FOR UPDATE',[month,id])).rows[0];

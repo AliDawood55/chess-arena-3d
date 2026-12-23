@@ -117,7 +117,16 @@ export class MonthlyCompetition {
  }
  async current(){this.enabled();const {rows}=await this.db.pool.query("SELECT t.month FROM monthly_competitions t WHERE state<>'cancelled' AND (t.month>=to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM') OR (t.state='scheduled' AND NOT EXISTS(SELECT 1 FROM monthly_competition_publications p WHERE p.month=t.month))) ORDER BY CASE WHEN t.state='scheduled' AND NOT EXISTS(SELECT 1 FROM monthly_competition_publications p WHERE p.month=t.month) THEN 0 ELSE 1 END,t.month LIMIT 1");const latest=rows[0]?.month??(await this.db.pool.query<{month:string}>('SELECT month FROM monthly_competition_publications ORDER BY month DESC LIMIT 1')).rows[0]?.month??null;return {month:latest};}
  async view(input:unknown){this.enabled();return status(this.db.pool,competitionMonth(input));}
- async standings(input:unknown){this.enabled();const month=competitionMonth(input),row=await getMonth(this.db.pool,month);if(row.state!=='scheduled')throw new ConflictException('Standings unavailable');return monthlyStandings(this.db.pool,month);}
+ async standings(input:unknown){
+  this.enabled();const month=competitionMonth(input),client=await this.db.pool.connect();
+  try{
+   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+   const row=await getMonth(client,month);
+   if(row.state!=='scheduled')throw new ConflictException('Standings unavailable');
+   const standings=await monthlyStandings(client,month);
+   await client.query('COMMIT');return standings;
+  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+ }
  async ready(token:string|null,input:unknown,data:unknown){
   this.enabled();const month=competitionMonth(input);
   if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).length!==1)throw new BadRequestException('Invalid tournament fixture');

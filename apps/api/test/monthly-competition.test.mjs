@@ -396,3 +396,17 @@ test('organizer recovery reschedules only unstarted fixtures and preserves audit
  assert.equal((await pool.query("SELECT count(*)::int AS n FROM monthly_competition_operations WHERE month=$1 AND action='cancel'",[next])).rows[0].n,1);
  assert.equal((await(await req('/competitions/monthly/'+next)).json()).phase,'cancelled');
 });
+
+test('tournament resignation and flag fall against a bare king are provisional draws', {timeout:15000}, async()=>{
+ const white=await account(),black=await account();
+ // Synthetic endgame position in the isolated test schema, not a live fixture.
+ const fen='7k/8/8/8/8/8/2Q5/K7 w - - 0 1';
+ for(const timedOut of [false,true]){
+  const id=randomUUID();
+  await pool.query("INSERT INTO games(id,white_id,black_id,state,initial_fen,current_fen,competition,rated,clock_preset,white_ms,black_ms,turn_started_at,clock_mode) VALUES($1,$2,$3,'active',$4,$4,'tournament',false,'15+10',$5,900000,clock_timestamp(),'automatic')",[id,white.id,black.id,fen,timedOut?1:900000]);
+  const r=await req('/games/'+id+'/resign',{cookie:white.cookie,body:{expectedVersion:0}});
+  assert.equal(r.status,200);const game=await r.json();assert.equal(game.result,'1/2-1/2');
+  assert.equal(game.state,'finished');assert.ok(['timeout','resign'].includes(game.reason));
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM rating_events WHERE game_id=$1',[id])).rows[0].n,0);
+ }
+});

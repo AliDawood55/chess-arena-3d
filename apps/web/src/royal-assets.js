@@ -50,7 +50,7 @@ export function disposeRoyalRoots(roots){
 // of every downloaded ArrayBuffer before decoding; older WebViews that
 // lack readable streams still verify the decoded size.
 async function readBytes(response,max,expected,signal){
- if(!response.ok)throw Error('Royal asset unavailable');
+ if(!response.ok){const error=Error('Royal asset unavailable');error.retryable=[408,429,500,502,503,504].includes(response.status);throw error;}
  if(!response.body?.getReader){
   const buffer=await response.arrayBuffer();
   if(buffer.byteLength>max||(expected!==undefined&&buffer.byteLength!==expected))throw Error('Royal asset size mismatch');
@@ -76,18 +76,25 @@ async function readBytes(response,max,expected,signal){
 }
 
 async function fetchBytes(fetcher,url,max,expected,parent,timeoutMs){
- const controller=new AbortController();
- const cancel=()=>controller.abort(parent.reason);
- parent.addEventListener('abort',cancel,{once:true});
- const timer=setTimeout(()=>controller.abort(),timeoutMs);
- try{
-  if(parent.aborted)cancel();
-  if(controller.signal.aborted)throw cancelled();
-  const response=await fetcher(url,{signal:controller.signal,redirect:'error'});
-  return await readBytes(response,max,expected,controller.signal);
- }finally{
-  clearTimeout(timer);parent.removeEventListener('abort',cancel);
+ // Retry one transient read failure only; never accept malformed bytes,
+ // redirect, cancellation or a missing file as a successful asset.
+ for(let attempt=0;attempt<2;attempt++){
+  const controller=new AbortController();
+  const cancel=()=>controller.abort(parent.reason);
+  parent.addEventListener('abort',cancel,{once:true});
+  const timer=setTimeout(()=>controller.abort(),attempt===0?timeoutMs:Math.min(timeoutMs,8000));
+  try{
+   if(parent.aborted)cancel();
+   if(controller.signal.aborted)throw cancelled();
+   const response=await fetcher(url,{signal:controller.signal,redirect:'error',...(attempt?{cache:'reload'}:{})});
+   return await readBytes(response,max,expected,controller.signal);
+  }catch(error){
+   if(parent.aborted||attempt!==0||!(controller.signal.aborted||error?.retryable===true||error instanceof TypeError))throw error;
+  }finally{
+   clearTimeout(timer);parent.removeEventListener('abort',cancel);
+  }
  }
+ throw Error('Royal asset unavailable');
 }
 function verifyGlb(buffer){
  if(buffer.byteLength<20)throw Error('Invalid Royal GLB');

@@ -96,6 +96,7 @@ export class MonthlyLiveWorker implements OnModuleInit,OnModuleDestroy{
  private timer:ReturnType<typeof setInterval>|null=null;
  private pending:Promise<unknown>|null=null;
  private analysisPending:Promise<unknown>|null=null;
+ private bracketCursor='';
  constructor(private readonly db:Database){}
  onModuleInit(){
   this.timer=setInterval(()=>{
@@ -108,8 +109,11 @@ export class MonthlyLiveWorker implements OnModuleInit,OnModuleDestroy{
     await queueMonthlyAnalysis(this.db.pool);
     const {rows}=await this.db.pool.query<{month:string}>(`SELECT t.month FROM monthly_competitions t WHERE t.state='scheduled'
       AND NOT EXISTS(SELECT 1 FROM monthly_competition_publications p WHERE p.month=t.month)
-      AND NOT EXISTS(SELECT 1 FROM monthly_competition_fixtures f WHERE f.month=t.month AND f.group_number IS NOT NULL AND ${unsettled('f')}) ORDER BY t.month LIMIT 2`);
-    for(const row of rows)await reconcileMonthlyBracket(this.db.pool,row.month);
+      AND NOT EXISTS(SELECT 1 FROM monthly_competition_fixtures f WHERE f.month=t.month AND f.group_number IS NOT NULL AND ${unsettled('f')}) ORDER BY (t.month<=$1),t.month LIMIT 2`,[this.bracketCursor]);
+    for(const row of rows){
+     this.bracketCursor=row.month;
+     try{await reconcileMonthlyBracket(this.db.pool,row.month);}catch{console.warn('Monthly bracket needs organizer review');}
+    }
    }).catch(()=>console.warn('Monthly fixture worker unavailable')).finally(()=>{this.pending=null;});
   },2000);this.timer.unref();
  }
