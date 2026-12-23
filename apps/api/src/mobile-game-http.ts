@@ -35,6 +35,8 @@ export function nativeGameHandler(db:Database,sessions:MobileSessions,games:Game
    if(!await consume(db,'native-game-ip:'+ip,180,60)){res.status(429).json({message:'Too many requests'});return true;}
    const {userId}=await sessions.authenticate(token);
    if(!await consume(db,'native-game-user:'+userId,120,60)){res.status(429).json({message:'Too many requests'});return true;}
+   // Native competition wire contracts remain unchanged in this web-only experiment.
+   if(match&&(await db.pool.query("SELECT 1 FROM games WHERE id=$1 AND competition='tournament'",[match[1]])).rowCount){res.status(404).json({message:'Game not found'});return true;}
    if(read){
     const result=collection?await games.list(userId,token):open?await games.listOpen(userId,token):match![2]==='players'?await games.players(userId,match![1],token):await games.get(userId,match![1],req.get('X-Game-Version'),token);
     res.status(200).json(result);return true;

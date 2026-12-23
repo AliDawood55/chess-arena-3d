@@ -16,7 +16,7 @@ export function exportMatchPgn(game,{mode='local',online=null,timeout=null,clock
  if(replay.fen()!==game.fen())throw Error('Game history does not match position');
  const state=status(game);
  const result=matchResult(state,{mode,online,timeout});
- replay.setHeader('Event',mode==='friend'?(online?.competition==='ranked'?'Chess Arena ranked match':online?.competition==='casual'?'Chess Arena public match':'Chess Arena private match'):mode==='bot'?'Chess Arena training':'Chess Arena local match');
+ replay.setHeader('Event',mode==='friend'?(online?.competition==='ranked'?'Chess Arena ranked match':online?.competition==='casual'?'Chess Arena public match':online?.competition==='tournament'?'Royal Arena monthly championship':'Chess Arena private match'):mode==='bot'?'Chess Arena training':'Chess Arena local match');
  replay.setHeader('Site','Chess Arena 3D');
  replay.setHeader('White','White');
  replay.setHeader('Black',mode==='bot'?'Computer':'Black');

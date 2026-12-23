@@ -33,7 +33,7 @@ test('private loopback exporter counts bounded routes without exposing request d
   assert.equal(value(initial,'arena_http_requests_total{route="health",status="2xx"}'),0);
   for(const [path,status] of [
    ['/health',200],['/ready',200],['/me?secret='+sentinel,401],
-   ['/games/'+sentinel,401],['/private-'+sentinel,404],['/metrics',404]
+   ['/games/'+sentinel,401],['/private-'+sentinel,404],['/metrics',404],['/competitions/monthly/2099-12/standings?private='+sentinel,404]
   ]){
    const response=await fetchWithDeadline(api+'/api/v1'+path);
    assert.equal(response.status,status);await response.text();
@@ -68,6 +68,7 @@ test('private loopback exporter counts bounded routes without exposing request d
   assert.equal(value(measured,'arena_http_requests_total{route="profile",status="4xx"}'),1);
   assert.equal(value(measured,'arena_http_requests_total{route="game_snapshot",status="4xx"}'),1);
   assert.equal(value(measured,'arena_http_requests_total{route="other",status="4xx"}'),2);
+  assert.equal(value(measured,'arena_http_requests_total{route="progression",status="4xx"}'),1);
   assert.equal(value(measured,'arena_http_request_duration_seconds_count{route="health"}'),1);
   assert.equal(value(measured,'arena_http_request_duration_seconds_bucket{route="health",le="+Inf"}'),1);
   assert.ok(value(measured,'arena_http_request_duration_seconds_sum{route="health"}')>=0);

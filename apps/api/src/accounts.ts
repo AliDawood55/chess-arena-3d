@@ -49,6 +49,7 @@ export class Accounts {
       await this.db.pool.query('SELECT i.subject,a.state_hash,f.friend_id FROM social_identities i CROSS JOIN social_login_attempts a CROSS JOIN social_friends f LIMIT 0');
       await this.db.pool.query('SELECT p.price,e.pack_id FROM shop_purchases p CROSS JOIN shop_equipment e LIMIT 0');
       await this.db.pool.query('SELECT u.display_name,f.state,j.kind,n.id FROM users u CROSS JOIN arena_friendships f CROSS JOIN friend_jobs j CROSS JOIN friend_notifications n LIMIT 0');
+      await this.db.pool.query('SELECT t.state,e.draw_number,f.fixture_id,f.game_id,f.reviewed_at FROM monthly_competitions t CROSS JOIN monthly_competition_entries e CROSS JOIN monthly_competition_fixtures f LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
   }
   limit(ip:string) {
@@ -499,6 +500,9 @@ export class Accounts {
         await client.query('DELETE FROM arena_friendships WHERE low_id=$1 OR high_id=$1',[userId]);
         await client.query('DELETE FROM friend_jobs WHERE actor_id=$1 OR recipient_id=$1',[userId]);
         await client.query('DELETE FROM friend_notifications WHERE actor_id=$1 OR recipient_id=$1',[userId]);
+        // Retain pseudonymous frozen fixture seats just like game history.
+        await client.query('DELETE FROM monthly_competition_entries WHERE user_id=$1 AND draw_number IS NULL',[userId]);
+        await client.query('UPDATE monthly_competition_entries SET withdrawn_at=COALESCE(withdrawn_at,clock_timestamp()) WHERE user_id=$1 AND draw_number IS NOT NULL',[userId]);
         await client.query('DELETE FROM shop_equipment WHERE user_id=$1',[userId]);
         await client.query('DELETE FROM shop_purchases WHERE user_id=$1',[userId]);
         for(const table of ['ratings','rating_events','reward_events','cosmetic_xp_events','user_achievements','fair_play_signals']){

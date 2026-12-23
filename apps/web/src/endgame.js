@@ -12,8 +12,8 @@ function paintResult({title,reason,online,competition,ratingChange,victory,score
  document.getElementById('result-last').textContent=last
    ?last.before.split(' ')[5]+(last.color==='w'?'. ':'... ')+last.san:'—';
  document.getElementById('result-title').textContent=t(title);
- document.getElementById('result-reason').textContent=t(reason);
- document.getElementById('again').textContent=online&&competition!=='casual'&&competition!=='ranked'?t('New private invitation'):t('Play again');
+ document.getElementById('result-reason').textContent=t(reason)+(competition==='tournament'?' '+t('Tournament result pending review.'):'');
+ document.getElementById('again').textContent=competition==='tournament'?t('Back to tournament'):online&&competition!=='casual'&&competition!=='ranked'?t('New private invitation'):t('Play again');
  const rating=document.getElementById('result-rating');
  rating.hidden=competition!=='ranked';
  if(competition==='ranked'){

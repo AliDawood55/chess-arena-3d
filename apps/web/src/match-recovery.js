@@ -2,7 +2,7 @@ import {apiFetch} from './api-client.js';
 import {t,isolate} from './i18n.js';
 const $=id=>document.getElementById(id);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const validGame=game=>game&&uuid.test(game.id||'')&&['active','waiting'].includes(game.state)&&['private','casual','ranked'].includes(game.competition)&&['w','b'].includes(game.myColor)&&Number.isInteger(game.version)&&game.version>=0&&typeof game.white==='string'&&(game.black===null||typeof game.black==='string');
+const validGame=game=>game&&uuid.test(game.id||'')&&['active','waiting'].includes(game.state)&&['private','casual','ranked','tournament'].includes(game.competition)&&['w','b'].includes(game.myColor)&&Number.isInteger(game.version)&&game.version>=0&&typeof game.white==='string'&&(game.black===null||typeof game.black==='string');
 async function request(path,body){
  const response=await apiFetch(path,{method:body?'POST':'GET',headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),timeoutMs:12000});
  if(!response.ok||!response.headers.get('content-type')?.includes('application/json')){
@@ -37,7 +37,7 @@ export function createMatchRecovery({onResume,canShow,onChanged}){
    copy.className='unfinished-match-copy';actions.className='unfinished-match-actions';
    const opponent=game.myColor==='w'?game.black:game.white;
    name.textContent=opponent?t('Match against {0}',isolate(opponent)):t('Waiting for friend');
-   const mode=game.competition==='ranked'?t('Ranked · Elo'):game.competition==='casual'?t('Casual'):t('Private game');
+   const mode=game.competition==='ranked'?t('Ranked · Elo'):game.competition==='casual'?t('Casual'):game.competition==='tournament'?t('Tournament match'):t('Private game');
    const time=/^\d{1,2}\+\d{1,2}$/.test(game.timeControl||'')?isolate(game.timeControl):t('Untimed match');
    detail.textContent=[t(game.state==='waiting'?'Pending invitation':'Match in progress'),mode,time].join(' · ');
    copy.append(name,detail);

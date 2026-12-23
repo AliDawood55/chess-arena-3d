@@ -37,7 +37,8 @@ const routes:ReadonlyArray<readonly [string,RegExp]>=[
  ['profile_avatar',/^POST \/api\/v1\/me\/avatar\/?$/i],
  ['fair_play_report',/^POST \/api\/v1\/games\/[a-f0-9-]{36}\/report\/?$/i],
  ['game_players',/^GET \/api\/v1\/games\/[a-f0-9-]{36}\/players\/?$/i],
- ['progression',/^(?:GET|POST) \/api\/v1\/(?:me\/progression|leaderboard|me\/boards)\/?$/],
+ // Competition endpoints share the fixed progression series to preserve the 64 KB exporter budget.
+ ['progression',/^(?:GET|POST) \/api\/v1\/(?:me\/progression|leaderboard|me\/boards|(?:me\/)?competitions\/monthly(?:\/\d{4}-\d{2}(?:\/(?:ready|standings))?)?)\/?$/],
  ['matchmaking_join',/^POST \/api\/v1\/matchmaking\/join\/?$/i],
  ['matchmaking_cancel',/^POST \/api\/v1\/matchmaking\/cancel\/?$/i],
  ['matchmaking_status',/^GET \/api\/v1\/matchmaking\/[a-f0-9-]{36}\/?$/i],
