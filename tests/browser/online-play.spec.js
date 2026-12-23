@@ -230,7 +230,17 @@ test('cancel search and reload do not silently create a replacement search',asyn
   const oldCookie=(await context.cookies(origin)).filter(cookie=>cookie.httpOnly).map(cookie=>cookie.name+'='+cookie.value).join('; ');
   expect(oldCookie.length>0).toBe(true);
   await page.locator('#lobby-profile').click();
-  await page.locator('#account-change-password').click();
+  // Account settings intentionally start collapsed. Open the visible
+  // disclosure instead of attempting to click a hidden button.
+  const settings=page.locator('#connected-account-settings');
+  const changePassword=page.locator('#account-change-password');
+  await expect(settings).toHaveJSProperty('open',false);
+  await expect(changePassword).toBeHidden();
+  await settings.locator(':scope > summary').click();
+  await expect(settings).toHaveJSProperty('open',true);
+  await expect(changePassword).toBeVisible();
+  await expect(changePassword).toBeEnabled();
+  await changePassword.click();
   await expect(page.locator('#account-change-dialog')).toBeVisible();
   const newPassword='disposable-browser-rotated-456';
   await page.locator('#account-current-password').fill(user.password);
