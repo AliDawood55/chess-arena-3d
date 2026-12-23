@@ -202,7 +202,9 @@ try{
 
  // Migrate and create actual application data only after sync is confirmed.
  await migrate(primaryUrl);
- assert.equal(Number(await value(standbyUrl,'SELECT count(*) FROM schema_migrations')),26);
+ assert.equal(Number(await value(standbyUrl,'SELECT count(*) FROM schema_migrations')),27);
+ assert.equal(await value(standbyUrl,"SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name='027_monthly_staff.sql')"),true);
+ assert.equal(await value(standbyUrl,"SELECT to_regclass('public.monthly_staff') IS NOT NULL AND to_regclass('public.monthly_staff_audit') IS NOT NULL"),true);
  const before=await Promise.all([launch(primaryUrl),launch(primaryUrl)]);
  for(const replica of before)await request(replica,'/ready');
  const a=await player(before[0]),b=await player(before[1]),outsider=await player(before[0]);
