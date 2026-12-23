@@ -78,6 +78,50 @@ export function validateFacebookDebug(value:unknown,c:ProviderConfig,now=Math.fl
  return {subject:subject(d.user_id),friends:Array.isArray(d.scopes)&&d.scopes.includes('user_friends')};
 }
 
+async function facebookFriends(base:string,headers:Record<string,string>,proof:string,request:Fetch):Promise<string[]|null>{
+ let friends:string[]|null=null;
+ {
+  try{
+   const ids=new Set<string>();let cursor:string|undefined;
+   for(let page=0;page<10;page++){
+    const endpoint=new URL(base+'me/friends');endpoint.search=new URLSearchParams({fields:'id',limit:'100',appsecret_proof:proof,...(cursor?{after:cursor}:{})}).toString();
+    const result=await json(endpoint,{headers},request);
+    if(!Array.isArray(result.data)||result.data.length>100)throw Error('Invalid friends');
+    for(const item of result.data)ids.add(subject(object(item).id));
+    const paging=result.paging?object(result.paging):{};
+    if(!paging.next){friends=[...ids];break;}
+    // Never follow an externally supplied URL; use only the opaque cursor.
+    const after=object(paging.cursors).after;
+    if(typeof after!=='string'||after.length>2048||after===cursor)throw Error('Invalid friend cursor');
+    cursor=after;
+   }
+  }catch{/* Login still succeeds; stale discovery is cleared. */}
+ }
+ return friends;
+}
+
+async function facebookPhoto(base:string,id:string,headers:Record<string,string>,proof:string,request:Fetch):Promise<string|null>{
+ // Only the verified user identity and its user access token may be used.
+ const candidates=[{path:'me/picture',redirect:'false'},{path:encodeURIComponent(id)+'/picture',redirect:'0'}];
+ let outcome='metadata-unavailable';
+ for(const candidate of candidates){
+  try{
+   const endpoint=new URL(base+candidate.path);
+   endpoint.search=new URLSearchParams({width:'200',height:'200',redirect:candidate.redirect,appsecret_proof:proof}).toString();
+   const data=object((await json(endpoint,{headers},request)).data);
+   if(data.is_silhouette===true){outcome='silhouette';break;}
+   if(data.is_silhouette!==false){outcome='metadata-invalid';continue;}
+   outcome='image-unavailable';
+   const avatar=await facebookAvatar(data.url,request);
+   if(process.env.NODE_ENV==='development')console.info('Facebook avatar import: candidate ready');
+   return avatar;
+  }catch{/* Fail closed; retry only the authenticated alternative Graph edge. */}
+ }
+ // Fixed diagnostic; no IDs, tokens, URLs or provider errors in logs.
+ if(process.env.NODE_ENV==='development')console.info('Facebook avatar import: '+outcome);
+ return null;
+}
+
 async function facebook(c:ProviderConfig,code:string,request:Fetch,includeFriends:boolean,includePhoto:boolean):Promise<Identity>{
  const base='https://graph.facebook.com/'+c.graphVersion+'/';
  const url=new URL(base+'oauth/access_token');
@@ -90,32 +134,11 @@ async function facebook(c:ProviderConfig,code:string,request:Fetch,includeFriend
  const me=new URL(base+'me');me.search=new URLSearchParams({fields:'id,name',appsecret_proof:proof}).toString();
  const user=await json(me,{headers},request);
  if(subject(user.id)!==validated.subject)throw Error('Facebook identity mismatch');
- let friends:string[]|null=null;
- if(includeFriends&&validated.friends){
-  try{
-   const ids=new Set<string>();let cursor:string|undefined;
-   for(let page=0;page<10;page++){
-    const endpoint=new URL(base+'me/friends');endpoint.search=new URLSearchParams({fields:'id',limit:'100',appsecret_proof:proof,...(cursor?{after:cursor}:{})}).toString();
-    const result=await json(endpoint,{headers},request);
-    if(!Array.isArray(result.data))throw Error('Invalid friends');
-    for(const item of result.data)ids.add(subject(object(item).id));
-    const paging=result.paging?object(result.paging):{};
-    if(!paging.next){friends=[...ids];break;}
-    // Never follow an externally supplied URL; use only the opaque cursor.
-    const after=object(paging.cursors).after;
-    if(typeof after!=='string'||after.length>2048||after===cursor)throw Error('Invalid friend cursor');
-    cursor=after;
-   }
-  }catch{/* Login still succeeds; stale discovery is cleared. */}
- }
- let avatar:string|null=null;
- if(includePhoto){
-  try{
-   const endpoint=new URL(base+'me/picture');endpoint.search=new URLSearchParams({width:'200',height:'200',redirect:'false',appsecret_proof:proof}).toString();
-   const data=object((await json(endpoint,{headers},request)).data);
-   if(data.is_silhouette===false)avatar=await facebookAvatar(data.url,request);
-  }catch{/* Photo failure never prevents login or changes an existing avatar. */}
- }
+ // Optional calls run concurrently within the same bounded OAuth deadline.
+ const [friends,avatar]=await Promise.all([
+  includeFriends&&validated.friends?facebookFriends(base,headers,proof,request):Promise.resolve(null),
+  includePhoto?facebookPhoto(base,validated.subject,headers,proof,request):Promise.resolve(null)
+ ]);
  return {provider:'facebook',subject:validated.subject,displayName:name(user.name),email:null,friends,avatar};
 }
 

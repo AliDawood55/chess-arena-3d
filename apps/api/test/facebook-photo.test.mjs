@@ -63,7 +63,8 @@ function fakeProvider(input,options={}){
    if(f.paginate)assert.equal(url.searchParams.get('after'),'cursor1');
    return Promise.resolve(json({data:f.friends.map(id=>({id}))}));
   }
-  if(url.pathname.endsWith('/me/picture')){assert.equal(url.searchParams.get('redirect'),'false');return Promise.resolve(json({data:{is_silhouette:f.noPhoto===true,url:f.badUrl||photoUrl}}));}
+  if(url.pathname.endsWith('/me/picture')){assert.equal(url.searchParams.get('redirect'),'false');if(f.fallbackPhoto)return Promise.resolve(new Response(null,{status:400}));return Promise.resolve(json({data:{is_silhouette:f.noPhoto===true,url:f.badUrl||photoUrl}}));}
+  if(url.pathname.endsWith('/'+f.subject+'/picture')&&f.fallbackPhoto){assert.equal(url.searchParams.get('redirect'),'0');return Promise.resolve(json({data:{is_silhouette:false,url:photoUrl}}));}
   if(url.pathname.endsWith('/me'))return Promise.resolve(json({id:f.subject,name:f.name||'Facebook Player'}));
  }
  throw Error('Unexpected external request: '+url.origin+url.pathname);
@@ -137,4 +138,30 @@ test('image downloader rejects untrusted redirects, SVG and oversized images',as
  let count=0;await assert.rejects(facebookAvatar(photoUrl,async()=>{count++;return new Response(null,{status:302,headers:{location:'http://127.0.0.1/private'}});}));assert.equal(count,1);
  await assert.rejects(facebookAvatar(photoUrl,async()=>new Response('<svg/>',{headers:{'content-type':'image/svg+xml'}})));
  await assert.rejects(facebookAvatar(photoUrl,async()=>new Response(new Uint8Array(524289),{headers:{'content-type':'image/jpeg'}})));
+});
+
+test('alternate Facebook picture edge uses verified identity; optional imports run independently',async()=>{
+ const subject='fb-picture-fallback',reply=await complete(await start('facebook'),{subject,fallbackPhoto:true,name:'Fallback Player'});
+ assert.equal(status(reply),'success');
+ const profile=await me(session(reply));assert.equal(profile.displayName,'Fallback Player');assert.match(profile.avatar,/^data:image\/jpeg;base64,/);
+ assert.ok(calls.some(x=>x.endsWith('/'+subject+'/picture')));
+ const {exchangeIdentity}=await import('../dist/social-providers.js');
+ const c=providerConfig('facebook',origin,fixtures),proof={state:'fixture-state',verifier:'fixture-verifier',nonce:'fixture-nonce'};
+ let release;const photoStarted=new Promise(resolve=>{release=resolve;});
+ const code=randomUUID();codes.set(code,{provider:'facebook',subject:'fb-parallel-fixture',grant:true,friends:[]});
+ const request=async(input,init)=>{
+  const path=new URL(input).pathname;
+  if(path.endsWith('/me/friends')){
+   const deadline=AbortSignal.timeout(1500);
+   await Promise.race([photoStarted,new Promise((_,reject)=>deadline.addEventListener('abort',()=>reject(Error('photo did not start')),{once:true}))]);
+  }
+  if(path.endsWith('/me/picture'))release();
+  return fakeProvider(input,init);
+ };
+ const identity=await exchangeIdentity(c,code,proof,request,true,true);
+ assert.deepEqual(identity.friends,[]);assert.match(identity.avatar,/^data:image\/jpeg;base64,/);
+ const pixels=Buffer.alloc(200*200*3);for(let i=0;i<pixels.length;i++)pixels[i]=(i*7919^(i>>>4)*127)%256;
+ const textured=await sharp(pixels,{raw:{width:200,height:200,channels:3}}).png().toBuffer();
+ const avatar=await facebookAvatar(photoUrl,async()=>new Response(textured,{headers:{'content-type':'image/png'}}));
+ const bytes=Buffer.from(avatar.split(',')[1],'base64');assert.ok(bytes.length<=8192);const meta=await sharp(bytes).metadata();assert.equal(meta.width,96);assert.equal(meta.height,96);
 });

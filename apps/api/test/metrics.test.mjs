@@ -27,6 +27,9 @@ test('private loopback exporter counts bounded routes without exposing request d
   };
   const initial=await scrape(),sentinel=randomUUID();
   assert.equal(value(initial,'arena_http_inflight'),0);
+  assert.ok(value(initial,'arena_friend_jobs_delivered_total')>=0);
+  assert.ok(value(initial,'arena_friend_worker_failures_total')>=0);
+  assert.ok(value(initial,'arena_friend_worker_last_success_timestamp_seconds')>=0);
   assert.equal(value(initial,'arena_http_requests_total{route="health",status="2xx"}'),0);
   for(const [path,status] of [
    ['/health',200],['/ready',200],['/me?secret='+sentinel,401],

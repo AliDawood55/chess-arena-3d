@@ -13,3 +13,9 @@ This is a web/PWA implementation using the existing shared PostgreSQL and NestJS
 ## Regression tests
 
 `apps/api/test/player-friends.test.mjs` tests authenticated isolation, duplicate requests, accept/decline/remove, notification delivery and consent. `apps/api/test/facebook-photo.test.mjs` uses provider fixtures to test automatic profile import, image validation and manual removal. `tests/browser/player-friends.spec.js` exercises a real two-account web friendship flow; existing private-game tests remain unchanged.
+
+## Worker hardening and release verification
+
+Friend discovery and profile image requests run concurrently within the bounded OAuth exchange. If the initial picture edge is unavailable, the server retries the verified app-scoped picture edge with the same user token. A missing or silhouette image never prevents sign-in. Development logs contain only fixed import outcomes, never account identifiers, URLs or secrets.
+
+Workers catch up with at most five 100-job batches per tick and a bounded expiry cleanup. Private Prometheus metrics expose per-replica delivery counts, failures, and last-success timestamps. A disposable-schema integration test forces a failed database insert, verifies rollback preserves the job, and verifies two independent API instances deliver a 1,000-job synthetic backlog without duplication or loss. This measures database delivery, not internet traffic, concurrent player capacity, or production readiness.

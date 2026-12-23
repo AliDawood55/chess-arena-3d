@@ -21,18 +21,30 @@ export class Friends implements OnModuleInit,OnModuleDestroy {
  private timer:ReturnType<typeof setInterval>|null=null;
  private draining:Promise<void>|null=null;
  private cleanupAt=0;
+ private delivered=0;
+ private failures=0;
+ private lastSuccessAt=0;
+ get metrics(){return {delivered:this.delivered,failures:this.failures,lastSuccessAt:this.lastSuccessAt/1000};}
  constructor(private readonly db:Database,private readonly accounts:Accounts){}
  onModuleInit(){this.timer=setInterval(()=>{if(!this.draining){this.draining=this.drain().catch(()=>{}).finally(()=>{this.draining=null;});}},2000);this.timer.unref();}
  async onModuleDestroy(){if(this.timer)clearInterval(this.timer);await this.draining;}
  // Claim and deliver atomically, with retry after rollback and safe multi-replica workers.
  async drain(){
-  await this.db.pool.query(`WITH claimed AS (SELECT id FROM friend_jobs ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED),
+  try{
+  // Bounded catch-up: at most five batches per worker tick.
+  for(let batch=0;batch<5;batch++){
+   const result=await this.db.pool.query(`WITH claimed AS (SELECT id FROM friend_jobs ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED),
    moved AS (DELETE FROM friend_jobs j USING claimed c WHERE j.id=c.id RETURNING j.*)
    INSERT INTO friend_notifications(id,recipient_id,actor_id,kind,created_at)
    SELECT id,recipient_id,actor_id,kind,created_at FROM moved ON CONFLICT(id) DO NOTHING`);
-  if(Date.now()>=this.cleanupAt){
-   await this.db.pool.query("DELETE FROM friend_notifications WHERE created_at<now()-interval '30 days'");this.cleanupAt=Date.now()+600000;
+   this.delivered+=result.rowCount??0;
+   if((result.rowCount??0)<100)break;
   }
+  if(Date.now()>=this.cleanupAt){
+   await this.db.pool.query("DELETE FROM friend_notifications WHERE id IN (SELECT id FROM friend_notifications WHERE created_at<now()-interval '30 days' ORDER BY id LIMIT 1000 FOR UPDATE SKIP LOCKED)");this.cleanupAt=Date.now()+600000;
+  }
+  this.lastSuccessAt=Date.now();
+  }catch(error){this.failures++;throw error;}
  }
  private async cards(client:PoolClient,id:string,target:string|null=null){
   return (await client.query<Card>(`WITH fb AS (${facebook}), rel AS (${relations}),
@@ -69,7 +81,7 @@ export class Friends implements OnModuleInit,OnModuleDestroy {
  }
  async mutate(token:string|null,input:unknown){
   const data=input as {playerId?:unknown;action?:unknown};
-  if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).length!==2||typeof data.playerId!=='string'||!uuid.test(data.playerId)||!['request','accept','decline','remove'].includes(String(data.action)))throw new BadRequestException('Invalid friend request');
+  if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).length!==2||typeof data.playerId!=='string'||!uuid.test(data.playerId)||typeof data.action!=='string'||!['request','accept','decline','remove'].includes(data.action))throw new BadRequestException('Invalid friend request');
   const target=data.playerId.toLowerCase(),action=data.action;
   const user=await this.accounts.me(token);
   if(target===user.id)throw new BadRequestException('Choose another player');

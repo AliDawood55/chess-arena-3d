@@ -58,3 +58,34 @@ test('Facebook-derived friends merge with game friends and disappear on privacy 
  assert.equal((await req('/me/social/hide-friends',{cookie:a.cookie,body:{}})).status,204);
  const hidden=(await list(a)).players;assert.equal(hidden.length,2);assert.ok(hidden.every(x=>!x.facebook));
 });
+
+test('durable queue survives a failed insert and two independent API replicas drain 1000 jobs without duplicates',{timeout:30000},async()=>{
+ const a=await register(),b=await register(),second=await startApp(0);
+ const primary=app.get(Friends),replica=second.get(Friends),count=1000;
+ const initialDelivered=primary.metrics.delivered+replica.metrics.delivered;
+ try{
+  // This fault is injected only in the disposable schema.
+  await pool.query("ALTER TABLE friend_notifications ADD CONSTRAINT queue_test_reject CHECK (actor_id <> '"+a.id+"'::uuid)");
+  const {rows}=await pool.query("INSERT INTO friend_jobs(recipient_id,actor_id,kind) VALUES($1,$2,'requested') RETURNING id::text",[b.id,a.id]);
+  const failuresBefore=primary.metrics.failures;
+  await assert.rejects(primary.drain());
+  assert.ok(primary.metrics.failures>failuresBefore);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM friend_jobs WHERE id=$1',[rows[0].id])).rows[0].n,1);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM friend_notifications WHERE id=$1',[rows[0].id])).rows[0].n,0);
+  await pool.query('ALTER TABLE friend_notifications DROP CONSTRAINT queue_test_reject');
+  await pool.query("INSERT INTO friend_jobs(recipient_id,actor_id,kind) SELECT $1,$2,'accepted' FROM generate_series(1,$3)",[b.id,a.id,count-1]);
+  const start=performance.now();
+  for(let i=0;i<10;i++){
+   await Promise.all([primary.drain(),replica.drain()]);
+   if(!(await pool.query('SELECT 1 FROM friend_jobs WHERE actor_id=$1 LIMIT 1',[a.id])).rowCount)break;
+  }
+  const delivered=(await pool.query('SELECT count(*)::int AS n,count(DISTINCT id)::int AS unique FROM friend_notifications WHERE actor_id=$1 AND recipient_id=$2',[a.id,b.id])).rows[0];
+  assert.deepEqual(delivered,{n:count,unique:count});
+  assert.ok(primary.metrics.delivered+replica.metrics.delivered>=initialDelivered+count);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM friend_jobs WHERE actor_id=$1',[a.id])).rows[0].n,0);
+  console.log('SOCIAL_QUEUE_BACKLOG '+JSON.stringify({jobs:count,replicas:2,elapsedMs:Math.round(performance.now()-start),duplicates:0,remaining:0}));
+ }finally{
+  await pool.query('ALTER TABLE friend_notifications DROP CONSTRAINT IF EXISTS queue_test_reject');
+  await second.close();
+ }
+});
