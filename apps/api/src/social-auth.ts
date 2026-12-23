@@ -11,7 +11,7 @@ import {authorizationUrl,exchangeIdentity,isProvider,providerConfig,type Provide
 const secret=()=>randomBytes(32).toString('hex');
 const valid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
-type Mode='login'|'link'|'delete';
+type Mode='login'|'link'|'delete'|'photo';
 type Attempt={provider:Provider;mode:Mode;verifier:string;nonce:string;session_hash:string|null;link_user_id:string|null};
 type Start={url:string;browser:string};
 
@@ -35,7 +35,7 @@ export class SocialAuth {
   if(!c)throw new ServiceUnavailableException('Social sign-in is not configured');
   if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Invalid social request');
   const data=input as Record<string,unknown>,mode=data.mode;
-  if((mode!=='login'&&mode!=='link'&&mode!=='delete')||
+  if((mode!=='login'&&mode!=='link'&&mode!=='delete'&&mode!=='photo')||
    (mode==='delete'?(Object.keys(data).length!==2||data.confirm!=='DELETE'):Object.keys(data).length!==1))throw new BadRequestException('Invalid social request');
   await this.budget(ip,'start');
   let current:{id:string}|null=null;
@@ -44,7 +44,8 @@ export class SocialAuth {
   }
   if(mode==='login'&&current)throw new ConflictException('Sign out or link the provider from your profile');
   if(mode!=='login'&&!current)throw new UnauthorizedException('Sign in first');
-  if(mode==='delete'){
+  if(mode==='photo'&&provider!=='facebook')throw new BadRequestException('Unknown photo provider');
+  if(mode==='delete'||mode==='photo'){
    const identities=await this.accounts.socialProfile(session);
    if(!identities.identities.some(i=>i.provider===provider))throw new ConflictException('Connect this sign-in provider first');
   }
@@ -52,7 +53,7 @@ export class SocialAuth {
   await this.db.pool.query('DELETE FROM social_login_attempts WHERE expires_at<=now()');
   await this.db.pool.query(`INSERT INTO social_login_attempts(state_hash,browser_hash,provider,mode,verifier,nonce,session_hash,link_user_id,expires_at)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,now()+interval '10 minutes')`,[hash(state),hash(browser),provider,mode,verifier,nonce,tokenHash(session),current?.id??null]);
-  return {url:authorizationUrl(c,{state,verifier,nonce},mode!=='delete'),browser};
+  return {url:authorizationUrl(c,{state,verifier,nonce},mode!=='delete'&&mode!=='photo'),browser};
  }
  async finish(provider:unknown,query:Request['query'],browser:string|null,session:string|null,ip:string,
    erase:(userId:string,provider:Provider,subject:string,session:string|null)=>Promise<void>){
@@ -68,7 +69,12 @@ export class SocialAuth {
   if(query.error!==undefined||typeof query.code!=='string')return {status:'cancelled' as const};
   const c=providerConfig(provider,this.settings.appOrigin);
   if(!c)throw new ServiceUnavailableException('Social sign-in is not configured');
-  const identity=await exchangeIdentity(c,query.code,{state:query.state,verifier:a.verifier,nonce:a.nonce},fetch,a.mode!=='delete');
+  const identity=await exchangeIdentity(c,query.code,{state:query.state,verifier:a.verifier,nonce:a.nonce},fetch,a.mode==='login'||a.mode==='link',a.mode==='login'||a.mode==='link'||a.mode==='photo');
+  if(a.mode==='photo'){
+   if(!a.link_user_id)throw new UnauthorizedException('Sign in first');
+   const saved=await this.accounts.importFacebookPhoto(identity,session,a.link_user_id);
+   return {status:saved?'photo-saved' as const:'photo-unavailable' as const};
+  }
   if(a.mode==='delete'){
    if(!a.link_user_id)throw new UnauthorizedException('Sign in first');
    await erase(a.link_user_id,identity.provider,identity.subject,session);

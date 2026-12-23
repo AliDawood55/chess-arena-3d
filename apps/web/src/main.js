@@ -2,6 +2,9 @@ import {t,isolate} from './i18n.js';
 import './style.css';
 import './experience-visual.css';
 import './account-experience.css';
+import './shop.css';
+import './friends.css';
+import {setupFriends} from './friends.js';
 import {setupNavigation,setPresentation,paintHistory} from './experience-visual.js';
 import {localClock} from './local-clock.js';
 import {clearResult,presentResult} from './endgame.js';
@@ -21,17 +24,23 @@ import {preferences} from './preferences.js';
 import {exportMatchPgn,matchResult} from './pgn.js';
 import {DEFAULT_BOARD} from './board-themes.js';
 import {setupBoardCollection} from './board-collection.js';
+import {setupShop} from './shop.js';
+import {packBoard} from './shop-packs.js';
 import {formatClock} from './match-clock.js';
 import {capturedPieces} from './captured-pieces.js';
 const $=id=>document.getElementById(id);
 let game=createGame(),selected=null,pending=null,botJob=null,botEngine='',board,board3d,board2d,boardLoading=null,boardUnavailable=false;
 let playing=false,matchMode='local',signedIn=false,accountReady=false,pendingFriend=false,pendingOnline=null,publicEntry=false;
-let currentTheme=DEFAULT_BOARD;
+let currentTheme=DEFAULT_BOARD,shopPack=null;
+const effectiveTheme=()=>shopPack?packBoard(shopPack):currentTheme;
+function updateCosmetics(){
+ for(const surface of [board3d,board2d]){surface?.setTheme(effectiveTheme());surface?.setShopPack(shopPack);}
+}
 const isBot=()=>playing&&matchMode==='bot';
 const isFriend=()=>playing&&matchMode==='friend';
 function activateBoard(next,flat){
   if(board!==next){board?.resetMotion();next.resetMotion();board=next;}
-  next.setTheme(currentTheme);
+  next.setTheme(effectiveTheme());next.setShopPack(shopPack);
   $('scene').hidden=flat;$('flat-scene').hidden=!flat;
   $('match-screen').dataset.view=flat?'2d':'3d';
   $('match-screen').dataset.rendererState=flat&&boardUnavailable?'fallback':'ready';
@@ -78,17 +87,26 @@ async function ensureBoard(){
   // Do not mark a renderer ready merely because the game snapshot arrived.
   $('match-screen').dataset.rendererState='loading';
   boardLoading=(async()=>{
+    let prepared=null;
     try{
-      const {createBoard}=await import('./board.js');
+      const {createBoard,prepareRoyalBoard}=await import('./board.js');
       if(!playing||preferences.view==='2d'||boardUnavailable||(isFriend()&&!friend.snapshot()))return;
+      if(nativeBoardStartup){
+        $('scene').dataset.assets='loading';
+        prepared=await prepareRoyalBoard();
+        if(!playing||preferences.view==='2d'||boardUnavailable||(isFriend()&&!friend.snapshot())){
+          prepared?.dispose?.();prepared=null;return;
+        }
+      }
       // The scene needs real dimensions during initialization. Keep the flat
       // board above it until the constructor returns successfully.
       $('scene').hidden=false;$('loading').hidden=!$('flat-scene').hidden;
-      board3d=createBoard($('scene'),selectSquare,unavailable);
+      board3d=createBoard($('scene'),selectSquare,unavailable,prepared);
+      prepared=null; // Ownership of staged assets passed to the renderer.
       if(nativeBoardStartup)await waitForBoardAssets($('scene'));
       if(!boardUnavailable&&playing&&preferences.view==='3d'&&(!isFriend()||friend.snapshot()))activateBoard(board3d,false);
       else $('scene').hidden=true;
-    }catch(error){console.warn('3D board unavailable; using 2D',error);unavailable();}
+    }catch(error){prepared?.dispose?.();console.warn('3D board unavailable; using 2D',error);unavailable();}
     finally{boardLoading=null;}
   })();
   return boardLoading;
@@ -124,8 +142,13 @@ window.addEventListener('offline',network);
 window.addEventListener('online',network);
 const requestAuth=()=>window.dispatchEvent(new CustomEvent('arena:request-auth',{detail:{mode:'login'}}));
 const collection=setupBoardCollection({onAuth:requestAuth,onTheme:theme=>{
- currentTheme=theme;board3d?.setTheme(theme);board2d?.setTheme(theme);
+ currentTheme=theme;updateCosmetics();
 }});
+const shop=setupShop({onAuth:requestAuth,onEquip:pack=>{shopPack=pack;updateCosmetics();}});
+const socialFriends=setupFriends();
+$('opponent-profile-link').addEventListener('click',()=>{const game=friend.snapshot();if(!game)return;const card=playerCards.card(game.myColor==='w'?'black':'white');if(card?.id)socialFriends.openPlayer(card.id);});
+$('result-opponent').addEventListener('click',()=>{const game=friend.snapshot();if(!game)return;const card=playerCards.card(game.myColor==='w'?'black':'white');if(card?.id)socialFriends.openPlayer(card.id);});
+for(const side of ['white','black'])$(side+'-profile-link').addEventListener('click',()=>{const card=playerCards.card(side);if(card?.id)socialFriends.openPlayer(card.id);});
 function clearSelection(){
   selected=null;pending=null;if($('promotion').open)$('promotion').close('cancel');
 }
@@ -151,7 +174,7 @@ const friend=createFriendMatch({
     if(prior?.id!==snapshot.id||snapshot.state!=='finished')leaveReplay();
     if(prior?.id!==snapshot.id){clearResult();board?.resetMotion();}
     // Refresh after the authoritative transition, never from client-side chess results.
-    if(prior?.id===snapshot.id&&prior.state==='active'&&snapshot.state==='finished')collection.refresh();
+    if(prior?.id===snapshot.id&&prior.state==='active'&&snapshot.state==='finished'){collection.refresh();shop.refresh();}
     clearSelection();game=rebuilt;
   }
 });
@@ -233,10 +256,15 @@ function render(){
  const online=isFriend()?friend.snapshot():null;
  if(online){publicEntry=online.competition==='ranked'?'ranked':online.competition==='casual'?'casual':false;describeMatch('friend');}
  playerCards.sync(online);
+ const opponent=online?playerCards.card(online.myColor==='w'?'black':'white'):null;
+ $('result-opponent').hidden=!opponent?.id;
+ $('opponent-profile-link').hidden=!opponent?.id;
+ if(opponent?.id){$('opponent-name').textContent=opponent.username;paintAvatar($('opponent-avatar'),opponent.username,opponent.avatar);}
  fairPlayReport.sync(online?.state==='finished'&&online.black?online.id:null);
  for(const side of ['white','black']){
    const name=online?.[side];
-   if(name)paintAvatar($(side+'-profile-mark'),name,playerCards.photo(side,name));
+    $(side+'-profile-link').disabled=!online||online.myColor===side[0]||!playerCards.card(side)?.id;
+    if(name)paintAvatar($(side+'-profile-mark'),name,playerCards.photo(side,name));
    else clearAvatar($(side+'-profile-mark'),side==='white'?'♔':'♚');
  }
  $('white-player').textContent=isBot()?t('You'):online?.white||t('White');
@@ -428,7 +456,7 @@ function showLobby({keepLink=false}={}){
   $('match-screen').hidden=true;$('dashboard').hidden=false;document.body.classList.remove('playing');
   document.body.classList.remove('reward-result');
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
-  lobby.setInvite(friend.hasLink());lobby.refresh();collection.refresh();window.scrollTo(0,0);$('lobby-title').focus({preventScroll:true});
+  lobby.setInvite(friend.hasLink());lobby.refresh();collection.refresh();shop.refresh();window.scrollTo(0,0);$('lobby-title').focus({preventScroll:true});
 }
 function describeMatch(mode){
   $('match-title').textContent=mode==='bot'?t('Computer match'):mode==='friend'?t(publicEntry==='ranked'?'Ranked online match':publicEntry?'Public online match':'Private friend match'):t('Local match');
@@ -524,7 +552,7 @@ function describeFullscreen(){
 $('account-dialog').addEventListener('close',()=>{if(!signedIn){pendingOnline=null;if(!friend.hasLink())pendingFriend=false;}});
 window.addEventListener('arena:account',e=>{
   const wasSignedIn=signedIn;accountReady=true;signedIn=e.detail.signedIn;
-  recovery.setAccount(e.detail);lobby.setAccount(e.detail);collection.setAccount(signedIn);
+  recovery.setAccount(e.detail);lobby.setAccount(e.detail);collection.setAccount(signedIn);shop.setAccount(e.detail);socialFriends.setAccount(e.detail);
   const restored=publicSearch.setAccount(e.detail,!playing&&!friend.hasLink()&&!pendingFriend&&!pendingOnline);
   if(!signedIn&&wasSignedIn&&isFriend()){showLobby();return;}
   if(signedIn&&!playing&&!restored){

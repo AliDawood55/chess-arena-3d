@@ -3,9 +3,10 @@ const origin='http://127.0.0.1:5173';
 // Full-suite phases run in independent Playwright processes, and therefore
 // independent API processes. Keep the real registration budget enabled.
 const suite=process.env.ARENA_BROWSER_SUITE;
-if(suite!==undefined&&!['core','online'].includes(suite))throw Error('Invalid browser test suite');
+if(suite!==undefined&&!['core','online','social'].includes(suite))throw Error('Invalid browser test suite');
 const onlineSpecs=['**/online-play.spec.js','**/ranked-matchmaking.spec.js','**/timed-match.spec.js'];
-const selection=suite==='core'?{testIgnore:onlineSpecs}:suite==='online'?{testMatch:onlineSpecs}:{};
+const socialSpecs=['**/accounts.spec.js','**/account-experience.spec.js','**/social-auth.spec.js','**/player-friends.spec.js','**/cosmetic-shop.spec.js'];
+const selection=suite==='core'?{testIgnore:[...onlineSpecs,...socialSpecs]}:suite==='online'?{testMatch:onlineSpecs}:suite==='social'?{testMatch:socialSpecs}:{};
 export default defineConfig({
   ...selection,
   testDir:'./tests/browser',timeout:120000,workers:1,

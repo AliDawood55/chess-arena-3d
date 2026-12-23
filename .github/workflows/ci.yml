@@ -41,6 +41,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run art:validate
+      - run: npm run shop:validate
       - run: npm test
       - name: Build offline native distribution without preparing Stockfish
         run: npm run build:native --workspace=@arena/web

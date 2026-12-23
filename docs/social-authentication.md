@@ -37,7 +37,7 @@ FACEBOOK_APP_SECRET=
 FACEBOOK_GRAPH_VERSION=v27.0
 ```
 
-Set each pair together and apply migration 020:
+Set each pair together and apply all migrations, including 020 (OAuth), 022 (profile photos), and 023 (friendships):
 
 ```sh
 npm run db:migrate
@@ -53,8 +53,8 @@ Use production TLS and a production deployment rather than the dev servers when 
 - Provider identity is (provider, subject). Email is never used to silently merge players. An existing Arena account must sign in and explicitly link a new provider within 15 minutes of a fresh session. The same player ID, history, rating and profile are retained.
 - Google uses authorization code, PKCE S256, a server-bound nonce, RSA signature verification, issuer, audience, expiry and issued-at checks. Only an authoritative verified Gmail/Workspace email is accepted as a verified mailbox.
 - Facebook uses a server-side token exchange, app-ID/validity/expiry/subject validation, /me subject matching and appsecret_proof. Provider access/refresh tokens are not persisted. A Facebook-only account has no trusted mailbox; its unique internal address is not usable for password registration/recovery/verification. The player may link Google to complete the email.
-- Profile uses the existing username, avatar and player progression. Provider display names are shown safely as text. We do not automatically download external profile photos. Existing avatar upload remains available.
-- Facebook friends require user_friends consent, an existing Arena account linked with Facebook and a current discovery consent snapshot. Only registered players are retained in the discovery table; no arbitrary external friend profiles or tokens are saved. A refresh reauthorizes Facebook, clears old discovery, and gives the result a one-hour expiry. Hide friends removes incoming/outgoing discovery records and prevents ordinary login from opting the user back in. Explicit Refresh can opt back in. The response is bounded to 100 eligible friends; provider pagination is bounded to 10 pages. No presence or direct challenge feature is implied.
+- A new Facebook player receives the provider display name and, when available, a sanitized profile photo. The server uses the verified user access token, validates the returned metadata, downloads only from allowlisted Meta HTTPS image hosts without forwarding authorization headers, and stores a bounded 96x96 JPEG. If the primary picture request fails, the verified app-scoped picture edge is tried. Manual avatar changes or removal are respected. No additional photo-library permission is required. Existing avatar upload remains available.
+- Facebook friends require user_friends consent, an existing Arena account linked with Facebook and a current discovery consent snapshot. Only registered players are retained in the discovery table; no arbitrary external friend profiles or tokens are saved. A refresh reauthorizes Facebook, clears old discovery, and gives the result a one-hour expiry. Hide friends removes incoming/outgoing discovery records and prevents ordinary login from opting the user back in. Explicit Refresh can opt back in. The OAuth discovery response is bounded to 100 eligible friends; provider pagination is bounded to 10 pages. The web Friends screen combines consented Facebook discovery with persistent in-game friendships and requests, currently capped at 200 returned players. See player-social.md. No presence or direct challenge feature is implied.
 - Deletion requires a signed-in player, explicit DELETE confirmation and fresh provider identity proof matching the connected subject. It reuses transactional account erasure, revokes sessions, clears social identifiers/edges, finalizes active games, and preserves the existing opaque opponent-history policy. Public privacy policy and Meta's required data-deletion/deauthorization integration still require production review.
 
 ## Verification commands
@@ -85,3 +85,4 @@ Official references:
 - https://developers.facebook.com/docs/facebook-login/
 - https://developers.facebook.com/docs/graph-api/reference/user/friends/
 - https://developers.facebook.com/docs/graph-api/reference/debug_token/
+- https://developers.facebook.com/docs/graph-api/reference/user/picture/

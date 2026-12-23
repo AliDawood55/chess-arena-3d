@@ -55,6 +55,8 @@ test('native account erasure rolls back on failure, revokes credentials, and pre
   const paired=await queue.join(b.id,b.p.token,{...request,requestId:randomUUID()});assert.equal(paired.state,'matched');
   const ranked=await games.get(b.id,paired.gameId);
   await db.pool.query("INSERT INTO account_challenges(user_id,purpose,email,token_hash,expires_at) VALUES($1,'reset_password',$2,$3,clock_timestamp()+interval '5 minutes')",[a.id,a.email,hash(randomUUID())]);
+  await db.pool.query("INSERT INTO shop_purchases(user_id,pack_id,price) VALUES($1,'frostborn',60)",[a.id]);
+  await db.pool.query("INSERT INTO shop_equipment(user_id,pack_id) VALUES($1,'frostborn')",[a.id]);
   const before=await progress.profile(c.id);
   expect(await call(0,path,a.s.accessToken,deletion,{'X-Forwarded-For':'192.0.2.138'}),403);
   expect(await call(0,path,a.s.accessToken,{...deletion,confirm:'NO'}),400);
@@ -73,7 +75,7 @@ test('native account erasure rolls back on failure, revokes credentials, and pre
   assert.ok(row.deleted_at);assert.match(row.username,/^Deleted_[a-f0-9]{16}$/);assert.notEqual(row.username,a.username);
   assert.notEqual(row.email,a.email);assert.equal(row.password_hash,'!deleted!');
   assert.equal(row.avatar_jpeg,null);assert.equal(row.verified_at,null);assert.equal(row.ranked_restricted_until,null);
-  for(const table of ['sessions','mobile_sessions','account_challenges','matchmaking_tickets','ratings','rating_events','reward_events','cosmetic_xp_events','user_achievements','fair_play_signals']){
+  for(const table of ['sessions','mobile_sessions','account_challenges','matchmaking_tickets','ratings','rating_events','reward_events','cosmetic_xp_events','user_achievements','fair_play_signals','shop_purchases','shop_equipment']){
    assert.equal(Number((await db.pool.query('SELECT count(*) n FROM '+table+' WHERE user_id=$1',[a.id])).rows[0].n),0,table);
   }
   assert.equal(Number((await db.pool.query('SELECT count(*) n FROM mobile_refresh_tokens WHERE session_id=ANY($1::uuid[])',[[a.s.sessionId,another.sessionId]])).rows[0].n),0);

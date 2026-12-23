@@ -3,6 +3,7 @@ import {preferences} from './preferences.js';
 import {planTransitions,boardKey,checkedKing} from './motion.js';
 import {cue} from './audio.js';
 import {boardStyle,DEFAULT_BOARD} from './board-themes.js';
+import {paintPack2d} from './shop-packs.js';
 import {capturedPieces,markCaptured} from './captured-pieces.js';
 
 const files='abcdefgh',names={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
@@ -100,6 +101,7 @@ export function createFlatBoard(host,onSquare){
   orient(side){const next=side==='b';if(next===black)return;black=next;cursor=black?'e7':'e2';host.dataset.orientation=side;build();},
   configure(name){if(name==='coordinates')paint();},
   setTheme(board){boardStyle(host,board?.unlocked?board:DEFAULT_BOARD);},
+  setShopPack(pack){paintPack2d(host,pack);},
   resetCamera(){cursor=black?'e7':'e2';markCursor();},
   resetMotion(){last=null;paintCaptured();},
   isAnimating:()=>false

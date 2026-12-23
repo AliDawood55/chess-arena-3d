@@ -18,6 +18,7 @@ const files=[
  'index.html',
  ...await list('assets',/\.(?:js|css)$/),
  ...await list('models/royal',/\.(?:glb|json)$/,true),
+ ...await list('models/shop',/\.(?:glb|json)$/,true),
  'engine/stockfish-19.0.2/stockfish-19-lite-single.js',
  'engine/stockfish-19.0.2/stockfish-19-lite-single.wasm'
 ];

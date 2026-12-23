@@ -212,7 +212,7 @@ test('profile photo is bounded, metadata is stripped, and only authorized player
  assert.equal((await request(0,previewPath,{player:c,body:{token:invitation.token}})).status,404);
  assert.equal((await request(0,playersPath,{player:c})).status,404);
  const cards=(await request(1,playersPath,{player:b})).data;
- assert.deepEqual(cards,{white:{username:a.username,avatar:saved.data.avatar},black:{username:b.username,avatar:null}});
+ assert.deepEqual(cards,{white:{username:a.username,avatar:saved.data.avatar,id:a.id},black:{username:b.username,avatar:null,id:b.id}});
  assert.equal((await request(0,path,{player:a,body:{avatar:null}})).status,200);
  assert.equal((await request(1,playersPath,{player:b})).data.white.avatar,null);
 });

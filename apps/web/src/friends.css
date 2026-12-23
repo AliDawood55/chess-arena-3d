@@ -1,0 +1,31 @@
+#friends-dialog,#other-player-dialog{width:min(510px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:20px;border-radius:18px}
+.friends-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.friends-head h2{margin:0;font-size:1.4rem}.friends-head form{margin:0}.friends-head button{min-width:40px}
+#friends-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.friend-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;border:1px solid var(--line);border-radius:12px;padding:8px}
+.friend-identity{display:flex;gap:10px;align-items:center;flex:1;min-width:0;background:transparent!important;border:0!important;text-align:start;color:var(--ink)!important;padding:4px!important}
+.friend-identity .account-avatar{width:42px;height:42px;flex:none}
+.friend-copy{display:grid;gap:4px;min-width:0}.friend-copy small{color:var(--muted);font-size:.75rem}
+.friend-name-line{display:flex;align-items:center;gap:6px;min-width:0}.friend-name-line strong{overflow-wrap:anywhere}
+.facebook-friend-mark{display:inline-grid;place-items:center;width:17px;height:17px;flex:none;border-radius:50%;background:#1877f2;color:white;font:bold 14px Arial,sans-serif}
+.facebook-friend-mark[hidden]{display:none}
+.friend-actions,#other-player-actions{display:flex;gap:7px;flex-wrap:wrap}.friend-actions:empty{display:none}
+.friend-actions button{min-height:36px;font-size:.8rem}
+#other-player-dialog .other-player-hero{display:grid;justify-items:center;gap:10px;text-align:center;padding:20px 8px}
+#other-player-avatar{width:90px;height:90px}#other-player-name{overflow-wrap:anywhere;margin:0;font-size:1.25rem}
+#other-player-actions{justify-content:center}#other-player-actions button{min-width:120px}
+.player-strip .player-profile-link{display:flex;gap:8px;align-items:center;background:transparent;border:0;padding:0;text-align:start;color:inherit;font:inherit;min-width:0}
+.player-profile-link:disabled{opacity:1;cursor:default}.player-profile-link:not(:disabled):hover strong{text-decoration:underline}
+.player-profile-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.account-advanced{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:12px}
+.account-advanced summary{cursor:pointer;font-weight:650;color:var(--accent);padding:6px}
+.account-advanced[open] summary{margin-bottom:10px}
+#social-friends[hidden],#social-friends-status[hidden]{display:none!important}
+#friends-open[hidden]{display:none!important}
+@media(max-width:440px){.friend-actions{width:100%;justify-content:flex-end}.friend-actions button{flex:1}.friend-row{gap:6px}}
+
+#opponent-profile-link{display:flex;align-items:center;justify-content:center;gap:6px;max-width:100%;padding:5px 9px;font-size:.8rem;min-height:34px}
+#opponent-profile-link[hidden],#result-opponent[hidden]{display:none!important}
+#opponent-profile-link strong{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#opponent-avatar{width:22px;height:22px;flex:none}
+#connected-account-settings #profile-security{padding:10px 0 0;border:none;border-top:1px solid var(--line);margin-top:10px}

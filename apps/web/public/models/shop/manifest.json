@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "packs": {
+    "frostborn": 1408236,
+    "inferno": 1389272,
+    "dune-empire": 1240064,
+    "tempest": 1347928,
+    "tidal": 1329852,
+    "dragon-forged": 1497488,
+    "phoenix": 1414420,
+    "serpent": 1289244,
+    "golem": 1246560,
+    "enchanted": 1338620,
+    "moonstone": 1289256,
+    "solar": 1630120,
+    "nebula": 1336148,
+    "eclipse": 1210488,
+    "aurora": 1422160,
+    "pharaoh": 1233428,
+    "samurai": 1336776,
+    "viking": 1400152,
+    "clockwork": 1751088,
+    "diamond": 1313952
+  }
+}

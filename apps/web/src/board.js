@@ -4,6 +4,8 @@ import {annotations,inscriptions} from './annotations.js';
 import {preferences} from './preferences.js';
 import {graphicsProfile} from './mobile-quality.js';
 import {buildFallbackTemplates,loadRoyalAssets,disposeRoyalRoots} from './royal-assets.js';
+import {validPack} from './shop-packs.js';
+import {loadShopModels} from './shop-models.js';
 import {createTapTracker} from './tap-tracker.js';
 import {DEFAULT_BOARD,validBoard} from './board-themes.js';
 import {cue} from './audio.js';
@@ -60,7 +62,21 @@ function windowLight(){
  return beam;
 }
 
-export function createBoard(host,onSquare,onContextLost=()=>{}){
+const royalBase=import.meta.env.BASE_URL+'models/royal/';
+function fetchRoyal(loader,signal){
+ return loadRoyalAssets({base:royalBase,parse:async(buffer,base)=>(await loader.parseAsync(buffer,base)).scene,signal});
+}
+// Native startup stages CPU-side GLB roots while the flat board is playable.
+// No WebGL context, PMREM environment or shadow rendering is created yet.
+export async function prepareRoyalBoard(){
+ const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),180000);
+ try{
+  const result=await fetchRoyal(new GLTFLoader(),controller.signal);
+  return {result,dispose:()=>disposeRoyalRoots(result.assets.map(([,root])=>root))};
+ }catch(error){return {error};}
+ finally{clearTimeout(deadline);}
+}
+export function createBoard(host,onSquare,onContextLost=()=>{},prepared=null){
  let black=false,hallRoot,clock;
  const startup=performance.now(),profileAssets=import.meta.env.DEV||['renderer-profile','native-bridge-test'].includes(import.meta.env.MODE);
  const assetProfile={};let royalFrameRecorded=false;
@@ -83,8 +99,8 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  // Kick off the manifest before synchronous reflection generation and
  // procedural scene setup. The bounded worker pool starts when JS yields.
  host.dataset.assets='loading';
- const royalBase=import.meta.env.BASE_URL+'models/royal/',royalLoader=new GLTFLoader();
- const pendingRoyal=loadRoyalAssets({base:royalBase,parse:async(buffer,base)=>(await royalLoader.parseAsync(buffer,base)).scene});
+ const royalLoader=new GLTFLoader();
+ const pendingRoyal=prepared?(prepared.result?Promise.resolve(prepared.result):Promise.reject(prepared.error)):fetchRoyal(royalLoader);
  void pendingRoyal.catch(()=>{}); // Observed again by loadRoyal below.
  const environmentStart=performance.now();
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
@@ -170,7 +186,7 @@ const assetStatus=document.getElementById('asset-status');
  function rebuildCaptured(){
   trayPieces.clear();
   for(const color of ['w','b'])visibleCaptures[color].forEach((type,index)=>{
-   const root=models[color+type].clone(),slot=captureSlot(color,index);
+   const root=activeModels()[color+type].clone(),slot=captureSlot(color,index);
    root.position.set(slot.x,slot.y,slot.z);root.scale.setScalar(TRAY_SCALE);
    root.rotation.y=(color==='b'?Math.PI:0)-(black?Math.PI:0);
    trayPieces.add(root);
@@ -202,6 +218,8 @@ const assetStatus=document.getElementById('asset-status');
  }
  const materials={w:mat('#f2d7aa',.25,.32),b:mat('#30313b',.45,.29)};
  const models=buildFallbackTemplates(makePiece,materials);
+ let shopModels=null,shopDecor=null,shopId=null,shopRequest=null,shopStatus="";
+ const activeModels=()=>shopModels||models;
  const selectedMat=mat('#f1bc45',.13,.45);
  const originMat=mat('#cf9d55',.1,.5),destinationMat=mat('#efc374',.12,.45),checkMat=mat('#bf4834',.08,.5);
  // Keyboard and pointer input share the same legal-move handler.
@@ -284,15 +302,18 @@ const assetStatus=document.getElementById('asset-status');
   if(last?.legal.includes(tile)&&!pieceRoots.has(tile))choice=tile;
   if(choice)onSquare(choice);
  });
- let framePending=false;
+ let frameId=null,surfaceSuspended=false;
+ function cancelFrame(){
+  if(frameId!==null)cancelAnimationFrame(frameId);
+  frameId=null;
+ }
  function requestFrame(){
-  if(framePending||document.hidden||contextLost)return;
-  framePending=true;
-  requestAnimationFrame(time=>{
-   if(document.hidden||contextLost||!host.clientWidth||!host.clientHeight){framePending=false;return;}
+  if(frameId!==null||surfaceSuspended||document.hidden||contextLost||!host.clientWidth||!host.clientHeight)return;
+  frameId=requestAnimationFrame(time=>{
+   if(surfaceSuspended||document.hidden||contextLost||!host.clientWidth||!host.clientHeight){frameId=null;return;}
    const pressing=clock?.root.visible&&clock.advance(time);
    // Landing highlights belong to this frame. Let damping schedule the next.
-   try{advanceMotion(time);}finally{framePending=false;}
+   try{advanceMotion(time);}finally{frameId=null;}
    if(contactsDirty){
     updateContacts();contactsDirty=false;
     if(import.meta.env.DEV)metrics.contactUpdates++;
@@ -322,15 +343,15 @@ const assetStatus=document.getElementById('asset-status');
    if(activeMotion||pressing)requestFrame();
   });
  }
- // Keep demand-driven rendering suspended in background tabs. ResizeObserver
- // handles the hidden lobby/2D view; visibilitychange wakes a visible board.
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestFrame();});
+ // Cancel queued work in background tabs; a hidden board is additionally
+ // reduced to a minimal drawing buffer by ResizeObserver.
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelFrame();else requestFrame();});
  controls.addEventListener('change',()=>{overlay.invalidate();requestFrame();});
  renderer.domElement.addEventListener('webglcontextlost',event=>{
-  event.preventDefault();contextLost=true;tap.reset();onContextLost();
+  event.preventDefault();contextLost=true;cancelFrame();tap.reset();onContextLost();
  });
  renderer.domElement.addEventListener('webglcontextrestored',()=>{
-  contextLost=false;invalidateGeometry();requestFrame();
+  contextLost=false;surfaceSuspended=false;invalidateGeometry();resize();applyPreferences();
  });
  // Reframe on a clock/side change without reallocating the drawing buffer.
  const size=new THREE.Vector2(),coarsePointer=matchMedia('(pointer:coarse)');
@@ -339,15 +360,34 @@ const assetStatus=document.getElementById('asset-status');
  }
  function applyResolution(w,h){
   const quality=profile(w,h);
-  if(renderer.getPixelRatio()!==quality.ratio)renderer.setPixelRatio(quality.ratio);
+  // Apply the size and pixel ratio together, avoiding a temporary allocation
+  // at the previous dimensions. Never grow the buffer for a hidden board.
+  if(w&&h&&!contextLost&&!surfaceSuspended){
+   renderer.getSize(size);
+   if(size.x!==w||size.y!==h||renderer.getPixelRatio()!==quality.ratio)
+    renderer.setDrawingBufferSize(w,h,quality.ratio);
+  }
   host.dataset.graphicsProfile=quality.automaticLow?'auto-low':quality.low?'low':preferences.quality;
   host.dataset.renderRatio=String(renderer.getPixelRatio());
   host.dataset.graphicsShadows=String(quality.shadows);
   return quality;
  }
+ function suspendSurface(){
+  cancelFrame();
+  if(contextLost||surfaceSuspended)return;
+  surfaceSuspended=true;
+  // Keep the scene, models and WebGL context ready for the next match.
+  // The CSS still controls the canvas's visible layout on resume.
+  renderer.setDrawingBufferSize(1,1,1);
+  host.dataset.renderRatio='1';
+  if(key.shadow.map){key.shadow.map.dispose();key.shadow.map=null;}
+  invalidateShadows();
+ }
  const resize=()=>{
   const w=host.clientWidth,h=host.clientHeight;
-  if(!w||!h)return;
+  if(!w||!h){suspendSurface();return;}
+  if(contextLost)return;
+  surfaceSuspended=false;
   controls.reset();
   frameBoard(camera,w,h,black,!!clock?.root.visible);
   clock?.layout(black,w/h<1.18);
@@ -355,8 +395,6 @@ const assetStatus=document.getElementById('asset-status');
   controls.update();
   controls.saveState();
   applyResolution(w,h);
-  renderer.getSize(size);
-  if(size.x!==w||size.y!==h)renderer.setSize(w,h,false);
   requestFrame();
  };
  new ResizeObserver(resize).observe(host);
@@ -384,7 +422,7 @@ const assetStatus=document.getElementById('asset-status');
   fallbackResources.clear();
   for(const p of position.flat()){
    if(!p)continue;
-   const root=models[p.color+p.type].clone(),[x,z]=pos(p.square);
+   const root=activeModels()[p.color+p.type].clone(),[x,z]=pos(p.square);
    root.position.set(x,BOARD_Y,z);if(p.color==='b')root.rotation.y=Math.PI;
    root.userData.square=p.square;pieces.add(root);pieceRoots.set(p.square,root);
   }
@@ -424,7 +462,7 @@ const assetStatus=document.getElementById('asset-status');
   const captured=step.captured?pieceRoots.get(step.captured):null;
   if(tracks.some(t=>!t.root)||(step.captured&&!captured)){if(last)snap(last.board);return;}
   const duration=Math.round(step.duration*({normal:1,fast:.55,smooth:1.24}[preferences.speed]||1));
-  const promoted=step.move.promotion?models[step.after.find(p=>p.square===step.move.to).color+step.move.promotion].clone():null;
+  const promoted=step.move.promotion?activeModels()[step.after.find(p=>p.square===step.move.to).color+step.move.promotion].clone():null;
   cue('move');
   activeMotion={duration,promoted,step,tracks,captured,start:null};
   tap.cancel();host.dataset.motion='moving';requestFrame();
@@ -592,6 +630,38 @@ const assetStatus=document.getElementById('asset-status');
   }
  }
  loadRoyal();
+ function paintShopStatus(key){
+  shopStatus=key;
+  const note=document.getElementById('shop-match-note');
+  note.hidden=!key;note.textContent=t(key);
+ }
+ window.addEventListener('arena:language',()=>paintShopStatus(shopStatus));
+ function installShop(next,id){
+  const previous=shopModels,oldDecor=shopDecor;shopModels=next?.models||null;shopDecor=next?.decor||null;
+  if(oldDecor)scene.remove(oldDecor);if(shopDecor)scene.add(shopDecor);
+  host.dataset.shopPack=id||'classic';
+  // Never change logical state or leave an in-flight animation referencing
+  // geometry that is about to be released.
+  if(last)snap(last.board);
+  else{pieces.clear();pieceRoots.clear();trayPieces.clear();cancelMotion();}
+  if(previous)disposeRoyalRoots([...Object.values(previous),oldDecor]);
+  invalidateGeometry();requestFrame();
+ }
+ function setShopPack(pack){
+  const next=validPack(pack)?pack:null,id=next?.id||null;
+  if(shopId===id)return;
+  shopId=id;shopRequest?.abort();shopRequest=null;
+  installShop(null,null);host.dataset.shopAssets=id?'loading':'classic';
+  paintShopStatus(id?'Preparing cosmetic set…':'');
+  if(!next)return;
+  const controller=new AbortController();shopRequest=controller;
+  void loadShopModels(royalLoader,next,controller.signal).then(result=>{
+   if(controller.signal.aborted||shopId!==id){disposeRoyalRoots([...Object.values(result.models),result.decor]);return;}
+   installShop(result,id);host.dataset.shopAssets='ready';paintShopStatus('');
+  }).catch(()=>{
+   if(!controller.signal.aborted&&shopId===id){host.dataset.shopAssets='error';paintShopStatus('Cosmetic models unavailable. Original pieces remain playable.');}
+  });
+ }
  function configure(name){
   if(name==='speed'&&preferences.speed==='disabled'&&activeMotion&&last)snap(last.board);
   if(name==='quality')applyPreferences();
@@ -625,6 +695,6 @@ const assetStatus=document.getElementById('asset-status');
    host.dataset.clockUploads=String(clock.uploads);
   }
  }
- return {point,onProjection:callback=>{projectionChanged=callback;},syncClock,resetCamera:()=>controls.reset(),configure,orient,update,resetMotion,setTheme,isAnimating:()=>!!activeMotion};
+ return {point,onProjection:callback=>{projectionChanged=callback;},syncClock,resetCamera:()=>controls.reset(),configure,orient,update,resetMotion,setTheme,setShopPack,isAnimating:()=>!!activeMotion};
 
 }

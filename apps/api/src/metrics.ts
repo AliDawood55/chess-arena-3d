@@ -5,6 +5,7 @@ import type {AddressInfo} from 'node:net';
 import type {Request,Response} from 'express';
 import {Database} from './database.js';
 import {GameEvents} from './game-events.js';
+import {Friends} from './friends.js';
 import {startMetricsScrape} from './metrics-scrape.js';
 
 const bounds=[.005,.01,.025,.05,.1,.25,.5,1,2,5,10];
@@ -21,10 +22,17 @@ const routes:ReadonlyArray<readonly [string,RegExp]>=[
  ['logout',/^POST \/api\/v1\/auth\/logout(?:-all)?\/?$/],
  ['profile',/^GET \/api\/v1\/me\/?$/],
  ['profile_username',/^POST \/api\/v1\/me\/username\/?$/],
+ ['shop_catalog',/^GET \/api\/v1\/shop\/catalog\/?$/],
+ ['shop_state',/^GET \/api\/v1\/me\/shop\/?$/],
+ ['shop_purchase',/^POST \/api\/v1\/me\/shop\/buy\/?$/],
+ ['shop_equip',/^POST \/api\/v1\/me\/shop\/equip\/?$/],
  ['social_providers',/^GET \/api\/v1\/auth\/social\/providers$/],
  ['social_start',/^POST \/api\/v1\/auth\/social\/(?:google|facebook)\/start$/],
  ['social_callback',/^GET \/api\/v1\/auth\/social\/(?:google|facebook)\/callback$/],
  ['social_profile',/^GET \/api\/v1\/me\/social$/],
+ ['friends_list',/^GET \/api\/v1\/me\/friends$/],
+ ['friends_mutate',/^POST \/api\/v1\/me\/friends$/],
+ ['player_profile',/^GET \/api\/v1\/players\/[a-f0-9-]{36}\/profile$/i],
  ['social_hide_friends',/^POST \/api\/v1\/me\/social\/hide-friends$/],
  ['profile_avatar',/^POST \/api\/v1\/me\/avatar\/?$/i],
  ['fair_play_report',/^POST \/api\/v1\/games\/[a-f0-9-]{36}\/report\/?$/i],
@@ -59,7 +67,7 @@ export class Metrics implements OnModuleDestroy{
  private readonly data=new Map([...routes.map(([name])=>name),'other'].map(name=>[name,series()]));
  private inflight=0;
  private rejected=0;
- constructor(private readonly db:Database,private readonly events:GameEvents){}
+ constructor(private readonly db:Database,private readonly events:GameEvents,private readonly friends:Friends){}
 
  // The exporter is off by default. It has a separate, loopback-only
  // socket; it is never registered on the Nest API or the public gateway.
@@ -158,6 +166,10 @@ export class Metrics implements OnModuleDestroy{
   scalar('arena_sse_notifications_total','Valid game version notifications received by this replica.','counter',events.notifications);
   scalar('arena_sse_changed_sent_total','Changed event frames accepted by the response writer.','counter',events.sent);
   scalar('arena_sse_listener_failures_total','Dedicated listener losses or failed setup attempts.','counter',events.failures);
+    const queue=this.friends.metrics;
+    scalar('arena_friend_jobs_delivered_total','Friend notification jobs delivered by this replica.','counter',queue.delivered);
+    scalar('arena_friend_worker_failures_total','Failed friend notification worker drains on this replica.','counter',queue.failures);
+    scalar('arena_friend_worker_last_success_timestamp_seconds','Last successful friend worker drain on this replica.','gauge',queue.lastSuccessAt);
   const mem=process.memoryUsage();
   scalar('arena_process_rss_bytes','Process resident memory.','gauge',mem.rss);
   scalar('arena_process_heap_used_bytes','V8 heap used.','gauge',mem.heapUsed);

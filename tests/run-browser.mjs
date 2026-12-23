@@ -24,6 +24,7 @@ if(args.length){
 }else{
  const core=run('core',[]);
  const online=run('online',[]);
- // Run both groups even if the first fails; never mask a failed group.
- process.exitCode=core||online;
+ const social=run('social',[]);
+ // Run every group even if another fails; never mask a failed group.
+ process.exitCode=core||online||social;
 }

@@ -1,4 +1,9 @@
 export const accountExperienceArabic={
+ 'Use Facebook photo':'استخدام صورة فيسبوك',
+ 'Import your Facebook profile photo and show it to other players. This replaces your current game photo.':'استورد صورة حسابك في فيسبوك لعرضها للاعبين الآخرين. سيحلّ ذلك محل صورتك الحالية في اللعبة.',
+ 'Replace your current profile photo with your Facebook photo?':'هل تريد استبدال صورتك الحالية بصورة فيسبوك؟',
+ 'Facebook profile photo saved.':'تم حفظ صورة فيسبوك الشخصية.',
+ 'Facebook photo unavailable. Your current photo is unchanged.':'صورة فيسبوك غير متاحة. لم تتغير صورتك الحالية.',
  'Profile sections':'أقسام الملف الشخصي',
  'Progress':'التقدّم',
  'Security':'الأمان',

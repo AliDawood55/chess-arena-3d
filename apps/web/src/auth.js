@@ -25,14 +25,15 @@ async function request(path,method='GET',body){
 let accountMessage;
 function describeAccount(){
   const message=accountMessage;
-  $('account-name').textContent=user?user.username:t('Guest player');
+  $('account-name').textContent=user?(user.displayName||user.username):t('Guest player');
   $('account-state').classList.toggle('warning',!!message);
   $('account-state').textContent=t(message)||(user?t('Signed in · ')+t(user.emailVerified?'Email verified':'Unverified email'):t('Local play is available without an account.'));
   $('account-avatar-trigger').disabled=busy||avatarBusy||verifyBusy;
   $('account-avatar-trigger').closest('.account-identity').dataset.signedIn=String(!!user);
   if(user){
-    $('profile-username').textContent=user.username;
-    $('profile-email').textContent=user.email.endsWith('@social.invalid')?t('No connected email'):user.email;
+    $('profile-username').textContent=user.displayName||user.username;
+    $('profile-email').hidden=user.email.endsWith('@social.invalid');$('profile-verified').hidden=user.email.endsWith('@social.invalid');
+    $('profile-email').textContent=user.email.endsWith('@social.invalid')?'':user.email;
     $('profile-verified').textContent=t(user.emailVerified?'Email verified':'Email not yet verified');
     $('profile-verified').dataset.verified=String(user.emailVerified);
   }
@@ -43,7 +44,7 @@ function describeAccount(){
   $('player-username').readOnly=busy;
   $('avatar-choose').textContent=t(user?.avatar?'Change photo':'Add photo');
   $('avatar-remove').hidden=!user?.avatar;
-  paintAvatar($('profile-avatar'),user?.username,user?.avatar);
+  paintAvatar($('profile-avatar'),user?.displayName||user?.username,user?.avatar);
   $('avatar-remove').disabled=busy||avatarBusy||!user?.avatar;
   $('avatar-file').disabled=busy||avatarBusy||!user;
   $('verify-email-section').hidden=!user||user.emailVerified||user.email.endsWith('@social.invalid');
@@ -74,7 +75,7 @@ function showAccount(profile,message){
   publishAccount();
 }
 function publishAccount(){
-  window.dispatchEvent(new CustomEvent('arena:account',{detail:{signedIn:!!user,id:user?.id||null,username:user?.username||null,avatar:user?.avatar||null,emailVerified:!!user?.emailVerified}}));
+  window.dispatchEvent(new CustomEvent('arena:account',{detail:{signedIn:!!user,id:user?.id||null,username:user?.displayName||user?.username||null,avatar:user?.avatar||null,emailVerified:!!user?.emailVerified}}));
 }
 let avatarStatus='';
 function avatarMessage(key=''){avatarStatus=key;$('avatar-message').textContent=t(key);}
@@ -116,7 +117,7 @@ $('avatar-cancel').addEventListener('click',()=>{togglePhoto(false);$('profile-p
 $('username-edit').addEventListener('click',()=>{
   if(!user||busy||avatarBusy||verifyBusy||security?.isBusy())return;
   const open=$('username-form').hidden;toggleName(open);nameMessage();
-  if(open){togglePhoto(false);$('player-username').value=user.username;$('player-username').focus();$('player-username').select();}
+  if(open){togglePhoto(false);$('player-username').value=user.displayName?'':user.username;$('player-username').focus();$('player-username').select();}
 });
 $('username-cancel').addEventListener('click',()=>{toggleName(false);nameMessage();$('username-edit').focus();});
 $('username-form').addEventListener('submit',async event=>{
@@ -152,8 +153,8 @@ async function verifyEmail(confirm){
 }
 $('verify-request').addEventListener('click',()=>void verifyEmail(false));
 $('verify-confirm').addEventListener('click',()=>void verifyEmail(true));
-$('profile-dialog').addEventListener('close',()=>{$('verify-token').value='';togglePhoto(false);toggleName(false);nameMessage();$('social-deletion').open=false;});
-for(const button of document.querySelectorAll('[data-profile-section]'))button.addEventListener('click',()=>{const section=$(button.dataset.profileSection);if(!section?.hidden)section.scrollIntoView({block:'start',behavior:'instant'});});
+$('profile-dialog').addEventListener('close',()=>{$('verify-token').value='';togglePhoto(false);toggleName(false);nameMessage();$('social-deletion').open=false;$('connected-account-settings').open=false;});
+for(const button of document.querySelectorAll('[data-profile-section]'))button.addEventListener('click',()=>{const section=$(button.dataset.profileSection);if(!section?.hidden){if(section.id==='social-profile'||section.id==='profile-security')$('connected-account-settings').open=true;section.scrollIntoView({block:'start',behavior:'instant'});}});
 let formError='';
 function error(message=''){formError=message;$('auth-error').textContent=t(formError);$('auth-error').hidden=!formError;}
 const validation={
@@ -217,7 +218,7 @@ $('account-avatar-trigger').addEventListener('click',()=>{
   $('profile').click();if($('profile-dialog').open){togglePhoto(true);$('avatar-choose').focus();}
 });
 $('profile').addEventListener('click',()=>{
-  if(!user||busy||avatarBusy||verifyBusy||security?.isBusy())return;$('profile-username').textContent=user.username;$('profile-email').textContent=user.email.endsWith('@social.invalid')?t('No connected email'):user.email;if(!$('profile-dialog').open){$('profile-dialog').showModal();$('profile-dialog').querySelector('.account-center-scroll').scrollTop=0;}loadProgression();void social?.loadProviders();void social?.refresh();
+  if(!user||busy||avatarBusy||verifyBusy||security?.isBusy())return;$('profile-username').textContent=user.displayName||user.username;$('profile-email').textContent=user.email.endsWith('@social.invalid')?'':user.email;if(!$('profile-dialog').open){$('profile-dialog').showModal();$('profile-dialog').querySelector('.account-center-scroll').scrollTop=0;}loadProgression();void social?.loadProviders();void social?.refresh();
   if(pendingVerification){if(!user.emailVerified){$('verify-token').value=pendingVerification;$('verify-token').focus();}pendingVerification=null;}
 });
 $('sign-out').addEventListener('click',async()=>{
