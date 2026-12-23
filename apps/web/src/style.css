@@ -41,7 +41,7 @@ label {display:block;font-size:.84rem;font-weight:600;margin-bottom:5px}
 .brand-copy strong {font-size:1.65rem}
 .account-avatar {width:38px;height:38px;font:1.3rem Georgia;border-radius:50%}
 .account-identity strong {display:block;color:var(--ink);overflow-wrap:anywhere}
-#account-state,.mode-meta {display:none}
+#account-state {display:none}
 .account-bar,.account-actions {flex-wrap:wrap}
 .lobby-hero,.mode-card,.lobby-panel,.invite-notice {box-shadow:var(--shadow);border:1px solid var(--line);border-radius:24px;background:var(--paper);padding:clamp(18px,2vw,32px)}
 .lobby-hero {position:relative;isolation:isolate;overflow:hidden;padding:clamp(26px,4vw,64px);background:#fcf0da}
@@ -71,7 +71,6 @@ label {display:block;font-size:.84rem;font-weight:600;margin-bottom:5px}
 .recent-match span {font-size:.8rem}
 footer {text-align:center;margin:32px 0 4px}
 dialog {background:var(--paper);color:var(--ink);border:1px solid white;border-radius:24px;padding:26px;width:min(430px,94vw);max-height:90dvh;box-shadow:0 20px 90px #49270542;overflow:auto;overflow-wrap:anywhere}
-dialog::backdrop {background:#3a201646;backdrop-filter:blur(4px)}
 .auth-dialog form,.friend-controls,.friend-share {display:grid;gap:12px}
 .auth-dialog>*,.auth-dialog form>*,#progression-panel>*,#progression-data>*,#promotion button {margin-top:12px}
 .auth-dialog form>* {margin-top:0}
@@ -177,7 +176,7 @@ button:enabled:hover {box-shadow:0 2px 5px #302c2615}
 .lobby-hero {padding:clamp(28px,4vw,58px)}
 .hero-copy {max-width:50%}
 .hero-copy p {max-width:385px}
-.hero-copy button:first-of-type,.mode-ai button {color:white;background:#43382b;border-color:#43382b}
+.mode-ai button {color:white;background:#43382b;border-color:#43382b}
 .hero-kicker,.eyebrow,.mode-label {letter-spacing:.12em}
 .mode-card {gap:12px}
 .mode-card-top {margin:0}
@@ -364,10 +363,6 @@ body.playing:not(.reward-result) #reward-toast{display:none}
 @media(max-width:520px){.hud .turn:has(#match-clocks:not([hidden])){padding:4px 6px;max-width:calc(100% - 112px)}.hud button.clock-value{min-width:63px;font-size:.82rem;padding:3px 5px;gap:3px}.clock-press-label{font-size:.54rem}}
 
 /* Royal match controls */
-.time-setup{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;padding:12px 16px;border:1px solid #e4d9c6;border-radius:15px;background:#fffdf8;margin:0 0 16px;font-size:.88rem}
-.time-setup label{display:flex;align-items:center;gap:10px}
-.time-setup select{width:auto}
-#clock-help{flex:1 1 240px;color:#665744;line-height:1.45}
 .flat-coordinate{inset:2px;text-align:left;pointer-events:none;font:700 clamp(9px,1.75cqw,14px) Georgia,serif}
 .flat-file{position:absolute;right:1px;bottom:0}
 .hud .turn:has(#seats:not([hidden])){top:0;flex-direction:column;gap:3px;padding:5px 14px;height:auto;min-height:49px;border-radius:17px;width:max-content}
@@ -383,7 +378,6 @@ body.playing:not(.reward-result) #reward-toast{display:none}
 .hud button.clock-value.clock-press-ready{box-shadow:0 2px #62825d,inset 0 1px white}
 #result-dialog{width:min(410px,92vw);padding:30px 24px;text-align:center;background:#fffdf7;border:1px solid #d4b37a;border-radius:26px;box-shadow:0 16px 70px #54371538}
 #result-dialog[open]{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#result-dialog::backdrop{background:#65461f29;backdrop-filter:blur(2px)}
 #result-dialog :is(h2,p,.result-crown,#again){grid-column:1/-1;margin:0}
 #result-dialog h2{font:normal 2.35rem Georgia,serif}
 #result-dialog p{margin-bottom:12px;color:#695942}
@@ -460,7 +454,7 @@ html[dir=rtl] :is(#turn-chip,.hud button.clock-value>span:first-child){line-heig
   html[dir=rtl] .hud button.clock-value>span:first-child{white-space:normal}
 }
 
-html[dir=rtl] .mode-card button span{display:inline-block;transform:scaleX(-1)}
+html[dir=rtl] .mode-card button span[aria-hidden]{display:inline-block;transform:scaleX(-1)}
 @media(max-width:680px) and (orientation:portrait){
   #match-screen:has(#match-clocks:not([hidden])) #flat-scene{padding-top:118px}
   #match-screen:has(#match-clocks:not([hidden])) #flat-grid{width:min(calc(100vw - 24px),calc(100dvh - 264px),540px)}
@@ -493,8 +487,6 @@ html[dir=rtl] #square-info{direction:rtl}
 /* Online queue and account portraits, in the existing ivory/gold system. */
 .mode-online{border-color:#bd9c62;background:linear-gradient(150deg,#fffdf8,#f5ead4)}
 .mode-online .mode-icon{background:#dfc28e;color:#573b1d}
-@media(min-width:1080px){.mode-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media(min-width:701px) and (max-width:1079px){.mode-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .arena-avatar{overflow:hidden;position:relative;display:inline-grid;place-items:center;flex-shrink:0}
 .arena-avatar img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
 .arena-avatar[data-initial]:not(:has(img))::before{content:attr(data-initial)}

@@ -179,6 +179,10 @@ test('real queue pairs two authenticated browsers automatically and shows each s
    await expect(pa.locator('#unfinished-status')).toHaveText('The match has ended. Its result is saved.');
    await expect(row).toHaveCount(0);
    await expect(pb.locator('#result-dialog')).toBeVisible();
+   await expect(pb.locator('#result-score')).toHaveText(final.result.replace('-','–'));
+   await expect(pb.locator('#result-last')).toHaveText('1. e4');
+   await expect(pb.locator('#result-captures')).toHaveText('0');
+   expect(await pb.locator('#result-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
    // The old match no longer occupies the player's public slot.
    const next=pa.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/join')&&r.status()===200);
    await pa.locator('#play-online').click();

@@ -86,6 +86,11 @@ test('verified players enter the same ranked game, see Elo and receive authorita
     (async()=>{await expect(pa.locator('#result-rating')).toContainText('1216');await expect(pa.locator('#result-rating')).toContainText('+16');})(),
     (async()=>{await expect(pb.locator('#result-rating')).toContainText('1184');await expect(pb.locator('#result-rating')).toContainText('-16');})()
    ]);
+   for(const page of [pa,pb]){
+    await expect(page.locator('#result-last')).toHaveText('—');
+    await expect(page.locator('#result-captures')).toHaveText('0');
+    expect(await page.locator('#result-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+   }
    await preview(pa,'test-results/ranked-result.png');
   });
   await phase('Private fair-play report is acknowledged and persisted exactly once',45000,async()=>{

@@ -10,6 +10,14 @@ export function t(key,...values){
   return values.length?phrase.replace(/\{(\d+)\}/g,(_,i)=>values[i]):phrase;
 }
 
+// Public time controls include Arabic dual seconds and both forms of minutes.
+export function timeControlDescription({minutes,increment}){
+  const phrase='Each player gets {0} minutes, plus {1} seconds after each move.';
+  if(language!=='ar')return t(phrase,minutes,increment);
+  return t(phrase,t(minutes>10?'{0} min':'{0} minutes',minutes),
+    increment===2?t('two seconds'):t('{0} seconds',increment));
+}
+
 export function isolate(value){
   return language==='ar'?'\u2068'+value+'\u2069':String(value);
 }

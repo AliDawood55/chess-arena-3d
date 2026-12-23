@@ -1,5 +1,5 @@
 import {apiFetch} from './api-client.js';
-import {t} from './i18n.js';
+import {t,timeControlDescription} from './i18n.js';
 import {paintAvatar} from './avatars.js';
 import {timeControls,searchRemainingMs,formatSearchRemaining,searchHints,classifySearchError,searchAction,searchLeaseMs} from './experience-journey.js';
 const $=id=>document.getElementById(id);
@@ -46,7 +46,7 @@ export function createPublicSearch({onMatch,onBlocked}){
   $('search-competition').textContent=t(lastCompetition==='ranked'?'Ranked · Elo':'Casual');
   updateText($('online-search-status'),t(message));
   const time=timeControls[lastPreset];
-  updateText(description,t('Each player gets {0} minutes, plus {1} seconds after each move.',time.minutes,time.increment));
+  updateText(description,timeControlDescription(time));
   updateText(compatibility,t('Opponents must select the same match type and time control.'));
   updateText(hint,t(searchHints[phase]||searchHints.unavailable));
   dialog.dataset.searchPhase=phase;

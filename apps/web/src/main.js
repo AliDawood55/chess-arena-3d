@@ -17,7 +17,7 @@ import {setupPwa} from './pwa.js';
 import {createPlayerCards,paintAvatar,paintSeat,clearAvatar} from './avatars.js';
 import {createFlatBoard} from './flat-board.js';
 import {preferences} from './preferences.js';
-import {exportMatchPgn} from './pgn.js';
+import {exportMatchPgn,matchResult} from './pgn.js';
 import {DEFAULT_BOARD} from './board-themes.js';
 import {setupBoardCollection} from './board-collection.js';
 import {formatClock} from './match-clock.js';
@@ -93,18 +93,10 @@ async function ensureBoard(){
   return boardLoading;
 }
 let timer=null,timeout=null;
-$('local-mode').onchange=()=>{
- const mode=$('local-mode').value;
- $('local-preset-wrap').hidden=mode==='off';
- $('clock-help').textContent=mode==='off'?t('Set private match clocks when you create an invitation.'):
-  mode==='manual'?t('Starts on the first move. Press your clock after moving. The computer presses automatically. +10 adds ten seconds per move.'):
-  t('Starts on the first move. Turns switch automatically. +10 adds ten seconds per move.');
-};
 setupNavigation();
 setupPreferences(name=>{
   if(name==='presentation'){setPresentation(preferences.presentation);return;}
   if(name==='language'){
-    $('local-mode').onchange();
     describeMatch(matchMode);
     describeBoard(board===board2d);
     describeFullscreen();
@@ -229,6 +221,13 @@ function render(){
      detail='The move is saved. The moving player must press their clock to complete the turn.';
    }else detail=t(friend.canMove(game.turn())?'Your turn.':'Waiting for your opponent.')+(state.check?' '+t('Check!'):'');
  }
+ // Only refine a confirmed draw from the final board, never a timeout or resignation.
+ if(detail==='Draw.'&&state.reason==='draw'){
+   if(game.isStalemate())detail='Stalemate. No legal moves.';
+   else if(game.isThreefoldRepetition())detail='The same position occurred three times.';
+   else if(game.isInsufficientMaterial())detail='Insufficient material for checkmate.';
+   else if(game.isDrawByFiftyMoves())detail='Fifty moves without a capture or pawn move.';
+ }
  $('status').textContent=t(heading);$('detail').textContent=t(detail);
  const online=isFriend()?friend.snapshot():null;
  if(online){publicEntry=online.competition==='ranked'?'ranked':online.competition==='casual'?'casual':false;describeMatch('friend');}
@@ -285,7 +284,10 @@ function render(){
  if($('turn-chip').textContent!==label)$('turn-chip').textContent=label;
  board?.update(game.board(),selected,selected&&preferences.hints?legalMoves(game,selected).map(m=>m.to):[],history);
  if(!done)clearResult();
- else if(playing)presentResult({title:heading,reason:detail,online:!!online,competition:online?.competition,ratingChange:online?.ratingChange,animating:()=>board?.isAnimating(),
+ else if(playing)presentResult({
+   title:heading,reason:detail,online:!!online,competition:online?.competition,ratingChange:online?.ratingChange,
+   score:matchResult(state,{mode:matchMode,online,timeout}),
+   last:history.at(-1),captures:taken.w.length+taken.b.length,animating:()=>board?.isAnimating(),
    victory:heading!=='Draw'&&(!online||online.result===(online.myColor==='w'?'1-0':'0-1'))&&!(isBot()&&heading==='Black wins')});
 }
 for(const side of ['white','black'])$(side+'-clock-box').onclick=()=>{

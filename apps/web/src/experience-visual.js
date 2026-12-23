@@ -1,7 +1,7 @@
 // The presentation never changes the chess position, queue or account state.
 const byId=id=>document.getElementById(id);
 export function setupNavigation(){
-  for(const button of document.querySelectorAll('.arena-links [data-jump]')){
+  for(const button of document.querySelectorAll('.arena-links [data-jump],.quick-play [data-jump]')){
     button.addEventListener('click',()=>{
       const destination=byId(button.dataset.jump);
       destination.focus({preventScroll:true});
