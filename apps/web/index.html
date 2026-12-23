@@ -11,7 +11,7 @@
       <button type="button" data-jump="mode-heading">Play</button>
       <button type="button" data-jump="recent-heading">My games</button>
       <button type="button" data-jump="board-collection-heading">Collection</button>
-      <button type="button" data-shop-open hidden>Shop</button>
+      <button type="button" data-shop-open hidden>Shop</button><button id="friends-open" type="button" hidden><span>Friends</span><span id="friends-count" aria-live="polite"></span></button>
     </nav>
     <section class="account-bar" aria-label="Player account">
       <div class="account-identity"><button id="account-avatar-trigger" type="button" aria-label="Open profile and photo options" title="Open profile and photo options"><span id="account-avatar" class="account-avatar" aria-hidden="true">G</span></button><div><strong id="account-name" dir="auto">Guest player</strong><span id="account-state" class="muted" aria-live="polite">Checking your session…</span></div></div>
@@ -144,6 +144,7 @@
       <div class="turn">
         <svg viewBox="0 0 24 24"><path d="M2 6l5 4 5-8 5 8 5-4-3 13H5zM5 16h14"/></svg>
         <span id="turn-chip" role="status" tabindex="-1">White to move</span>
+        <button id="opponent-profile-link" type="button" class="subtle" aria-label="View player profile" hidden><span id="opponent-avatar" class="seat-avatar"></span><strong id="opponent-name" dir="auto"></strong></button>
         <div id="seats" hidden><span id="seat-w"></span><span id="seat-b"></span></div>
         <div id="match-clocks" role="group" aria-label="Match clocks" hidden><button class="clock-value" id="white-clock-box" type="button" aria-label="White chess clock" disabled><span id="white-seat">White</span> <span id="white-clock" role="timer" aria-live="off" aria-label="White time">—</span><span class="clock-press-label" hidden>PRESS</span></button><button class="clock-value" id="black-clock-box" type="button" aria-label="Black chess clock" disabled><span id="black-seat">Black</span> <span id="black-clock" role="timer" aria-live="off" aria-label="Black time">—</span><span class="clock-press-label" hidden>PRESS</span></button></div>
       </div>
@@ -165,8 +166,8 @@
         <button class="subtle" id="close-panel" aria-label="Close settings" autofocus>×</button>
       </div>
         <div class="match-state"><h2 id="status" aria-live="polite">White to move</h2><p id="detail" class="muted">Choose a piece to see legal moves.</p></div>
-        <div class="player-strip"><span id="white-profile-mark" class="player-mark light-mark" aria-hidden="true">&#9812;</span><div><span>WHITE</span><strong id="white-player" dir="auto">White</strong></div><span id="white-turn" class="active-turn" hidden>TURN</span></div>
-        <div class="player-strip"><span id="black-profile-mark" class="player-mark dark-mark" aria-hidden="true">&#9818;</span><div><span>BLACK</span><strong id="black-player" dir="auto">Black</strong></div><span id="black-turn" class="active-turn" hidden>TURN</span></div>
+        <div class="player-strip"><button type="button" class="player-profile-link" id="white-profile-link" aria-label="View player profile" disabled><span id="white-profile-mark" class="player-mark light-mark" aria-hidden="true">&#9812;</span><div><span>WHITE</span><strong id="white-player" dir="auto">White</strong></div></button><span id="white-turn" class="active-turn" hidden>TURN</span></div>
+        <div class="player-strip"><button type="button" class="player-profile-link" id="black-profile-link" aria-label="View player profile" disabled><span id="black-profile-mark" class="player-mark dark-mark" aria-hidden="true">&#9818;</span><div><span>BLACK</span><strong id="black-player" dir="auto">Black</strong></div></button><span id="black-turn" class="active-turn" hidden>TURN</span></div>
         <div class="controls"><div id="difficulty-controls" hidden><label for="difficulty">Bot difficulty</label><select id="difficulty" disabled><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select><p id="bot-engine" class="muted" aria-live="polite" hidden></p></div></div>
         <section id="friend-controls" class="friend-controls" hidden>
           <span id="friend-kind" class="eyebrow">PRIVATE FRIEND MATCH</span><p id="friend-rating-policy" class="muted">Signed-in players only. Casual games, no ranking points.</p>
@@ -223,6 +224,7 @@
     </dl>
     <button id="again">Play again</button>
     <button id="review" class="subtle">Review board</button>
+    <button id="result-opponent" type="button" class="subtle" hidden>View player profile</button>
     <button id="result-pgn" class="subtle">Download PGN</button>
     <button id="choose-new" class="subtle">New game</button>
     <button id="result-home" class="subtle">Dashboard</button>
@@ -309,6 +311,7 @@
       <div id="avatar-actions" class="account-photo-actions" hidden>
         <p class="muted">Choose a picture to show other players in your games.</p>
         <div class="account-action-row"><button id="avatar-choose" type="button">Add photo</button><button id="avatar-remove" type="button" class="subtle" hidden>Remove photo</button><button id="avatar-cancel" type="button" class="subtle">Cancel</button></div>
+
         <input type="file" id="avatar-file" aria-label="Profile photo" accept="image/jpeg,image/png,image/webp" hidden/>
       </div>
       <p id="avatar-message" class="account-feedback" role="status" aria-live="polite"></p>
@@ -343,8 +346,8 @@
   </div>
   </section></section>
       <div class="account-center-side">
-<section id="social-profile" class="social-profile" hidden>
-    <h3>Connected accounts</h3>
+<div class="account-advanced-wrap"><details class="account-advanced" id="connected-account-settings"><summary>Account settings</summary>
+    <section id="social-profile" class="social-profile" hidden>
     <div id="social-identities"></div>
     <div class="social-actions">
       <button type="button" id="social-link-google" class="subtle" disabled>Connect Google</button>
@@ -353,10 +356,9 @@
     <p id="social-email-note" class="muted" hidden>Connect a verified Google account to add an email.</p>
     <p id="social-password-note" class="muted" hidden>Use your sign-in provider or recover your password if your email is connected.</p>
     <section id="social-friends-section" hidden>
-      <h3>Facebook friends</h3>
+      <h3>Facebook friend discovery</h3>
       <p class="muted">Only friends who use this game and grant permission can appear here.</p>
       <p id="social-friends-status" class="muted" role="status"></p>
-      <ul id="social-friends" class="social-friends"></ul>
       <button type="button" class="subtle" id="social-hide-friends">Hide Facebook friends</button>
     </section>
     <details id="social-deletion" class="social-deletion" hidden><summary>Account deletion</summary><p class="muted">Permanently delete your Arena account and revoke its sessions.</p><div class="social-actions">
@@ -365,17 +367,29 @@
     </div>
     </details>
     <p id="social-message" class="muted" role="status" aria-live="polite"></p>
-  </section>
+    </section>
         <section id="profile-security" class="account-panel account-security"><h3>Account & security</h3>
           <div class="account-action-row"><button type="button" data-preferences class="subtle">Game preferences</button></div><section id="verify-email-section" class="verify-email-section" hidden><p class="muted">Verify your email to play ranked.</p><button id="verify-request" type="button">Request verification</button><label for="verify-token">Verification token</label><input id="verify-token" type="password" dir="ltr" maxlength="64" autocomplete="off" spellcheck="false"/><button id="verify-confirm" type="button" class="subtle">Confirm email</button><p class="muted">In local testing, use the token from the private test mailbox. Real email delivery is not enabled.</p><p id="verify-message" role="status" aria-live="polite"></p></section>
           <button id="logout-all" class="subtle" type="button">Sign out on all devices</button><p id="logout-error" role="alert"></p>
         </section>
+      </details></div>
       </div>
     </div>
     </div>
-    <footer class="account-center-footer"><form method="dialog"><button class="subtle">Close profile</button></form></footer>
+
   </dialog>
-  <dialog aria-label="Leaderboard" id="leaderboard-dialog" class="auth-dialog leaderboard-dialog">
+    <dialog id="friends-dialog" class="auth-dialog" aria-labelledby="friends-title">
+      <header class="friends-head"><h2 id="friends-title">Friends</h2><form method="dialog"><button class="subtle" aria-label="Close">×</button></form></header>
+      <p id="friends-status" class="muted" role="status"></p><ul id="friends-list"></ul>
+    </dialog>
+    <dialog id="other-player-dialog" class="auth-dialog" aria-labelledby="other-player-name">
+      <header class="friends-head"><span class="eyebrow">Player profile</span><form method="dialog"><button class="subtle" aria-label="Close">×</button></form></header>
+      <section class="other-player-hero"><span class="account-avatar" id="other-player-avatar"></span><h2 id="other-player-name" dir="auto"></h2>
+        <span class="facebook-friend-mark" id="other-player-facebook" title="Facebook friend" hidden>f</span><span class="muted" id="other-player-relation"></span>
+        <div id="other-player-actions"></div><p id="other-player-status" role="status" class="muted"></p>
+      </section>
+    </dialog>
+    <dialog aria-label="Leaderboard" id="leaderboard-dialog" class="auth-dialog leaderboard-dialog">
   <span class="eyebrow">CHESS ARENA / COMPETITION</span><h2>Leaderboard</h2>
   <p id="leaderboard-status" class="muted" role="status"></p>
   <div class="leaderboard-scroll"><table class="leaderboard-table"><thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Elo</th><th scope="col">Games</th></tr></thead><tbody id="leaderboard-rows"></tbody></table></div>

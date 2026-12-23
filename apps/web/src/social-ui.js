@@ -1,5 +1,4 @@
 import {t} from './i18n.js';
-import {paintAvatar} from './avatars.js';
 
 const $=id=>document.getElementById(id);
 const names={google:'Google',facebook:'Facebook'};
@@ -47,23 +46,13 @@ export function createSocialUI({request,getUser,isBusy,setBusy,report}){
   $('social-friends-section').hidden=!fb;
   $('social-hide-friends').hidden=!fb||profile?.friendsStatus==='hidden';
   $('social-hide-friends').disabled=loading||isBusy();
-  const friends=$('social-friends');friends.replaceChildren();
   if(fb){
-   const text=profile.friendsStatus==='hidden'?'Facebook friends are hidden.':profile.friendsStatus!=='ready'?'Reconnect Facebook to refresh your friends.':profile.friends.length?'':'No eligible Facebook friends found.';
-   $('social-friends-status').textContent=t(text);
-   for(const friend of profile.friends||[]){
-    const row=document.createElement('li'),avatar=document.createElement('span'),copy=document.createElement('div'),name=document.createElement('strong'),username=document.createElement('small');
-    avatar.className='social-friend-avatar';avatar.setAttribute('aria-hidden','true');
-    paintAvatar(avatar,friend.displayName||friend.username,friend.avatar);
-    name.dir='auto';name.textContent=friend.username;
-    username.dir='auto';username.textContent=friend.displayName&&friend.displayName!==friend.username?friend.displayName:'@'+friend.username;
-    copy.append(name,username);row.append(avatar,copy);friends.append(row);
-   }
+   $('social-friends-status').textContent=t(profile.friendsStatus==='hidden'?'Facebook friends are hidden.':profile.friendsStatus!=='ready'?'Reconnect Facebook to refresh your friends.':'');
   }
   $('social-email-note').hidden=!user.email.endsWith('@social.invalid');
   const change=$('account-change-password');
   if(change)change.hidden=profile?.hasPassword===false||user.email.endsWith('@social.invalid');
-  $('social-password-note').hidden=profile?.hasPassword!==false;
+  $('social-password-note').hidden=true;
  }
  async function loadProviders(){
   if(!web)return;
@@ -112,14 +101,14 @@ export function createSocialUI({request,getUser,isBusy,setBusy,report}){
   $('social-hide-friends').addEventListener('click',async()=>{
    if(isBusy()||loading||!getUser())return;
    setBusy(true);
-   try{await request('/me/social/hide-friends','POST',{});await refresh();}
+   try{await request('/me/social/hide-friends','POST',{});await refresh();window.dispatchEvent(new Event('arena:friends-changed'));}
    catch{setMessage('Social sign-in is unavailable. Try again later.');}
    finally{setBusy(false);}
   });
   window.addEventListener('arena:language',paint);
  }
  function reset(){
-  version++;profile=null;loading=false;$('social-identities').replaceChildren();$('social-friends').replaceChildren();setMessage('');paint();
+  version++;profile=null;loading=false;$('social-identities').replaceChildren();setMessage('');paint();
  }
  function takeResult(user){
   if(!web)return '';
@@ -129,6 +118,8 @@ export function createSocialUI({request,getUser,isBusy,setBusy,report}){
   history.replaceState(history.state,'',url.pathname+url.search+url.hash);
   if(status==='success'&&user)return '';
   if(status==='linked'&&user)return 'Your sign-in provider is connected.';
+  if(status==='photo-saved'&&user)return 'Facebook profile photo saved.';
+  if(status==='photo-unavailable'&&user)return 'Facebook photo unavailable. Your current photo is unchanged.';
   if(status==='conflict')return 'Sign in to your existing Arena account and connect the provider from your profile.';
   if(status==='cancelled')return 'Social sign-in was cancelled.';
   if(status==='deleted')return 'The deletion flow has ended. Check your account status before attempting deletion again.';

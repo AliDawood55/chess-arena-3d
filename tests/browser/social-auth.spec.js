@@ -41,6 +41,8 @@ test('profile displays only returned Facebook friends and hides them on request'
  await page.route('**/api/v1/auth/social/providers',route=>route.fulfill({json:{google:true,facebook:true}}));
  const id=randomUUID(),user={id,username:'FixturePlayer',email:'fixture@gmail.com',emailVerified:true,avatar:null,createdAt:new Date().toISOString()};
  let hidden=false,hideRequests=0;
+ const friendId=randomUUID();
+ await page.route('**/api/v1/me/friends',r=>r.fulfill({json:{players:hidden?[]:[{id:friendId,name:'<script>not markup</script>',avatar:null,facebook:true,relation:'facebook'}],notifications:[]}}));
  await page.route('**/api/v1/me',route=>route.fulfill({json:user}));
  await page.route('**/api/v1/me/social',route=>route.fulfill({json:{
   hasPassword:false,emailConnected:true,identities:[{provider:'google',displayName:'Fixture Player'},{provider:'facebook',displayName:'Fixture Player'}],
@@ -49,16 +51,28 @@ test('profile displays only returned Facebook friends and hides them on request'
  await page.route('**/api/v1/me/social/hide-friends',route=>{hidden=true;hideRequests++;return route.fulfill({status:204});});
  await page.goto('/');
  await expect(page.locator('#profile')).toBeVisible();
+ await page.locator('#friends-open').click();
+ await expect(page.locator('#friends-list li')).toHaveCount(1);
+ await expect(page.locator('#friends-list li strong')).toHaveText('<script>not markup</script>');
+ await expect(page.locator('#friends-list script')).toHaveCount(0);
+ await expect(page.locator('#friends-list .facebook-friend-mark')).toBeVisible();
+ await page.locator('#friends-dialog').press('Escape');
  await page.locator('#profile').click();
+ await page.locator('#connected-account-settings > summary').click();
  await expect(page.locator('#social-identities')).toContainText('Facebook');
- await expect(page.locator('#social-friends li')).toHaveCount(1);
- await expect(page.locator('#social-friends li strong')).toHaveText('FriendPlayer');
- await expect(page.locator('#social-friends li small')).toHaveText('<script>not markup</script>');
- await expect(page.locator('#social-friends script')).toHaveCount(0);
  await expect(page.locator('#social-link-facebook')).toHaveText('Refresh Facebook friends');
- await expect(page.locator('#account-change-password')).toBeHidden();
  await page.locator('#social-hide-friends').click();
- await expect(page.locator('#social-friends li')).toHaveCount(0);
  await expect(page.locator('#social-friends-status')).toHaveText('Facebook friends are hidden.');
+ await page.locator('.account-icon-close').click();
+ await page.locator('#friends-open').click();
+ await expect(page.locator('#friends-list li')).toHaveCount(0);
  expect(hideRequests).toBe(1);
+});
+
+test('Facebook profile is automatic and account settings stay collapsed',async({page})=>{
+ const user={id:randomUUID(),username:'Facebook_1234',displayName:'Royal Player',email:'fixture@social.invalid',emailVerified:false,avatar:null,createdAt:new Date().toISOString()};
+ await page.route('**/api/v1/me',r=>r.fulfill({json:user}));
+ await page.goto('/');await expect(page.locator('#account-name')).toHaveText('Royal Player');
+ await page.locator('#account-avatar-trigger').click();await expect(page.locator('#profile-username')).toHaveText('Royal Player');
+ await expect(page.locator('#avatar-facebook')).toHaveCount(0);await expect(page.locator('#connected-account-settings')).not.toHaveAttribute('open','');
 });

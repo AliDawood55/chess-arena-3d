@@ -10,7 +10,7 @@ import {avatarPhoto} from './avatar.js';
 import type {Identity,Provider} from './social-providers.js';
 import {requireMobileGameSession,withNativeSession} from './mobile-sessions.js';
 
-type UserRow = { id:string; username:string; email:string; password_hash:string; created_at:Date; verified_at:Date|null; avatar_jpeg:string|null };
+type UserRow = { id:string; username:string; email:string; password_hash:string; created_at:Date; verified_at:Date|null; avatar_jpeg:string|null;display_name?:string|null;avatar_customized?:boolean };
 type Fields = Record<string,unknown>;
 // Retain the existing Argon2id parameters; preserve the literal type for 0.45+.
 const options = { type:argon2.argon2id, memoryCost:19456, timeCost:2, parallelism:1 } as const;
@@ -30,8 +30,8 @@ function emailOf(value:unknown) {
 function validPassword(value:unknown): value is string {
   return typeof value==='string' && value.length>=12 && value.length<=256 && Buffer.byteLength(value,'utf8')<=1024;
 }
-function profile(row:UserRow) {
-  return {id:row.id,username:row.username,email:row.email,createdAt:row.created_at.toISOString(),emailVerified:!!row.verified_at,avatar:row.avatar_jpeg};
+function profile(row:UserRow,includeDisplayName=true) {
+  return {id:row.id,username:row.username,email:row.email,createdAt:row.created_at.toISOString(),emailVerified:!!row.verified_at,avatar:row.avatar_jpeg,...(includeDisplayName&&row.display_name?{displayName:row.display_name}:{})};
 }
 
 @Injectable()
@@ -48,6 +48,7 @@ export class Accounts {
       await this.db.pool.query('SELECT s.access_hash,r.token_hash FROM mobile_sessions s CROSS JOIN mobile_refresh_tokens r LIMIT 0');
       await this.db.pool.query('SELECT i.subject,a.state_hash,f.friend_id FROM social_identities i CROSS JOIN social_login_attempts a CROSS JOIN social_friends f LIMIT 0');
       await this.db.pool.query('SELECT p.price,e.pack_id FROM shop_purchases p CROSS JOIN shop_equipment e LIMIT 0');
+      await this.db.pool.query('SELECT u.display_name,f.state,j.kind,n.id FROM users u CROSS JOIN arena_friendships f CROSS JOIN friend_jobs j CROSS JOIN friend_notifications n LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
   }
   limit(ip:string) {
@@ -244,7 +245,7 @@ export class Accounts {
       else await requireMobileGameSession(client,locked.id,session);
       await this.consumeChallenge(client,locked,'verify_email',token);
       const {rows}=await client.query<UserRow>('UPDATE users SET verified_at=COALESCE(verified_at,clock_timestamp()) WHERE id=$1 RETURNING *',[locked.id]);
-      return profile(rows[0]);
+      return profile(rows[0],nativeUser===undefined);
     });
   }
   async requestPasswordReset(input:unknown,ip:string){
@@ -315,9 +316,9 @@ export class Accounts {
           const prefix=displayName.normalize('NFKD').replace(/[^A-Za-z0-9]/g,'').slice(0,10)||'Player';
           const username=prefix+'_'+randomBytes(6).toString('hex');
           const id=randomUUID(),address=email||'social_'+id+'@social.invalid';
-          user=(await client.query<UserRow>(`INSERT INTO users(id,username,username_normalized,email,password_hash,verified_at)
-            VALUES($1,$2::text,lower($2::text),$3,$4,CASE WHEN $5::boolean THEN statement_timestamp() ELSE NULL END) RETURNING *`,
-            [id,username,address,noPassword,!!email])).rows[0];
+          user=(await client.query<UserRow>(`INSERT INTO users(id,username,username_normalized,email,password_hash,verified_at,avatar_jpeg,display_name)
+            VALUES($1,$2::text,lower($2::text),$3,$4,CASE WHEN $5::boolean THEN statement_timestamp() ELSE NULL END,$6,$7) RETURNING *`,
+            [id,username,address,noPassword,!!email,provider==='facebook'&&identity.avatar?avatarPhoto(identity.avatar):null,provider==='facebook'?displayName||null:null])).rows[0];
         }
         // Connecting an authoritative Google mailbox completes a social-only
         // profile, or verifies an identical existing email. No account merge.
@@ -329,6 +330,9 @@ export class Accounts {
           VALUES($1,$2,$3,$4) ON CONFLICT(provider,subject) DO UPDATE SET display_name=excluded.display_name,last_login_at=now()`,
           [provider,subject,user.id,displayName||null]);
         if(provider==='facebook'){
+          if(identity.avatar&&!user.avatar_jpeg&&!user.avatar_customized){
+            user=(await client.query<UserRow>('UPDATE users SET avatar_jpeg=$2 WHERE id=$1 RETURNING *',[user.id,avatarPhoto(identity.avatar)])).rows[0];
+          }
           // Explicit link/refresh may opt back in. Ordinary login respects
           // an in-app opt-out. Never persist access or refresh tokens.
           if(linkUserId)await client.query("UPDATE social_identities SET friends_enabled=true WHERE user_id=$1 AND provider='facebook'",[user.id]);
@@ -347,6 +351,20 @@ export class Accounts {
       if((error as {code?:string}).code==='23505')throw new ConflictException('Sign in to your existing account and connect the provider');
       throw error;
     }
+  }
+  async importFacebookPhoto(identity:Identity,session:string|null,userId:string){
+    const user=await this.me(session);
+    if(user.id!==userId||identity.provider!=='facebook')throw new UnauthorizedException('Sign in first');
+    return this.transaction(async client=>{
+      await this.lockUser(client,user.id);
+      await this.requireLockedSession(client,user.id,session);
+      if(!(await client.query("SELECT 1 FROM social_identities WHERE provider='facebook' AND subject=$1 AND user_id=$2",[identity.subject,user.id])).rowCount)
+        throw new ConflictException('Sign in with the connected Facebook account');
+      if(!identity.avatar)return false;
+      const avatar=avatarPhoto(identity.avatar);
+      await client.query('UPDATE users SET avatar_jpeg=$2 WHERE id=$1',[user.id,avatar]);
+      return true;
+    });
   }
   async socialProfile(token:string|null){
     const user=await this.me(token);
@@ -373,6 +391,14 @@ export class Accounts {
       await client.query('DELETE FROM social_friends WHERE user_id=$1 OR friend_id=$1',[user.id]);
     });
   }
+  async withFriendAccount<T>(token:string|null,target:string,fn:(client:PoolClient,userId:string)=>Promise<T>){
+    const user=await this.me(token);
+    return this.transaction(async client=>{
+      for(const id of [user.id,target].sort())await this.lockUser(client,id);
+      await this.requireLockedSession(client,user.id,token);
+      return fn(client,user.id);
+    });
+  }
   async withShopAccount<T>(token:string|null,fn:(client:PoolClient,userId:string)=>Promise<T>){
     const user=await this.me(token);
     return this.transaction(async client=>{
@@ -383,7 +409,7 @@ export class Accounts {
   }
   async me(token:string|null) {
     if(!token||!tokenPattern.test(token))throw new UnauthorizedException('Sign in first');
-    const {rows}=await this.db.pool.query<UserRow>('SELECT u.id,u.email,u.username,u.created_at,u.verified_at,u.avatar_jpeg FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.deleted_at IS NULL',[digest(token)]);
+    const {rows}=await this.db.pool.query<UserRow>('SELECT u.id,u.email,u.username,u.created_at,u.verified_at,u.avatar_jpeg,u.display_name FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.deleted_at IS NULL',[digest(token)]);
     if(!rows[0])throw new UnauthorizedException('Sign in first');
     return profile(rows[0]);
   }
@@ -406,7 +432,7 @@ export class Accounts {
       return await this.transaction(async client=>{
         await this.lockUser(client,user.id);
         await this.requireLockedSession(client,user.id,token);
-        const {rows}=await client.query<UserRow>('UPDATE users SET username=$2,username_normalized=$3 WHERE id=$1 RETURNING *',[user.id,username,username.toLowerCase()]);
+        const {rows}=await client.query<UserRow>('UPDATE users SET username=$2,username_normalized=$3,display_name=NULL WHERE id=$1 RETURNING *',[user.id,username,username.toLowerCase()]);
         return profile(rows[0]);
       });
     }catch(error){
@@ -423,9 +449,9 @@ export class Accounts {
     return this.transaction(async client=>{
       await this.lockUser(client,user.id);
       if(nativeUser===undefined)await this.requireLockedSession(client,user.id,token);
-      const {rows}=await client.query<UserRow>('UPDATE users SET avatar_jpeg=$2 WHERE id=$1 RETURNING *',[user.id,avatar]);
+      const {rows}=await client.query<UserRow>('UPDATE users SET avatar_jpeg=$2,avatar_customized=true WHERE id=$1 RETURNING *',[user.id,avatar]);
       if(nativeUser!==undefined)await requireMobileGameSession(client,user.id,token);
-      return profile(rows[0]);
+      return profile(rows[0],nativeUser===undefined);
     });
   }
   // The callback is the trusted Games service, never client data.
@@ -470,6 +496,9 @@ export class Accounts {
         await client.query('DELETE FROM social_friends WHERE user_id=$1 OR friend_id=$1',[userId]);
         await client.query('DELETE FROM social_identities WHERE user_id=$1',[userId]);
         await client.query('DELETE FROM social_login_attempts WHERE link_user_id=$1',[userId]);
+        await client.query('DELETE FROM arena_friendships WHERE low_id=$1 OR high_id=$1',[userId]);
+        await client.query('DELETE FROM friend_jobs WHERE actor_id=$1 OR recipient_id=$1',[userId]);
+        await client.query('DELETE FROM friend_notifications WHERE actor_id=$1 OR recipient_id=$1',[userId]);
         await client.query('DELETE FROM shop_equipment WHERE user_id=$1',[userId]);
         await client.query('DELETE FROM shop_purchases WHERE user_id=$1',[userId]);
         for(const table of ['ratings','rating_events','reward_events','cosmetic_xp_events','user_achievements','fair_play_signals']){
@@ -480,7 +509,7 @@ export class Accounts {
         await client.query('DELETE FROM game_presence WHERE game_id IN (SELECT id FROM games WHERE white_id=$1 OR black_id=$1)',[userId]);
         const placeholder='Deleted_'+randomBytes(8).toString('hex');
         await client.query(`UPDATE users SET username=$2::text,username_normalized=lower($2::text),
-          email=lower($2::text)||'@deleted.invalid',password_hash='!deleted!',avatar_jpeg=NULL,
+          email=lower($2::text)||'@deleted.invalid',password_hash='!deleted!',avatar_jpeg=NULL,display_name=NULL,avatar_customized=false,
           verified_at=NULL,ranked_restricted_until=NULL,selected_board_level=1,
           created_at=statement_timestamp(),deleted_at=statement_timestamp()
           WHERE id=$1`,[userId,placeholder]);

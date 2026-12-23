@@ -3,6 +3,8 @@ import './style.css';
 import './experience-visual.css';
 import './account-experience.css';
 import './shop.css';
+import './friends.css';
+import {setupFriends} from './friends.js';
 import {setupNavigation,setPresentation,paintHistory} from './experience-visual.js';
 import {localClock} from './local-clock.js';
 import {clearResult,presentResult} from './endgame.js';
@@ -134,6 +136,10 @@ const collection=setupBoardCollection({onAuth:requestAuth,onTheme:theme=>{
  currentTheme=theme;updateCosmetics();
 }});
 const shop=setupShop({onAuth:requestAuth,onEquip:pack=>{shopPack=pack;updateCosmetics();}});
+const socialFriends=setupFriends();
+$('opponent-profile-link').addEventListener('click',()=>{const game=friend.snapshot();if(!game)return;const card=playerCards.card(game.myColor==='w'?'black':'white');if(card?.id)socialFriends.openPlayer(card.id);});
+$('result-opponent').addEventListener('click',()=>{const game=friend.snapshot();if(!game)return;const card=playerCards.card(game.myColor==='w'?'black':'white');if(card?.id)socialFriends.openPlayer(card.id);});
+for(const side of ['white','black'])$(side+'-profile-link').addEventListener('click',()=>{const card=playerCards.card(side);if(card?.id)socialFriends.openPlayer(card.id);});
 function clearSelection(){
   selected=null;pending=null;if($('promotion').open)$('promotion').close('cancel');
 }
@@ -241,10 +247,15 @@ function render(){
  const online=isFriend()?friend.snapshot():null;
  if(online){publicEntry=online.competition==='ranked'?'ranked':online.competition==='casual'?'casual':false;describeMatch('friend');}
  playerCards.sync(online);
+ const opponent=online?playerCards.card(online.myColor==='w'?'black':'white'):null;
+ $('result-opponent').hidden=!opponent?.id;
+ $('opponent-profile-link').hidden=!opponent?.id;
+ if(opponent?.id){$('opponent-name').textContent=opponent.username;paintAvatar($('opponent-avatar'),opponent.username,opponent.avatar);}
  fairPlayReport.sync(online?.state==='finished'&&online.black?online.id:null);
  for(const side of ['white','black']){
    const name=online?.[side];
-   if(name)paintAvatar($(side+'-profile-mark'),name,playerCards.photo(side,name));
+    $(side+'-profile-link').disabled=!online||online.myColor===side[0]||!playerCards.card(side)?.id;
+    if(name)paintAvatar($(side+'-profile-mark'),name,playerCards.photo(side,name));
    else clearAvatar($(side+'-profile-mark'),side==='white'?'♔':'♚');
  }
  $('white-player').textContent=isBot()?t('You'):online?.white||t('White');
@@ -532,7 +543,7 @@ function describeFullscreen(){
 $('account-dialog').addEventListener('close',()=>{if(!signedIn){pendingOnline=null;if(!friend.hasLink())pendingFriend=false;}});
 window.addEventListener('arena:account',e=>{
   const wasSignedIn=signedIn;accountReady=true;signedIn=e.detail.signedIn;
-  recovery.setAccount(e.detail);lobby.setAccount(e.detail);collection.setAccount(signedIn);shop.setAccount(e.detail);
+  recovery.setAccount(e.detail);lobby.setAccount(e.detail);collection.setAccount(signedIn);shop.setAccount(e.detail);socialFriends.setAccount(e.detail);
   const restored=publicSearch.setAccount(e.detail,!playing&&!friend.hasLink()&&!pendingFriend&&!pendingOnline);
   if(!signedIn&&wasSignedIn&&isFriend()){showLobby();return;}
   if(signedIn&&!playing&&!restored){

@@ -51,7 +51,7 @@ export class MobileSessions {
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==2||!Object.hasOwn(input,'email')||!Object.hasOwn(input,'password'))throw new BadRequestException('Provide email and password');
   // HTTP admission, IP budget and exact native-origin policy are required
   // before exposing this internal service; identity budget/hash cap shared.
-  return this.accounts.withVerifiedLogin(input,async(client,user)=>({user,...await this.issueFamily(client,user.id)}));
+  return this.accounts.withVerifiedLogin(input,async(client,user)=>{const {displayName:_displayName,...nativeUser}=user;return {user:nativeUser,...await this.issueFamily(client,user.id)};});
  }
  async register(input:unknown){
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==3||!['username','email','password'].every(key=>Object.hasOwn(input,key)))throw new BadRequestException('Provide username, email and password');

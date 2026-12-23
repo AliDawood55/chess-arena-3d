@@ -13,7 +13,7 @@ const exec=promisify(execFile);
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const archiveName='arena.dump',manifestName='manifest.json';
 const deadline=15*60*1000;
-const tables=['schema_migrations','users','sessions','games','game_invites','game_moves','ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets','fair_play_reports','fair_play_signals','fair_play_audit','mobile_sessions','mobile_refresh_tokens','social_identities','social_login_attempts','social_friends','shop_purchases','shop_equipment'];
+const tables=['schema_migrations','users','sessions','games','game_invites','game_moves','ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets','fair_play_reports','fair_play_signals','fair_play_audit','mobile_sessions','mobile_refresh_tokens','social_identities','social_login_attempts','social_friends','shop_purchases','shop_equipment','arena_friendships','friend_jobs','friend_notifications'];
 const idPattern=/^[a-f0-9]{12,64}$/;
 function containerId(value){
  if(typeof value!=='string'||!idPattern.test(value))throw Error('Expected exact Docker container ID');
@@ -144,6 +144,10 @@ export async function verifyBackup(directory,verify=async()=>{}){
   if(socialVersion!=='1')throw Error('Expected social authentication migration 020 not found; use the matching release verifier');
   const shopVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='021_cosmetic_shop.sql'");
   if(shopVersion!=='1')throw Error('Expected cosmetic shop migration 021 not found');
+  const photoVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='022_facebook_profile_photo.sql'");
+  if(photoVersion!=='1')throw Error('Expected Facebook profile photo migration 022 not found');
+  const friendsVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='023_player_friends.sql'");
+  if(friendsVersion!=='1')throw Error('Expected player friends migration 023 not found');
   const nativeIndex=await sql(id,'arena_restore',"SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE i.indrelid='public.mobile_refresh_tokens'::regclass AND c.relname='mobile_refresh_current_idx' AND i.indisunique AND i.indisvalid AND i.indisready");
   if(nativeIndex!=='1')throw Error('Restored current-refresh uniqueness index missing');
   const deadlineIndex=await sql(id,'arena_restore',"SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE i.indrelid='public.games'::regclass AND c.relname='games_active_clock_due_idx' AND i.indisvalid AND i.indisready");

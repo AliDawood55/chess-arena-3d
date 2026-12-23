@@ -3,7 +3,8 @@ import {journeyArabic} from './experience-journey-arabic.js';
 import {socialArabic} from './social-arabic.js';
 import {accountExperienceArabic} from './account-experience-arabic.js';
 import {shopArabic} from './shop-arabic.js';
-const translations={...arabic,...journeyArabic,...socialArabic,...accountExperienceArabic,...shopArabic};
+import {friendsArabic} from './friends-arabic.js';
+const translations={...arabic,...journeyArabic,...socialArabic,...accountExperienceArabic,...shopArabic,...friendsArabic};
 
 export let language='en';
 

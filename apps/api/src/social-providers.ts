@@ -1,8 +1,9 @@
 import {createHash,createHmac,createPublicKey,verify,type JsonWebKey} from 'node:crypto';
+import {facebookAvatar} from './facebook-avatar.js';
 
 export type Provider='google'|'facebook';
 export type ProviderConfig={provider:Provider;clientId:string;clientSecret:string;redirectUri:string;graphVersion:string};
-export type Identity={provider:Provider;subject:string;displayName:string;email:string|null;friends:string[]|null};
+export type Identity={provider:Provider;subject:string;displayName:string;email:string|null;friends:string[]|null;avatar?:string|null};
 export type AttemptProof={state:string;verifier:string;nonce:string};
 
 export const isProvider=(value:unknown):value is Provider=>value==='google'||value==='facebook';
@@ -77,7 +78,7 @@ export function validateFacebookDebug(value:unknown,c:ProviderConfig,now=Math.fl
  return {subject:subject(d.user_id),friends:Array.isArray(d.scopes)&&d.scopes.includes('user_friends')};
 }
 
-async function facebook(c:ProviderConfig,code:string,request:Fetch,includeFriends:boolean):Promise<Identity>{
+async function facebook(c:ProviderConfig,code:string,request:Fetch,includeFriends:boolean,includePhoto:boolean):Promise<Identity>{
  const base='https://graph.facebook.com/'+c.graphVersion+'/';
  const url=new URL(base+'oauth/access_token');
  url.search=new URLSearchParams({client_id:c.clientId,client_secret:c.clientSecret,redirect_uri:c.redirectUri,code}).toString();
@@ -107,12 +108,20 @@ async function facebook(c:ProviderConfig,code:string,request:Fetch,includeFriend
    }
   }catch{/* Login still succeeds; stale discovery is cleared. */}
  }
- return {provider:'facebook',subject:validated.subject,displayName:name(user.name),email:null,friends};
+ let avatar:string|null=null;
+ if(includePhoto){
+  try{
+   const endpoint=new URL(base+'me/picture');endpoint.search=new URLSearchParams({width:'200',height:'200',redirect:'false',appsecret_proof:proof}).toString();
+   const data=object((await json(endpoint,{headers},request)).data);
+   if(data.is_silhouette===false)avatar=await facebookAvatar(data.url,request);
+  }catch{/* Photo failure never prevents login or changes an existing avatar. */}
+ }
+ return {provider:'facebook',subject:validated.subject,displayName:name(user.name),email:null,friends,avatar};
 }
 
-export async function exchangeIdentity(c:ProviderConfig,code:string,proof:AttemptProof,request:Fetch=fetch,includeFriends=true):Promise<Identity>{
+export async function exchangeIdentity(c:ProviderConfig,code:string,proof:AttemptProof,request:Fetch=fetch,includeFriends=true,includePhoto=false):Promise<Identity>{
  if(!code||code.length>4096||!/^[\x21-\x7e]+$/.test(code))throw Error('Invalid code');
  const deadline=AbortSignal.timeout(18000);
  const bounded:Fetch=(input,init)=>request(input,{...init,signal:init?.signal?AbortSignal.any([deadline,init.signal]):deadline});
- return c.provider==='google'?google(c,code,proof,bounded):facebook(c,code,bounded,includeFriends);
+ return c.provider==='google'?google(c,code,proof,bounded):facebook(c,code,bounded,includeFriends,includePhoto);
 }

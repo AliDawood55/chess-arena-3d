@@ -55,7 +55,7 @@ export class Games {
     // a row lock. Keep the internal expiry and capability-invite paths
     // explicit: those callers have a separate authorization mechanism.
     const membership=user===undefined?'':' AND (g.white_id=$2 OR g.black_id=$2)';
-    const query=`SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE w.username END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE b.username END AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.id=$1`+membership+' '+(write?'FOR UPDATE OF g':'FOR SHARE OF g');
+    const query=`SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.id=$1`+membership+' '+(write?'FOR UPDATE OF g':'FOR SHARE OF g');
     const {rows}=await client.query<GameRow>(query,user===undefined?[id]:[id,user]);
     if(!rows[0])throw new NotFoundException('Game not found');
     return rows[0];
@@ -82,7 +82,7 @@ export class Games {
     if(!Number.isInteger(limit)||limit<1||limit>16)throw Error('Invalid expiry batch size');
     return this.tx(async client=>{
       const {rows}=await client.query<GameRow>(`
-        SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE w.username END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE b.username END AS black_name
+        SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name
         FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id
         WHERE g.state='active' AND g.clock_preset<>'untimed'
           AND arena_clock_deadline_utc(g.turn_started_at,g.current_fen,g.awaiting_clock_press,g.white_ms,g.black_ms)
@@ -119,17 +119,17 @@ export class Games {
     return this.tx(read,{userId:user,accessToken:nativeAccess});
   }
   async players(user:string,id:string,nativeAccess?:string){
-    const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<{white_name:string;white_avatar:string|null;black_name:string|null;black_avatar:string|null}>(`
-      SELECT CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE w.username END AS white_name,w.avatar_jpeg AS white_avatar,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE b.username END AS black_name,b.avatar_jpeg AS black_avatar
+    const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<{white_name:string;white_avatar:string|null;black_name:string|null;black_avatar:string|null;white_id:string|null;black_id:string|null}>(`
+      SELECT CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,w.avatar_jpeg AS white_avatar,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name,b.avatar_jpeg AS black_avatar,CASE WHEN w.deleted_at IS NULL THEN w.id END AS white_id,CASE WHEN b.deleted_at IS NULL THEN b.id END AS black_id
       FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id
       WHERE g.id=$1 AND (g.white_id=$2 OR g.black_id=$2)
     `,[validId(id),user]));
     if(!rows[0])throw new NotFoundException('Game not found');
     const row=rows[0];
-    return {white:{username:row.white_name,avatar:row.white_avatar},black:row.black_name?{username:row.black_name,avatar:row.black_avatar}:null};
+    return {white:{username:row.white_name,avatar:row.white_avatar,...(nativeAccess===undefined?{id:row.white_id}:{})},black:row.black_name?{username:row.black_name,avatar:row.black_avatar,...(nativeAccess===undefined?{id:row.black_id}:{})}:null};
   }
   async list(user:string,nativeAccess?:string){
-    const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<GameRow>(`SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE w.username END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE b.username END AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.white_id=$1 OR g.black_id=$1 ORDER BY g.created_at DESC LIMIT 20`,[user]));
+    const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<GameRow>(`SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.white_id=$1 OR g.black_id=$1 ORDER BY g.created_at DESC LIMIT 20`,[user]));
     return rows.map(g=>summary(g,user));
   }
   // A separate bounded list of actionable games, independent of the
@@ -137,7 +137,7 @@ export class Games {
   // player as present on a board or count as a move/clock press.
   async listOpen(user:string,nativeAccess?:string){
     const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<GameRow&{observed_at:Date}>(`
-      SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE w.username END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE b.username END AS black_name,statement_timestamp() AS observed_at
+      SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name,statement_timestamp() AS observed_at
       FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id
       WHERE (g.white_id=$1 OR g.black_id=$1)
         AND (g.state='active' OR (g.state='waiting' AND g.created_at>statement_timestamp()-interval '30 minutes'))
@@ -180,7 +180,7 @@ export class Games {
     const data=body(input),token=data.token;
     if(Object.keys(data).length!==1||typeof token!=='string'||!tokenPattern.test(token))throw new BadRequestException('Invalid invitation');
     const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<{username:string;avatar:string|null;timeControl:string}>(`
-      SELECT u.username,u.avatar_jpeg AS avatar,g.clock_preset AS "timeControl"
+      SELECT COALESCE(u.display_name,u.username) AS username,u.avatar_jpeg AS avatar,g.clock_preset AS "timeControl"
       FROM game_invites i JOIN games g ON g.id=i.game_id JOIN users u ON u.id=g.white_id
       WHERE i.token_hash=$1 AND i.expires_at>clock_timestamp() AND i.redeemed_by IS NULL
         AND g.state='waiting' AND g.black_id IS NULL AND g.white_id<>$2 AND u.deleted_at IS NULL

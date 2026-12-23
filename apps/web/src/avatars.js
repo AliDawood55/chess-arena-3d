@@ -60,5 +60,5 @@ export function createPlayerCards(changed){
    .then(data=>{if(current!==epoch)return;cards=data;loading=false;changed();})
    .catch(()=>{if(current===epoch){loading=false;retryAt=performance.now()+10000;}});
  }
- return {sync,photo(side,name){const card=cards?.[side];return card?.username===name?card.avatar:null;}};
+ return {sync,card(side){return cards?.[side]||null;},photo(side,name){const card=cards?.[side];return card?.username===name?card.avatar:null;}};
 }

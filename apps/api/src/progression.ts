@@ -134,7 +134,7 @@ export class Progression {
     const {rows}=await executor.query<{rank:number;username:string;rating:number;gamesPlayed:number}>(`
       WITH ranked AS (
         SELECT row_number() OVER(ORDER BY r.rating DESC,r.games_played DESC,r.user_id)::int AS rank,
-          u.username,r.rating,r.games_played AS "gamesPlayed"
+          COALESCE(u.display_name,u.username) AS username,r.rating,r.games_played AS "gamesPlayed"
         FROM ratings r JOIN users u ON u.id=r.user_id
         WHERE r.games_played>0 AND u.deleted_at IS NULL AND u.verified_at IS NOT NULL AND (u.ranked_restricted_until IS NULL OR u.ranked_restricted_until<=clock_timestamp())
       ) SELECT * FROM ranked ORDER BY rank LIMIT $1 OFFSET $2
