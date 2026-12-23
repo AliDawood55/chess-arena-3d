@@ -284,15 +284,18 @@ const assetStatus=document.getElementById('asset-status');
   if(last?.legal.includes(tile)&&!pieceRoots.has(tile))choice=tile;
   if(choice)onSquare(choice);
  });
- let framePending=false;
+ let frameId=null,surfaceSuspended=false;
+ function cancelFrame(){
+  if(frameId!==null)cancelAnimationFrame(frameId);
+  frameId=null;
+ }
  function requestFrame(){
-  if(framePending||document.hidden||contextLost)return;
-  framePending=true;
-  requestAnimationFrame(time=>{
-   if(document.hidden||contextLost||!host.clientWidth||!host.clientHeight){framePending=false;return;}
+  if(frameId!==null||surfaceSuspended||document.hidden||contextLost||!host.clientWidth||!host.clientHeight)return;
+  frameId=requestAnimationFrame(time=>{
+   if(surfaceSuspended||document.hidden||contextLost||!host.clientWidth||!host.clientHeight){frameId=null;return;}
    const pressing=clock?.root.visible&&clock.advance(time);
    // Landing highlights belong to this frame. Let damping schedule the next.
-   try{advanceMotion(time);}finally{framePending=false;}
+   try{advanceMotion(time);}finally{frameId=null;}
    if(contactsDirty){
     updateContacts();contactsDirty=false;
     if(import.meta.env.DEV)metrics.contactUpdates++;
@@ -322,15 +325,15 @@ const assetStatus=document.getElementById('asset-status');
    if(activeMotion||pressing)requestFrame();
   });
  }
- // Keep demand-driven rendering suspended in background tabs. ResizeObserver
- // handles the hidden lobby/2D view; visibilitychange wakes a visible board.
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestFrame();});
+ // Cancel queued work in background tabs; a hidden board is additionally
+ // reduced to a minimal drawing buffer by ResizeObserver.
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelFrame();else requestFrame();});
  controls.addEventListener('change',()=>{overlay.invalidate();requestFrame();});
  renderer.domElement.addEventListener('webglcontextlost',event=>{
-  event.preventDefault();contextLost=true;tap.reset();onContextLost();
+  event.preventDefault();contextLost=true;cancelFrame();tap.reset();onContextLost();
  });
  renderer.domElement.addEventListener('webglcontextrestored',()=>{
-  contextLost=false;invalidateGeometry();requestFrame();
+  contextLost=false;surfaceSuspended=false;invalidateGeometry();resize();applyPreferences();
  });
  // Reframe on a clock/side change without reallocating the drawing buffer.
  const size=new THREE.Vector2(),coarsePointer=matchMedia('(pointer:coarse)');
@@ -339,15 +342,34 @@ const assetStatus=document.getElementById('asset-status');
  }
  function applyResolution(w,h){
   const quality=profile(w,h);
-  if(renderer.getPixelRatio()!==quality.ratio)renderer.setPixelRatio(quality.ratio);
+  // Apply the size and pixel ratio together, avoiding a temporary allocation
+  // at the previous dimensions. Never grow the buffer for a hidden board.
+  if(w&&h&&!contextLost&&!surfaceSuspended){
+   renderer.getSize(size);
+   if(size.x!==w||size.y!==h||renderer.getPixelRatio()!==quality.ratio)
+    renderer.setDrawingBufferSize(w,h,quality.ratio);
+  }
   host.dataset.graphicsProfile=quality.automaticLow?'auto-low':quality.low?'low':preferences.quality;
   host.dataset.renderRatio=String(renderer.getPixelRatio());
   host.dataset.graphicsShadows=String(quality.shadows);
   return quality;
  }
+ function suspendSurface(){
+  cancelFrame();
+  if(contextLost||surfaceSuspended)return;
+  surfaceSuspended=true;
+  // Keep the scene, models and WebGL context ready for the next match.
+  // The CSS still controls the canvas's visible layout on resume.
+  renderer.setDrawingBufferSize(1,1,1);
+  host.dataset.renderRatio='1';
+  if(key.shadow.map){key.shadow.map.dispose();key.shadow.map=null;}
+  invalidateShadows();
+ }
  const resize=()=>{
   const w=host.clientWidth,h=host.clientHeight;
-  if(!w||!h)return;
+  if(!w||!h){suspendSurface();return;}
+  if(contextLost)return;
+  surfaceSuspended=false;
   controls.reset();
   frameBoard(camera,w,h,black,!!clock?.root.visible);
   clock?.layout(black,w/h<1.18);
@@ -355,8 +377,6 @@ const assetStatus=document.getElementById('asset-status');
   controls.update();
   controls.saveState();
   applyResolution(w,h);
-  renderer.getSize(size);
-  if(size.x!==w||size.y!==h)renderer.setSize(w,h,false);
   requestFrame();
  };
  new ResizeObserver(resize).observe(host);
