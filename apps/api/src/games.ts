@@ -11,6 +11,7 @@ import {requireMobileGameSession} from './mobile-sessions.js';
 type NativeProof={userId:string;accessToken:string};
 import {parsePreset,parseClockMode,presetSettings,readClock,flagResult,type ClockRow} from './clock.js';
 import {tournamentForfeitResult} from './monthly-rules.js';
+import {GameReplayCache} from './game-replay-cache.js';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const square=/^[a-h][1-8]$/;
@@ -39,6 +40,7 @@ function summary(g:GameRow,user:string){
 
 @Injectable()
 export class Games {
+  private readonly replays=new GameReplayCache();
   constructor(private readonly db:Database,private readonly progression:Progression){}
   private async tx<T>(fn:(client:PoolClient)=>Promise<T>,native?:NativeProof):Promise<T>{
     const client=await this.db.pool.connect();
@@ -109,9 +111,9 @@ export class Games {
       return {selected:rows.length,expired,failed};
     });
   }
-  private async snapshot(client:PoolClient,g:GameRow,user:string,at?:Date){
+  private async snapshot(client:PoolClient,g:GameRow,user:string,at?:Date,history?:readonly MoveRow[]){
     member(g,user);
-    const moves=await this.moves(client,g.id);
+    const moves=history??await this.moves(client,g.id);
     const ratingChange=g.rated&&g.state==='finished'?(await client.query<{previous:number;current:number}>('SELECT previous_rating AS previous,new_rating AS current FROM rating_events WHERE game_id=$1 AND user_id=$2',[g.id,user])).rows[0]??null:null;
     return {...summary(g,user),...(g.rated?{rankedRatings:{white:g.ranked_white_start,black:g.ranked_black_start},ratingChange}:{}),clock:g.clock_preset==='untimed'?null:readClock(g,at??await this.now(client)),initialFen:g.initial_fen,moves:moves.map(m=>({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{}),san:m.san}))};
   }
@@ -262,7 +264,8 @@ export class Games {
     id=validId(id);const data=body(input),expected=version(data.expectedVersion),moveId=validId(data.clientMoveId);
     const from=data.from,to=data.to,promotion=data.promotion;
     if(typeof from!=='string'||typeof to!=='string'||!square.test(from)||!square.test(to)||(promotion!==undefined&&(typeof promotion!=='string'||!['q','r','b','n'].includes(promotion))))throw new BadRequestException('Invalid move');
-    return this.tx(async client=>{
+    const replayCommit:{save?:()=>void}={};
+    const response=await this.tx(async client=>{
       let g=await this.row(client,id,true,user);member(g,user);
       const at=await this.now(client),wasActive=g.state==='active';
       g=await this.expire(client,g,at);
@@ -272,14 +275,12 @@ export class Games {
       const prior=history.find(m=>m.user_id===user&&m.client_move_id===moveId);
       if(prior){
         if(prior.from_square!==from||prior.to_square!==to||(prior.promotion||undefined)!==promotion)throw new ConflictException('Move identifier already used');
-        return this.snapshot(client,g,user);
+        return this.snapshot(client,g,user,undefined,history);
       }
       if(g.state!=='active')throw new ConflictException('Game is not active');
       if(g.version!==expected)throw new ConflictException('Game version changed; refresh and try again');
       if(g.awaiting_clock_press)throw new ConflictException('The moving player must press their clock first');
-      const chess=new Chess(g.initial_fen);
-      for(const m of history)chess.move({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{})});
-      if(chess.fen()!==g.current_fen)throw new Error('Stored game state is inconsistent');
+      const chess=this.replays.take(id,g.initial_fen,g.current_fen,history);
       if(chess.turn()!==color(g,user))throw new ForbiddenException('It is not your turn');
       if(chess.isGameOver())throw new ConflictException('Game is over');
       let played;
@@ -297,8 +298,16 @@ export class Games {
       const blackMs=clock?clock.blackMs+(clock.running==='b'?increment:0):null;
       await client.query("UPDATE games SET current_fen=$2,version=version+1,state=$3::varchar,result=$4,reason=$5,ended_at=CASE WHEN $3::varchar='finished' THEN $6::timestamptz ELSE NULL END,white_ms=$7,black_ms=$8,turn_started_at=CASE WHEN $3::varchar='active' AND clock_preset<>'untimed' THEN $6::timestamptz ELSE NULL END,awaiting_clock_press=$9 WHERE id=$1",[id,chess.fen(),result?'finished':'active',result,reason,at,whiteMs,blackMs,awaiting]);
       if(result)await this.progression.settleFinishedGame(client,id);
-      return this.snapshot(client,await this.row(client,id,true),user);
+      const committedHistory=[...history,{ply:history.length+1,user_id:user,client_move_id:moveId,from_square:from,to_square:to,promotion:played.promotion||null,san:played.san,fen_after:chess.fen()}];
+      const updated=await this.row(client,id,true);
+      const snapshot=await this.snapshot(client,updated,user,undefined,committedHistory);
+      replayCommit.save=()=>{if(updated.state==='active')this.replays.remember(id,g.initial_fen,committedHistory,chess);else this.replays.forget(id);};
+      return snapshot;
     },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
+    // Commit and final native-session guard have succeeded. Cache failure
+    // must never turn an already committed move into an HTTP failure.
+    try{replayCommit.save?.();}catch{this.replays.forget(id);}
+    return response;
   }
   async pressClock(user:string,id:string,input:unknown,nativeAccess?:string){
     id=validId(id);const data=body(input),expected=version(data.expectedVersion);
