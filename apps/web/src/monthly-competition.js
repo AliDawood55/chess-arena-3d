@@ -69,7 +69,7 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
   }else if(view.phase==='scheduled'){
    if(entry?.selected){
     $('monthly-status').textContent=t(error||'Your group: {0}',entry.group);
-    const next=view.fixtures.find(f=>!f.reviewedResult);
+    const next=entry.withdrawn?null:view.fixtures.find(f=>!f.reviewedResult);
     if(next){
      $('monthly-fixture').hidden=false;
      $('monthly-round').textContent=next.tieKey?t('Qualification playoff')+' · '+t('Round {0}',next.tieWave):next.round>9?t(stageNames[next.round-10])+' · '+t('Game {0}',next.seriesIndex+1):t('Round {0}',next.round);
@@ -84,7 +84,8 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
       else note=next.opponentReady?'Both players ready. Waiting for server start.':'Waiting for opponent readiness';
      }else if(Date.now()>Date.parse(next.scheduledAt)+300000)note='Awaiting organizer review';
      $('monthly-fixture-status').textContent=t(note);
-    }else $('monthly-status').textContent=t(error||(standings?.bracket?.status==='published'?'Championship complete':standings?.bracket?.status==='final-review'?'Final result under review':'Group matches reviewed. Await qualification.'));
+    }else if(entry.withdrawn)$('monthly-status').textContent=t(error||'Withdrawn from the championship');
+    else $('monthly-status').textContent=t(error||(standings?.bracket?.status==='published'?'Championship complete':standings?.bracket?.status==='final-review'?'Final result under review':'Group matches reviewed. Await qualification.'));
    }else if(entry?.registered)$('monthly-status').textContent=t(error||'You are on the waitlist.');
    if(standings){
     $('monthly-standings').hidden=false;

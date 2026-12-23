@@ -10,6 +10,8 @@ export const monthlyArabic={
  'Registered':'المسجلون','Checked in':'الحضور المؤكد','Capacity':'السعة','Your rank':'رتبتك',
  'Provisional':'تقييم مبدئي','Bronze':'برونزي','Silver':'فضي','Gold':'ذهبي','Diamond':'ألماسي',
  'Registration closes {0}':'يغلق التسجيل في {0}','Round one: {0}':'الجولة الأولى: {0}',
+ 'Withdrawn from the championship':'منسحب من البطولة',
+ 'For version 2 events: reviewed scores remain after group withdrawal. An independent arbiter must resolve all fixtures and appeals before excluding a withdrawn player from qualification. Late withdrawals hold the bracket for review.':'في بطولات الإصدار الثاني تبقى النتائج المعتمدة بعد الانسحاب. يجب على حكم مستقل تسوية المواجهات والاعتراضات قبل استبعاد المنسحب من التأهل. يوقف الانسحاب المتأخر التأهل للمراجعة.',
  'Tournament rules':'قوانين البطولة','100 players · 10 groups · 16 qualifiers':'100 لاعب · 10 مجموعات · 16 متأهلاً',
  'Nine group rounds, then knockout. Wins earn one point and draws half a point. Both players must confirm readiness. No engine assistance, outside advice or result manipulation. Results require fair-play review.':'تسع جولات للمجموعات ثم خروج مغلوب. الفوز بنقطة والتعادل بنصف نقطة. يجب تأكيد الجاهزية من الطرفين. يُمنع استخدام المحركات أو المساعدة الخارجية أو التلاعب بالنتائج. تُراجع النتائج لضمان اللعب النزيه.',
  'Verified accounts only. The first 100 eligible, checked-in applicants are selected in registration order.':'للحسابات الموثّقة فقط. يُختار أول 100 متقدم مؤهل أكّد حضوره حسب ترتيب التسجيل.',

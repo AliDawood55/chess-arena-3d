@@ -92,3 +92,11 @@ For engine work, use `node --env-file=.env apps/api/scripts/monthly-fair-play.mj
 - FIDE Play-Off and Tie-Break Regulations: https://handbook.fide.com/chapter/TieBreakRegulations032026
 - FIDE Swiss rules (alternative format): https://handbook.fide.com/chapter/C0401202507
 - FIDE fair-play regulations: https://handbook.fide.com/chapter/AntiCheatingRegulations
+
+## Experimental rules version 2
+
+New events use royal-monthly-v2. Existing v1 events retain their withdrawal hold. An authenticated Admin can record withdrawal once any active match finishes. Existing games and scores remain intact; readiness is cleared for unstarted fixtures. An Arbiter reviews remaining missed matches individually. Once all nine group fixtures and appeal windows are settled, a different authenticated Arbiter can resolve the withdrawal before any playoff or knockout fixture exists. The withdrawn player is excluded from qualification, not the historical score table. At least two eligible players per group are required. Late withdrawal holds the bracket. Withdrawn players retain access to their own results and appeals.
+
+Tournament timeout and resignation outcomes remain provisional. Checkmate and stalemate take precedence; bare-king and standard insufficient-material cases can be draws. Sparse minor/pawn endings require explicit arbiter review, with final FEN available in private evidence. This is not a general dead-position solver or FIDE certification. Ordinary non-tournament clock policy remains unchanged.
+
+Individual disconnects keep the clock running. Platform-wide pause/restart and post-publication reversal remain unsupported; reschedule eligible unstarted fixtures or use existing adjudication/cancellation procedures. Public release remains disabled.
