@@ -32,16 +32,23 @@ export async function analyse(record,ply,signal,workerFactory){
   const {game,history}=record.at(ply);
   if(game.isGameOver())throw Error('Terminal position');
   const moves=history.map(m=>m.from+m.to+(m.promotion||''));
-  let evaluation;
+  let evaluation,partial;
   const {move}=await searchWasm(moves,'hard',signal,5000,workerFactory,{
     initial:record.initial,
     info(line){
       const next=readEvaluation(line,game.turn());
       if(next&&(!evaluation||next.depth>=evaluation.depth))evaluation=next;
+      // A timed search can change its principal move in the final, unfinished
+      // iteration. A score bound is not a usable position evaluation.
+      const bound=/^info depth (\d+) .*?score (?:cp|mate) -?\d+ (?:upperbound|lowerbound) .*?pv (\S+)(?: |$)/.exec(line);
+      if(bound&&Number.isSafeInteger(+bound[1]))partial={depth:+bound[1],move:bound[2]};
     }
   });
   const best=game.move(move);
-  if(!evaluation||evaluation.pv[0]!==best.lan)throw Error('Inconsistent engine result');
+  if(evaluation?.pv[0]!==best.lan){
+    if(partial?.move!==best.lan||partial.depth<(evaluation?.depth??0))throw Error('Inconsistent engine result');
+    return {kind:'suggestion',depth:partial.depth,best,variation:[best.san]};
+  }
   const variation=[best.san];
   for(const token of evaluation.pv.slice(1))variation.push(game.move(parseUci(token)).san);
   return {...evaluation,best,variation};

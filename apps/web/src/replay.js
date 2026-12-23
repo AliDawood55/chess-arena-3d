@@ -93,10 +93,15 @@ export function startReplay({game,host,result,exit,download}){
     run.disabled=!ENGINE_AVAILABLE||position.game.isGameOver();
     run.hidden=!ENGINE_AVAILABLE;
     engine.setAttribute('aria-label',ENGINE_AVAILABLE?'Stockfish 19 Lite':t('Advanced analysis'));
-    meter.hidden=!answer;
-    line.textContent='';
+    meter.hidden=!answer||answer.kind==='suggestion';
+    line.textContent='';line.removeAttribute('aria-label');
     report.textContent=!ENGINE_AVAILABLE?t('Advanced analysis is unavailable in this build.'):failed?t('Engine unavailable. Try again.'):run.disabled?t('Game over. Select an earlier move.'):'Stockfish 19 Lite';
-    if(answer){
+    if(answer?.kind==='suggestion'){
+      report.textContent=t('Suggested move')+' '+isolate(answer.best.san)+' · '+t('Depth')+' '+answer.depth;
+      line.textContent=t('The search ended before the score settled.');
+      line.dir='auto';
+    }else if(answer){
+      line.dir='ltr';
       const {kind,value,depth,best,variation}=answer;
       const score=kind==='mate'?t('Mate in {0}',Math.abs(value))+' · '+t(value>0?'White':'Black'):
         isolate((value>0?'+':'')+(value/100).toFixed(2));

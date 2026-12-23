@@ -519,6 +519,8 @@ export const arabic={
   "Engine unavailable. Try again.": "المحرّك غير متاح. حاول مجددًا.",
   "Game over. Select an earlier move.": "انتهى اللعب. اختر نقلة سابقة.",
   "Mate in {0}": "كش مات خلال {0}",
+  "Suggested move": "نقلة مقترحة",
+  "The search ended before the score settled.": "انتهى التحليل قبل أن يستقرّ التقييم.",
   "White evaluation": "التقييم للأبيض",
   "Depth": "العمق",
   "Best": "الأفضل",
