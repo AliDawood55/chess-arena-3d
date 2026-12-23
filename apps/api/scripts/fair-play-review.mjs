@@ -8,6 +8,9 @@ try{
  if(!process.env.DATABASE_URL||extra.length)throw Error('Configuration or arguments invalid');
  pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:1,statement_timeout:10000,lock_timeout:2000});
  let result;
+ if(/^staff-[0-9a-f-]{36}$/i.test(operator||''))throw Error('Reserved authenticated staff identity');
+ if(process.env.ARENA_MONTHLY_STAFF_ENABLED==='1'&&['dismiss','review','restrict','clear'].includes(command)&&id&&
+    (await pool.query("SELECT 1 FROM fair_play_reports r JOIN games g ON g.id=r.game_id WHERE r.id=$1 AND g.competition='tournament'",[id])).rowCount)throw Error('Use authenticated tournament staff review');
  if(command==='list'&&!id)result=await reviewQueue(pool);
  else if(command==='inspect'&&id&&!operator)result=await inspectReport(pool,id);
  else if(['dismiss','review','restrict','clear'].includes(command)&&id&&operator&&justification&&(command==='restrict'?/^\d+$/.test(rawDays||''):rawDays===undefined))result=await applyReview(pool,id,command,operator,justification,Number(rawDays||0));

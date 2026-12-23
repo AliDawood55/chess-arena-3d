@@ -1,5 +1,6 @@
 import {BadRequestException,ConflictException} from '@nestjs/common';
-import type {Pool,PoolClient} from 'pg';
+import type {PoolClient} from 'pg';
+import {inMonthlyTransaction,type MonthlyDb} from './monthly-transaction.js';
 import {monthlySchedule,monthlyQualification,groupStandings,startKnockout,knockoutGame,resolveKnockoutSeries,advanceKnockout,resolveMonthlyCompetition,seasonForMonth,seasonLeaderboard,qualificationPlayoffSchedule,qualificationPlayoffOrder,type QualificationPlayoffGame,type GroupResult,type KnockoutPair,type KnockoutResult,type QualificationOptions,type PublishedMonth,type Placement} from '../../../packages/chess-core/competition.js';
 
 type Executor=Pick<PoolClient,'query'>;
@@ -9,14 +10,12 @@ export const appealMinutes=5;
 // Only database-owned aliases are supplied to these SQL fragments.
 export const unsettled=(p:string)=>`(${p}.reviewed_at IS NULL OR ${p}.reviewed_at>clock_timestamp()-interval '5 minutes' OR EXISTS(SELECT 1 FROM monthly_competition_appeals a WHERE a.month=${p}.month AND a.fixture_id=${p}.fixture_id AND a.decision='pending'))`;
 export const predecessor=(p:string,f:string)=>`((${f}.tie_key IS NOT NULL AND (${p}.group_number IS NOT NULL OR (${p}.tie_key=${f}.tie_key AND ${p}.tie_wave<${f}.tie_wave))) OR (${f}.tie_key IS NULL AND (${p}.round_number<${f}.round_number OR (${p}.round_number=${f}.round_number AND ${p}.board_number=${f}.board_number AND ${p}.series_index<${f}.series_index))))`;
-export async function monthTransaction<T>(pool:Pool,month:string,fn:(client:PoolClient)=>Promise<T>){
+export async function monthTransaction<T>(pool:MonthlyDb,month:string,fn:(client:PoolClient)=>Promise<T>){
  if(typeof month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new BadRequestException('Invalid competition month');
- const client=await pool.connect();
- try{
-  await client.query('BEGIN');
+ return inMonthlyTransaction(pool,async client=>{
   if(!(await client.query("SELECT 1 FROM monthly_competitions WHERE month=$1 AND state='scheduled' FOR UPDATE",[month])).rowCount)throw new ConflictException('Tournament unavailable');
-  const result=await fn(client);await client.query('COMMIT');return result;
- }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  return fn(client);
+ });
 }
 export async function loadEvidence(db:Executor,month:string,lock=false){
  const entrants=(await db.query<Entrant>(`SELECT e.user_id AS id,e.seed_rating AS rating,e.draw_number AS "drawNumber",
@@ -135,7 +134,7 @@ function planBracket(e:Evidence,month:string,now:Date):Plan{
   round=result.matches;
  }
 }
-export async function reconcileMonthlyBracket(pool:Pool,month:string){
+export async function reconcileMonthlyBracket(pool:MonthlyDb,month:string){
  return monthTransaction(pool,month,async client=>{
   if((await client.query('SELECT 1 FROM monthly_competition_publications WHERE month=$1',[month])).rowCount)return {status:'published',created:0};
   const e=await loadEvidence(client,month,true);
@@ -178,7 +177,7 @@ export async function bracketStandings(db:Executor,month:string){
 }
 const operatorPattern=/^[A-Za-z0-9_.-]{1,64}$/;
 export function validReason(value:unknown):value is string{return typeof value==='string'&&value.trim().length>=12&&value.length<=500&&!/[\u0000-\u001f\u007f]/.test(value);}
-export async function publishMonthlyChampion(pool:Pool,month:string,operator:unknown,reason:unknown){
+export async function publishMonthlyChampion(pool:MonthlyDb,month:string,operator:unknown,reason:unknown){
  if(typeof operator!=='string'||!operatorPattern.test(operator)||!validReason(reason))throw new BadRequestException('Invalid publication justification');
  return monthTransaction(pool,month,async client=>{
   const existing=(await client.query<{champion_id:string}>('SELECT champion_id FROM monthly_competition_publications WHERE month=$1',[month])).rows[0];

@@ -15,6 +15,7 @@ import {Shop,ShopController} from './shop.js';
 import {Friends,FriendsController} from './friends.js';
 import {MonthlyCompetition,MonthlyCompetitionController} from './monthly-competition.js';
 import {MonthlyLiveWorker} from './monthly-live.js';
+import {MonthlyStaff,MonthlyStaffController} from './monthly-staff.js';
 import { StockfishEngine, AiController } from './ai.js';
 import { GameEvents, GameEventsController } from './game-events.js';
 import { Metrics } from './metrics.js';
@@ -88,7 +89,7 @@ class AccountController {
     this.origin(req);await this.accounts.logout(this.token(req));res.clearCookie(this.settings.cookieName,this.cookie());
   }
 }
-@Module({controllers:[AccountController,SocialController,ShopController,FriendsController,MonthlyCompetitionController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController,FairPlayController],providers:[Database,Accounts,SocialAuth,Shop,Friends,MonthlyCompetition,MonthlyLiveWorker,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking,FairPlay]})
+@Module({controllers:[AccountController,SocialController,ShopController,FriendsController,MonthlyCompetitionController,MonthlyStaffController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController,FairPlayController],providers:[Database,Accounts,SocialAuth,Shop,Friends,MonthlyCompetition,MonthlyLiveWorker,MonthlyStaff,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking,FairPlay]})
 class AppModule {}
 
 export async function startApp(port=3000,host='127.0.0.1',options:{testNativeAuth?:boolean;testTls?:{key:Buffer;cert:Buffer}}={}){

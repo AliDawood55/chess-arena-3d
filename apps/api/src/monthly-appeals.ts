@@ -1,5 +1,6 @@
 import {BadRequestException,ConflictException} from '@nestjs/common';
-import type {Pool,PoolClient} from 'pg';
+import type {PoolClient} from 'pg';
+import type {MonthlyDb} from './monthly-transaction.js';
 import {monthTransaction,validReason,predecessor,type Fixture} from './monthly-bracket.js';
 
 const operatorPattern=/^[A-Za-z0-9_.-]{1,64}$/;
@@ -16,7 +17,7 @@ export async function submitMonthlyAppeal(client:PoolClient,month:string,id:stri
  await client.query('INSERT INTO monthly_competition_appeals(month,fixture_id,appellant_id,reason,original_result) VALUES($1,$2,$3,$4,$5)',[month,id,user,reason.trim(),f.reviewed_result]);
  return {accepted:true};
 }
-export async function decideMonthlyAppeal(pool:Pool,month:string,id:string,user:string,result:unknown,operator:unknown,reason:unknown){
+export async function decideMonthlyAppeal(pool:MonthlyDb,month:string,id:string,user:string,result:unknown,operator:unknown,reason:unknown){
  if(typeof operator!=='string'||!operatorPattern.test(operator)||!validReason(reason)||typeof user!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user)||typeof result!=='string'||!['deny','1-0','0-1','1/2-1/2','0-0'].includes(result))throw new BadRequestException('Invalid appeal decision');
  return monthTransaction(pool,month,async client=>{
   if((await client.query('SELECT 1 FROM monthly_competition_publications WHERE month=$1',[month])).rowCount)throw new ConflictException('Championship published');
