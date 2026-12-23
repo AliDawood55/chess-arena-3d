@@ -3,6 +3,23 @@ import type {Pool} from 'pg';
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 type Decision='dismiss'|'review'|'restrict'|'clear';
+type PairGame={competition:string;result:string;subject_white:boolean;plies:number;delta:number|null};
+export function summarizePairHistory(rows:PairGame[]){
+ const sample=rows.slice(0,100);
+ const summarize=(competition:string)=>{
+  const games=sample.filter(g=>g.competition===competition);
+  let wins=0,losses=0,draws=0,earlyWins=0,earlyLosses=0,ratingChange=0;
+  for(const g of games){
+   if(g.result==='1/2-1/2')draws++;
+   else if((g.result==='1-0')===g.subject_white){wins++;if(g.plies<=4)earlyWins++;}
+   else{losses++;if(g.plies<=4)earlyLosses++;}
+   ratingChange+=g.delta??0;
+  }
+  return {games:games.length,wins,losses,draws,earlyWins,earlyLosses,ratingChange};
+ };
+ return {windowDays:30,truncated:rows.length>100,ranked:summarize('ranked'),tournament:summarize('tournament'),
+  warning:'Tournament rematches may be required by the schedule. These are context counts, not a collusion verdict.'};
+}
 export async function reviewQueue(pool:Pool){
  return (await pool.query("SELECT id,game_id,reason,created_at FROM fair_play_reports WHERE status='pending' ORDER BY created_at,id LIMIT 100")).rows;
 }
@@ -16,8 +33,21 @@ export async function inspectReport(pool:Pool,id:string){
   const moves=(await client.query("SELECT ply,CASE WHEN user_id=$2 THEN 'subject' ELSE 'opponent' END AS player,from_square,to_square,promotion,san,created_at FROM game_moves WHERE game_id=$1 ORDER BY ply LIMIT 513",[report.game_id,report.subject_id])).rows;
   const signals=(await client.query("SELECT game_id,kind,created_at FROM fair_play_signals WHERE user_id=$1 AND created_at>clock_timestamp()-interval '30 days' ORDER BY created_at DESC LIMIT 100",[report.subject_id])).rows;
   const history=(await client.query("SELECT action,operator_name,justification,restricted_until,created_at FROM fair_play_audit WHERE report_id=$1 ORDER BY created_at,id LIMIT 100",[id])).rows;
+  // Context for possible collusion: compare the same pair, separate
+  // scheduled tournament encounters from ranked rematches, and cap reads.
+  const pairRows=(await client.query<{competition:string;result:string;subject_white:boolean;plies:number;delta:number|null}>(`
+   WITH anchor AS (SELECT white_id,black_id FROM games WHERE id=$1),
+   recent AS (SELECT g.id,g.competition,g.result,g.white_id,g.ended_at FROM games g CROSS JOIN anchor a
+    WHERE g.state='finished' AND g.result IS NOT NULL AND g.competition IN ('ranked','tournament')
+    AND g.ended_at>statement_timestamp()-interval '30 days'
+    AND ((g.white_id=a.white_id AND g.black_id=a.black_id) OR (g.white_id=a.black_id AND g.black_id=a.white_id))
+    ORDER BY g.ended_at DESC,g.id LIMIT 101)
+   SELECT r.competition,r.result,r.white_id=$2 AS subject_white,COALESCE((SELECT max(m.ply) FROM game_moves m WHERE m.game_id=r.id),0)::int AS plies,
+    (e.new_rating-e.previous_rating)::int AS delta FROM recent r LEFT JOIN rating_events e ON e.game_id=r.id AND e.user_id=$2 ORDER BY r.ended_at DESC,r.id`,[report.game_id,report.subject_id])).rows;
+  const pairSummary=summarizePairHistory(pairRows);
+  const engine=report.competition==='tournament'?((await client.query('SELECT state,attempts,completed_at,evidence FROM monthly_competition_analysis WHERE game_id=$1',[report.game_id])).rows[0]??null):null;
   await client.query('COMMIT');
-  return {report,moves:moves.slice(0,512),movesTruncated:moves.length>512,signals,history,warning:'Reports and early losses are not proof of cheating. Review the full evidence; no automatic sanctions.'};
+  return {report,moves:moves.slice(0,512),movesTruncated:moves.length>512,signals,history,pairSummary,engine,warning:'Reports, short games, repeated pairings and engine similarity are not proof of cheating. Review the full evidence; no automatic sanctions.'};
  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
 }
 export async function applyReview(pool:Pool,id:string,action:Decision,operator:string,justification:string,days=0){

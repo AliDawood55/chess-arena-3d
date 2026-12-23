@@ -69,3 +69,33 @@ test('disabled tournament feature does not add a dead navigation item',async({pa
  await page.goto('/');
  await expect(page.locator('#monthly-open')).toBeHidden();
 });
+
+test('knockout bracket, reigning champion, season and appeal are responsive and preserve literal player names',async({page})=>{
+ const month='2027-03',path='/api/v1/competitions/monthly/'+month,ownPath='/api/v1/me/competitions/monthly/'+month;
+ const me={id:randomUUID(),username:'CupPlayer',email:'cup@example.test',emailVerified:true,avatar:null,createdAt:new Date().toISOString()};
+ let appealed=false;
+ const own=()=>({month,season:'2027-Q1',rulesVersion:'royal-monthly-v1',phase:'scheduled',capacity:100,registered:100,checkedIn:100,selected:100,registrationClosesAt:'2027-03-08T00:00:00Z',firstRoundAt:'2027-03-11T17:00:00Z',rank:'gold',eligible:true,entry:{registered:true,checkedIn:true,selected:true,group:1},
+ champion:{month:'2027-02',name:'<b>Previous champion</b>'},history:[{month:'2027-02',name:'<b>Previous champion</b>'}],leaderboard:[{rank:1,name:'Previous champion',points:100},{rank:2,name:'CupPlayer',points:70}],
+ fixtures:[{id:'K1-1-G1',round:10,seriesIndex:0,reviewedResult:'1-0',appealAllowed:!appealed,appealStatus:appealed?'pending':null,gameState:'finished',timeControl:'15+10',scheduledAt:'2027-03-22T17:00:00Z',color:'white',opponent:'Opponent'}]});
+ await page.route('**/api/v1/me',r=>r.fulfill({json:me}));
+ await page.route('**/api/v1/competitions/monthly',r=>r.fulfill({json:{month}}));
+ await page.route('**'+ownPath,r=>r.fulfill({json:own()}));
+ await page.route('**'+path+'/standings',r=>r.fulfill({json:{settled:450,total:450,complete:true,groups:[{id:1,players:[{name:'CupPlayer',rank:1,played:9,points:9,sonnebornBerger:30}]}],qualification:{status:'qualified',players:[]},
+ bracket:{status:'knockout',champion:null,rounds:[{id:'K1-1',round:1,slot:1,first:'Same name',second:'Same name',firstScore:2,secondScore:0,winner:'Same name',winnerSeat:'first'},{id:'K2-1',round:2,slot:1,first:'Same name',second:'<script>literal</script>',firstScore:0,secondScore:0,winner:null,winnerSeat:null}]}}}));
+ await page.route('**'+ownPath+'/appeal',r=>{expect(r.request().postDataJSON()).toEqual({fixtureId:'K1-1-G1',reason:'Please review the recorded result'});appealed=true;return r.fulfill({json:own()});});
+ await page.setViewportSize({width:390,height:844});await page.goto('/');
+ await page.locator('#monthly-open').click();
+ const dialog=page.locator('#monthly-dialog');
+ await expect(page.locator('#monthly-champion-name')).toHaveText('<b>Previous champion</b>');await expect(page.locator('#monthly-champion-name b')).toHaveCount(0);
+ await expect(page.locator('#monthly-bracket')).toBeVisible();await expect(page.locator('.monthly-winner')).toHaveCount(1);
+ await expect(page.locator('#monthly-bracket-rounds script')).toHaveCount(0);
+ expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+ await page.locator('#monthly-season > summary').click();await expect(page.locator('#monthly-season-list')).toContainText('100');
+ await page.locator('#monthly-history > summary').click();await expect(page.locator('#monthly-history-list')).toContainText('Previous champion');
+ await page.locator('#monthly-appeal > summary').click();await page.locator('#monthly-appeal-reason').fill('Please review the recorded result');await page.locator('#monthly-appeal-submit').click();
+ await expect(page.locator('#monthly-status')).toContainText('Appeal pending review');
+ await expect(page.locator('#monthly-appeal')).toBeHidden();
+ await dialog.press('Escape');await page.locator('#language-switch').click();await page.locator('#monthly-open').click();
+ await expect(page.locator('#monthly-bracket h3')).toHaveText('جدول الأدوار الإقصائية');
+ expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+});

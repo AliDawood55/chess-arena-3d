@@ -1,14 +1,16 @@
-# Royal Arena Monthly Championship — rules and engineering plan
+# Royal Arena Monthly Championship — rules and operations
 
-Status: experimental registration, scheduled live group matches, result review and responsive web UI. **Not a public competition, not a FIDE-rated event, and not enabled in production.** Reviewed against the FIDE Handbook on 2026-12-23. The competition-specific choices below are Royal Arena rules, not FIDE titles, rating thresholds or an official event endorsement.
+Status: experimental live group stage, qualification playoffs, knockout, fair-play evidence, appeals, publication and season history. **Not a public competition, not a FIDE-rated event, and not enabled in production.** Competition-specific choices below are Royal Arena rules, not official FIDE ratings, titles or endorsements.
 
 ## Format v1 (100 confirmed participants)
 
-Direct elimination of 100 gives 50 then 25 survivors, requiring byes or a different format. Use 10 groups of 10 followed by a 16-player knockout. Each group receives one player from each of ten frozen internal-Elo rating bands (snake seeding). Equal initial ratings use a persisted randomized draw number. The Berger round-robin pairing cycle gives all players nine different opponents and four or five white games.
+Use 10 groups of 10. Each group receives one player from each of ten frozen internal-Elo rating bands (snake seeding). Equal initial ratings use a persisted randomized draw number. The Berger round-robin pairing cycle gives all players nine different opponents and four or five white games.
 
-Every group round contains 50 pairings and every confirmed player has exactly one opponent. Nine rounds produce 450 group games. Qualify ten group winners plus the six strongest second-place finishers. Qualification uses score, Sonneborn-Berger, then number of wins (including forfeit wins); exact ties affecting first place, second place or the sixth runner-up require a reviewed playoff, not an arbitrary player ID, rating, or random winner. SB is only final when all results are settled. Cross-group runner-up comparisons require the same playing opportunities; withdrawals or unequal opportunities must go to an arbiter before qualification.
+Every group round contains 50 pairings; nine rounds produce 450 group games. Qualify ten group winners plus six strongest second-place finishers. Qualification uses score, Sonneborn-Berger, then number of wins (including forfeit wins). An exact tie affecting first place, second place or the sixth runner-up requires a reviewed playoff. No arbitrary player ID, rating or random winner breaks such a tie.
 
-Knockout: 16 / 8 / 4 / 2 players (8 / 4 / 2 / 1 encounters). Each encounter starts with two 15+10 games with colors reversed. If tied, play two 5+3 games, then successive 3+2 pairs until decisive. Allow five minutes between games and publish the exact schedule before entries open. Reserve time or reschedule an unresolved match rather than invent a winner. A double forfeit or unresolved withdrawal requires adjudication. Minimum planned games: 450 + 30 = 480, excluding qualification playoffs and extra blitz pairs.
+The tied pool plays a balanced two-leg round robin at 5+3, then additional 3+2 cycles if still tied. Odd-sized pools have rest slots, not automatic advancements. Results and fixtures are persisted; only settled reviewed outcomes decide the required places. After ten unresolved cycles, or upon double forfeits or other unresolved adjudication, halt rather than invent a qualifier.
+
+Knockout: 16 / 8 / 4 / 2 players (8 / 4 / 2 / 1 encounters). Each encounter starts with two 15+10 games with colors reversed. If tied, play two 5+3 games, then successive 3+2 pairs until decisive, subject to the bounded schedule. Next games are scheduled after review maturity, with at least five minutes before the next series game. Reserve time or reschedule unresolved fixtures. Minimum planned games: 450 + 30 = 480, excluding qualification playoffs and extra blitz pairs.
 
 ## Monthly calendar (proposed, UTC)
 
@@ -18,53 +20,75 @@ Knockout: 16 / 8 / 4 / 2 players (8 / 4 / 2 / 1 encounters). Each encounter star
 | Check-in | 8th 00:00 through 10th 00:00 (exclusive) |
 | Roster freeze | After check-in, before round one |
 | Group rounds | 11th through 19th, 17:00 UTC daily |
-| Qualification review / tie playoffs | 20th–21st |
+| Qualification review / tie playoffs | 20th–21st, extend if needed |
 | Round of 16, quarterfinal, semifinal, final | 22nd–25th, proposed 17:00 UTC |
-| Reserve / appeals / publication | 26th–27th, extend if necessary |
+| Reserve / appeals / publication | 26th–27th, extend if needed |
 
-Display timestamps in each player's timezone. The first implementation persists the group round times only. Freeze requires exactly 100 eligible checked-in accounts; 200 applications maximum including waitlist; select the first 100 eligible check-ins by registration order. A short roster is postponed/cancelled by the organizer instead of creating fake opponents. Eligibility for v1: a verified email, no active ranked restriction, one account per player, acceptance of the current rules. A Facebook-only account can connect a verified email. After the draw, withdrawals must be reviewed rather than silently replacing a player.
+Display timestamps in each player's timezone. Dates for later fixtures may move forward when prerequisite reviews or playoffs run late. Freeze requires exactly 100 eligible checked-in accounts; 200 applications maximum including waitlist; select the first 100 eligible check-ins by registration order. A short roster is postponed or cancelled instead of creating fake opponents. Eligibility: verified email, no active ranked restriction, one account per player, acceptance of the current rules. A Facebook-only account may connect a verified email. Frozen roster withdrawal halts advancement and publication until adjudication; it never silently substitutes a player. Full withdrawal-adjusted standings remain a release gate.
 
-## Rules of play and fair play
+## Live games, results and appeals
 
-Use FIDE Laws of Chess and the Online Chess Regulations for the actual chess rules. The latter automatically resolves threefold repetition, stalemate, dead positions and the 50-move condition. A timeout is a draw if the opponent cannot achieve checkmate by any legal continuation. A lost connection does not pause the server clock; reconnect before expiry. State absence deadlines and server-wide outage handling in the published event rules. Legal moves, exact clocks, move order, resignation, draw offers and adjudicated results must be server-authoritative; no client result, timer, takeback or rating override.
+The server owns legal moves, clocks, results and game order. Two eligible players confirm readiness in the interval [scheduled time minus 10 minutes, scheduled time plus 5 minutes). At/after the scheduled time the worker locks both players, the competition and fixture, checks prior results are final and creates the game and link atomically. Duplicate jobs cannot duplicate games. Tournament games award no ordinary Elo, currency or progression rewards; conflicting new games are blocked during an active tournament game.
 
-Important release gap: the existing clock's flagResult is explicitly a simplified insufficient-material test, not a complete FIDE dead-position solver. Tournament edge-case adjudication, draw/timeout rules, and game-state integration must be verified before public competitive release. The online rules and the FIDE over-the-board draw-claim rules are not interchangeable.
+A completed live game's result is provisional. Operators review evidence, resolve pending reports and record accept or an explicit adjudication with a reason. Missing games cannot be adjudicated before the readiness window expires. For a game of at least 12 plies, completed engine evidence is also required. Both players can submit one appeal per reviewed fixture within five minutes of review. A pending appeal prevents dependent fixtures from advancing. A different operator label must decide the appeal; corrections preserve the original result in the audit record, update the fixture rather than historical PGN, and restart the review window. The operator label is not a substitute for authenticated staff identity or RBAC.
 
-Prohibit engine assistance, advice from other people, account sharing, intentional result manipulation, and collusion. In tournament games, remove analysis/AI assistance, hints, takeback and unrestricted access to live opponent analysis. Server checks legal moves; it cannot prevent an external engine by itself. Use a bounded review worker for engine correlation adjusted for position difficulty, time patterns, unusual rating/result patterns and player reports. Store PGN and server timestamps. Signals alone are not a verdict. A designated human reviewer may clear, adjudicate or restrict with documented evidence and a separate appeal process. A disputed result must remain provisional; no champion or prize is published until reviews and appeals are resolved. Do not add invasive camera/screen monitoring by default. Official supervised FIDE competitions have additional supervision and approved fair-play requirements; obtain formal sanction separately if desired.
+An unstarted, unreviewed fixture can be rescheduled 10 minutes to 30 days ahead; readiness resets and the operation is audited. Cancellation rejects published events, active games and pending appeals. Frozen withdrawn participants and unresolved double forfeits block progress; cancel or resolve the event by a valid adjudication rather than inventing results.
 
-The pure resolveMonthlyCompetition gate checks reviewed outcome markers, not actual engine detection. Do not treat its inputs as trusted unless loaded from authoritative game and independent review records.
+## Fair play and FIDE rules
+
+Prohibit engine assistance, outside advice, account sharing, deliberate result manipulation and collusion. Live tournament move hints are hidden. The server validates moves and automatic clocks, but cannot prevent external software by itself.
+
+The local engine worker uses the existing hash-verified Stockfish.js 19 Lite distribution. It reconstructs the recorded game from authoritative moves, samples at most 12 positions per side (skips the first eight plies and forced positions), and searches up to 12,000 nodes per search. It records top-move matches, centipawn loss for comparable centipawn scores, mate-score evidence separately and server move-time intervals. These intervals are not measured human thinking times. Short games have limited evidence. Engine execution has command and overall deadlines, bounded output and an isolated temporary working directory.
+
+Migration 026 adds a durable analysis queue. Workers claim with a five-minute lease, retry at most three times and reject stale completions. Jobs are automatically enqueued by the live worker, and execution is opt-in via ARENA_MONTHLY_ENGINE_ENABLED=1 in the already experimental environment. Failed jobs remain visible and long-game review remains blocked until valid evidence is available. Private inspection is available to the trusted local operator. No engine score triggers an automatic cheating verdict, account ban or result change. Human review and an opportunity to appeal are required. Private fair-play report inspection also includes a bounded 30-day same-opponent summary: ranked and tournament outcomes, early wins/losses and rating changes are counted separately, alongside available engine evidence. It never treats scheduled rematches as violations. Calibrated collusion detection and reviewer procedures remain release gates.
+
+FIDE Laws of Chess and Online Chess Regulations guide the event: repetition, stalemate, dead positions, the move-count rule and clock forfeits must follow the applicable online rules. A timeout or resignation does not necessarily yield a win when the opponent cannot mate by any legal continuation. For Royal Arena tournament resignation and timeout, the common bare-king and insufficient-material cases now use the same draw rule (the resignation exception follows FIDE Laws article 5.1.2 as an explicit event rule). The existing flagResult is a simplified material test, not a complete dead-position solver. Rare cases require explicit arbiter review; complete rule-conformance validation is still required. Disconnections do not pause the server clock. No invasive monitoring is added. Official supervised FIDE competitions require additional approvals and supervision.
 
 ## Ranks, seasons and champion
 
-Internal rank tiers (proposal): Bronze below 1200; Silver 1200–1499; Gold 1500–1799; Diamond 1800+. First ten ranked games are provisional. A calendar quarter (three months) is a season. Season points: champion 100, runner-up 70, semifinalist 45, quarterfinalist 25, round-of-16 finisher 10, group exit 0. Equal season points and title counts share rank. Elo and season points are separate; no paid advantage and no FIDE rating claim.
+Internal rank tiers: Bronze below 1200; Silver 1200–1499; Gold 1500–1799; Diamond 1800+. First ten ranked games are provisional. These are internal tiers, not FIDE titles.
 
-The most recent reviewed and published monthly champion remains reigning champion until a later month is published. Preserve past winners. The core calculates these views; storage, audit-backed publication, public profile badge and Hall of Champions are still to be implemented.
+A season is a calendar quarter. Season points: champion 100, runner-up 70, semifinalist 45, quarterfinalist 25, round-of-16 finisher 10, group exit 0. Equal season points and title counts share rank. Ordinary Elo and season points are separate.
 
-## Implemented in this branch
+Publication requires every dependent result final, no pending fair-play reports, no unresolved withdrawals and a 24-hour hold following knockout review. An explicit operator publication atomically records the champion and all 100 placements. Repeated publication is idempotent. The most recent published champion remains the reigning champion until the next publication. The bilingual web dialog includes the bracket, qualification playoffs, season leaderboard and Hall of Champions. Champion history uses display names; identical names do not determine the winning seat. Post-publication reversal policy remains a release gate.
 
-- `packages/chess-core/competition.js`: balanced groups, Berger-cycle fixture generation, exact half/quarter-point arithmetic, qualification including unresolved ties, seeded knockout with alternating colors, review gate, rank and season calculations, champion history view.
-- Migration 024: monthly competition calendar, applications/check-in, frozen seeded roster and 450 fixture rows. Migration 025 adds the tournament game type and durable fixture readiness, linked real games and reviewed outcomes.
-- Experimental web-cookie API: GET /api/v1/competitions/monthly/:month, GET/POST /api/v1/me/competitions/monthly/:month. POST accepts only action (register/check-in/withdraw) and rulesVersion. Session, eligibility, origin, rate limit, time window, idempotency and capacity are server checked.
-- Organizer CLI creates/freezes a local month. Set NODE_ENV=development, ARENA_MONTHLY_ENABLED=1 and a dedicated local DATABASE_URL. Apply migrations and build API first. Run `node --env-file=.env apps/api/scripts/monthly-competition.mjs create 2027-01` or `freeze 2027-01` during the freeze window. No production enablement.
-- Account erasure removes unselected applications and marks frozen seats withdrawn (pseudonymous fixtures remain, as with game history).
-- Backups, readiness and failover migration expectations updated. Local tests use isolated schemas.
-- The periodic worker treats each persisted fixture as a durable activation job. Two eligible players confirm readiness in the interval [scheduled time minus 10 minutes, scheduled time plus 5 minutes). At/after the scheduled time the worker locks both players, the competition and fixture, checks prior rounds are fully reviewed and creates the game plus fixture link atomically. Replays cannot duplicate a game. A conflicting open game, absent player, late worker or withdrawn account blocks activation for operator review rather than inventing a result. Tournament games have server-owned automatic clocks and no Elo, coins or progression rewards; new private/public games are blocked while a tournament game is active.
-- Local operator CLI: `node --env-file=.env apps/api/scripts/monthly-competition.mjs review 2027-01 G1-R1-B1 accept arbiter-name "Reviewed authoritative game evidence"`. Accept reads the finished game result; an explicit result requires a reason, and a missing game can be adjudicated only after the start window. One immutable review per fixture, no HTTP review write API. Appeals, reversal, rescheduling and independent fair-play evidence are release gates. The result shown by the match engine is provisional until review. A correction is stored on the fixture rather than altering historical PGN.
-- Web endpoints: GET /api/v1/competitions/monthly (current/upcoming), GET /api/v1/competitions/monthly/:month/standings, POST /api/v1/me/competitions/monthly/:month/ready with only fixtureId. The bilingual Tournaments dialog shows status, registration/check-in, rank, next opponent, readiness, reviewed standings, qualification preview, and resumes the actual existing online match. Native transport excludes experimental tournament games.
-- Local live integration: 100 authenticated fixture accounts, 50 simultaneously active game records, two independent worker pools, 102 legal moves, 50 finished/reviewed group games, no duplicate games or Elo/currency rewards, no-show review, actual periodic round-two activation and provisional timeout. This is an isolated local API integration, not production network/load certification. The browser regression uses mocked API states to exercise the English/Arabic responsive UI and actual navigation logic.
+## Local operation
 
-## Next release gates
+Use a dedicated local test/development database. Set NODE_ENV=development, ARENA_MONTHLY_ENABLED=1 and DATABASE_URL. Apply migrations and build the API. For engine execution, opt in with ARENA_MONTHLY_ENGINE_ENABLED=1 and ensure the existing verified engine assets are available. Production enablement remains prohibited.
 
-1. Persist and activate qualification tie playoffs and knockout series, including audited series decisions, final champion publication, season points history, and the Hall of Champions. The existing pure calculations are not live persistence.
-2. Add independent fair-play evidence, appeals/reversal and server-outage/rescheduling operations. Resolve all FIDE timeout/dead-position and resignation edge cases before certification. No automatic cheating verdicts.
-3. Add the live bracket and champion/history UI; test reconnects, cross-replica failover, all withdrawal cases, native/web parity and realistic 100-client sustained load. The local live group test does not certify production capacity.
-4. Run security and production verification, GitHub Actions and device tests, then enable public registration. No actual championship is scheduled or opened to the public by this branch.
+Run the following with the existing local environment (for example, prefix arguments with `node --env-file=.env apps/api/scripts/monthly-competition.mjs`):
+
+```text
+create|freeze|advance YYYY-MM
+review YYYY-MM FIXTURE accept|RESULT OPERATOR REASON
+appeal YYYY-MM FIXTURE PLAYER_UUID deny|RESULT OPERATOR REASON
+publish YYYY-MM OPERATOR REASON
+reschedule YYYY-MM FIXTURE UTC_ISO OPERATOR REASON
+cancel YYYY-MM OPERATOR REASON
+```
+
+For engine work, use `node --env-file=.env apps/api/scripts/monthly-fair-play.mjs` with `queue`, `run [1..10]` or `inspect GAME_UUID`. These are trusted local operator commands, not a public admin API. Do not expose raw evidence publicly.
+
+## Implementation and validation
+
+- Migration 024 stores calendar, applications, check-in, frozen roster and 450 group fixtures. Migration 025 adds real tournament-game links and readiness. Migration 026 adds qualification and knockout fixture stages, appeals, analysis jobs, publication, placements and operations audit. Readiness, backup/restore and failover schema expectations include the new tables.
+- The periodic worker advances mature group and playoff outcomes into real knockout fixtures, never a client-provided result. Account erasure preserves pseudonymous competition history, removes unselected applications, marks frozen seats withdrawn and redacts the appeal reason.
+- The web-cookie API exposes registration, personal readiness, reviewed standings, appeal and history. Mutation requests are session-bound, origin checked and rate limited. No public HTTP route can set an arbitrary review, publish a winner or execute the engine. The native transport excludes experimental tournament games.
+- Isolated integration exercises 100 authenticated fixture accounts, 50 concurrently active game records, two worker pools, 102 legal moves, 50 finished and reviewed group games, no duplicate games, round-two activation, no-show review and provisional timeout. A separate knockout test injects synthetic group outcomes and plays 34 actual elimination games through all four rounds, including blitz tie-breaks, appeal, report and engine-evidence gates, and publication of 100 placements. A separate qualification tie test plays real 5+3 games with reversed colors. Real Stockfish search is exercised in its own test; a controlled engine fixture is used for deterministic database queue concurrency.
+- Responsive browser tests exercise English/Arabic account and competition dialogs, registration, readiness, match navigation, bracket, reigning champion, season and appeal with mocked API states. These are local software checks, not a real public tournament or production capacity certification.
+
+## Remaining release gates
+
+1. Finish FIDE dead-position/timeout/resignation and withdrawal adjudication coverage, including cases requiring an independent arbiter. Publish a consistent full event rulebook, including outage and post-publication correction policies.
+2. Provide authenticated staff authorization, reviewer accountability and privacy-controlled evidence review. Validate detection on representative games and add dedicated collusion/rating-pattern review before public competitive use.
+3. Verify realistic 100-client sustained load, reconnects, failover, deployment, security and actual Android/iOS clients. Complete GitHub Actions on the final revision. The isolated local tests do not certify production capacity.
+4. Keep public registration disabled until the release gates are satisfied. No public championship is opened by this branch.
 
 ## Primary references
 
 - FIDE Laws of Chess: https://handbook.fide.com/chapter/E012023
 - FIDE Online Chess Regulations: https://handbook.fide.com/chapter/OnlineChessRegulations
 - FIDE General Regulations and Berger annex: https://handbook.fide.com/chapter/C05GeneralRegulations
-- FIDE Play-Off and Tie-Break Regulations, effective 1 March 2026: https://handbook.fide.com/chapter/TieBreakRegulations032026
-- FIDE Swiss rules (alternative format), effective 1 February 2026: https://handbook.fide.com/chapter/C0401202507
+- FIDE Play-Off and Tie-Break Regulations: https://handbook.fide.com/chapter/TieBreakRegulations032026
+- FIDE Swiss rules (alternative format): https://handbook.fide.com/chapter/C0401202507
 - FIDE fair-play regulations: https://handbook.fide.com/chapter/AntiCheatingRegulations

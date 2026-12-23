@@ -314,7 +314,7 @@ function render(){
  if($('match-notice').textContent!==note)$('match-notice').textContent=note;
  board?.orient(online?.myColor||'w');
  if($('turn-chip').textContent!==label)$('turn-chip').textContent=label;
- board?.update(game.board(),selected,selected&&preferences.hints?legalMoves(game,selected).map(m=>m.to):[],history);
+ board?.update(game.board(),selected,selected&&preferences.hints&&online?.competition!=='tournament'?legalMoves(game,selected).map(m=>m.to):[],history);
  if(!done)clearResult();
  else if(playing)presentResult({
    title:heading,reason:detail,online:!!online,competition:online?.competition,ratingChange:online?.ratingChange,

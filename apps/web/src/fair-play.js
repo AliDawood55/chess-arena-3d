@@ -20,7 +20,7 @@ export function createFairPlayReport(){
    const data=await response.json().catch(()=>null);
    if(epoch!==current)return;
    if(response.status===202&&data?.accepted===true){accepted=true;message='Report received for private review.';}
-   else message=response.status===429?'Daily report limit reached.':response.status===409?'Report a completed match within 30 days.':'Could not submit report. Try again.';
+   else message=response.status===429?'Daily report limit reached.':response.status===409?(data?.message==='Result reviewed; use the tournament appeal window'?'Result reviewed; use the tournament appeal window':'Report a completed match within 30 days.'):'Could not submit report. Try again.';
   }catch{if(epoch===current)message='Could not submit report. Try again.';}
   finally{if(epoch===current){busy=false;paint();}}
  });

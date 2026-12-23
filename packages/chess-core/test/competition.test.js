@@ -159,3 +159,25 @@ test('publication waits for fair-play review; current champion persists until ne
  assert.equal(season[0].rank,1);assert.equal(season[1].rank,1);
  assert.throws(()=>reigningChampion([january,january]));
 });
+
+test('qualification playoff pools balance every opponent and color, even with odd ties',async()=>{
+ const {qualificationPlayoffSchedule,qualificationPlayoffOrder}=await import('../competition.js');
+ for(const n of [2,3,5,10]){
+  const players=Array.from({length:n},(_,i)=>'tied-'+i);
+  const games=qualificationPlayoffSchedule(players,0);
+  assert.equal(games.length,n*(n-1));
+  for(const p of players){
+   assert.equal(games.filter(g=>g.whiteId===p).length,n-1);
+   assert.equal(games.filter(g=>g.blackId===p).length,n-1);
+  }
+  for(const wave of new Set(games.map(g=>g.wave))){
+   const ids=games.filter(g=>g.wave===wave).flatMap(g=>[g.whiteId,g.blackId]);
+   assert.equal(new Set(ids).size,ids.length);assert.equal(ids.length,2*Math.floor(n/2));
+  }
+  const tie={key:'best-runners-up',players,slots:1};
+  assert.equal(qualificationPlayoffOrder(tie,games.map(g=>({...g,result:'1/2-1/2'}))),null);
+  const decisive=games.map(g=>({...g,result:g.whiteId===players[0]?'1-0':g.blackId===players[0]?'0-1':'1/2-1/2'}));
+  assert.equal(qualificationPlayoffOrder(tie,decisive)[0],players[0]);
+  assert.ok(qualificationPlayoffSchedule(players,1).every(g=>g.timeControl==='3+2'));
+ }
+});

@@ -5,6 +5,7 @@ const enabled=!['native-bundled','native-test','native-bridge-test'].includes(im
 const monthPattern=/^\d{4}-(0[1-9]|1[0-2])$/;
 const gamePattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const phaseTitles={upcoming:'Registration opens soon',registration:'Registration open','check-in':'Check-in open','awaiting-schedule':'Preparing the draw',scheduled:'Group stage',cancelled:'Tournament cancelled'};
+const stageNames=['Round of 16','Quarterfinal','Semifinal','Final'];
 const ranks={provisional:'Provisional',bronze:'Bronze',silver:'Silver',gold:'Gold',diamond:'Diamond'};
 const time=value=>new Intl.DateTimeFormat(language==='ar'?'ar':'en',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value));
 const monthTitle=value=>new Intl.DateTimeFormat(language==='ar'?'ar':'en',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(value+'-01T00:00:00Z'));
@@ -17,7 +18,7 @@ function node(tag,value,className){const el=document.createElement(tag);if(class
 export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
  if(!enabled)return {setAccount(){},open(){}};
  const dialog=$('monthly-dialog'),trigger=$('monthly-open'),primary=$('monthly-primary'),secondary=$('monthly-withdraw');
- let user=null,month=null,view=null,standings=null,epoch=0,loading=false,busy=false,agreed=false,error='',group=null;
+ let user=null,month=null,view=null,standings=null,epoch=0,loading=false,busy=false,agreed=false,error='',group=null,appealId=null;
  const path=()=>'/competitions/monthly/'+month;
  const own=()=>'/me'+path();
  function paint(){
@@ -28,7 +29,22 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
   $('monthly-body').hidden=!view;
   primary.hidden=true;secondary.hidden=true;$('monthly-consent-wrap').hidden=true;
   $('monthly-fixture').hidden=true;$('monthly-standings').hidden=true;$('monthly-qualifiers').hidden=true;
+  for(const id of ['monthly-champion','monthly-bracket','monthly-appeal','monthly-season','monthly-history','monthly-playoffs'])$(id).hidden=true;
   if(!view){$('monthly-registration-date').textContent='';$('monthly-first-date').textContent='';return;}
+  if(view.champion){$('monthly-champion').hidden=false;$('monthly-champion-name').textContent=view.champion.name;$('monthly-champion-month').textContent=monthTitle(view.champion.month);}
+  if(view.history?.length){$('monthly-history').hidden=false;$('monthly-history-list').replaceChildren(...view.history.map(p=>node('li',monthTitle(p.month)+' · '+p.name)));}
+  if(view.leaderboard?.length){$('monthly-season').hidden=false;$('monthly-season-id').textContent=view.season;$('monthly-season-list').replaceChildren(...view.leaderboard.slice(0,25).map(p=>node('li',p.rank+'. '+p.name+' — '+p.points)));}
+  const candidate=view.fixtures?.find(f=>f.appealAllowed);
+  if(candidate){$('monthly-appeal').hidden=false;$('monthly-appeal-fixture').textContent=candidate.id+' · '+candidate.reviewedResult;if(appealId!==candidate.id){appealId=candidate.id;$('monthly-appeal-reason').value='';}$('monthly-appeal-submit').disabled=busy||loading;}
+  else{appealId=null;$('monthly-appeal').open=false;}
+  if(standings?.qualification?.playoffs?.length){$('monthly-playoffs').hidden=false;$('monthly-playoffs-list').replaceChildren(...standings.qualification.playoffs.map(p=>node('li',p.players.join(' · ')+' — '+t(p.resolved?'Playoff decided':'Playoff in progress')+' ('+p.settled+'/'+p.games+')')));}
+  if(standings?.bracket?.rounds?.length){
+   const bracket=standings.bracket;$('monthly-bracket').hidden=false;$('monthly-phase').textContent=t(bracket.status==='published'?'Championship complete':'Knockout stage');
+   $('monthly-bracket-status').textContent=t(bracket.status==='published'?'Champion: {0}':bracket.status==='final-review'?'Final result under review':'Knockout bracket',bracket.champion||'');
+   const columns=[];for(let round=1;round<=4;round++){const matches=bracket.rounds.filter(p=>p.round===round);if(!matches.length)continue;const column=node('section','','monthly-bracket-column');column.append(node('h4',t(stageNames[round-1])));
+    for(const p of matches){const card=node('div','','monthly-pair');for(const [seat,name,score] of [['first',p.first,p.firstScore],['second',p.second,p.secondScore]]){const line=node('div','','monthly-pair-seat');const label=node('span',name);label.dir='auto';line.append(label,node('strong',String(score)));if(p.winnerSeat===seat)line.classList.add('monthly-winner');card.append(line);}column.append(card);}columns.push(column);}
+   $('monthly-bracket-rounds').replaceChildren(...columns);
+  }
   $('monthly-registered').textContent=String(view.registered);
   $('monthly-checked').textContent=String(view.checkedIn);
   $('monthly-capacity').textContent=String(view.capacity);
@@ -56,7 +72,7 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
     const next=view.fixtures.find(f=>!f.reviewedResult);
     if(next){
      $('monthly-fixture').hidden=false;
-     $('monthly-round').textContent=t('Round {0}',next.round);
+     $('monthly-round').textContent=next.tieKey?t('Qualification playoff')+' · '+t('Round {0}',next.tieWave):next.round>9?t(stageNames[next.round-10])+' · '+t('Game {0}',next.seriesIndex+1):t('Round {0}',next.round);
      $('monthly-opponent').textContent=next.opponent;
      $('monthly-time').textContent=time(next.scheduledAt)+' · '+next.timeControl+' · '+t(next.color==='white'?'White':'Black');
      let note='Waiting for scheduled round';
@@ -68,7 +84,7 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
       else note=next.opponentReady?'Both players ready. Waiting for server start.':'Waiting for opponent readiness';
      }else if(Date.now()>Date.parse(next.scheduledAt)+300000)note='Awaiting organizer review';
      $('monthly-fixture-status').textContent=t(note);
-    }else $('monthly-status').textContent=t(error||'Group matches reviewed. Await qualification.');
+    }else $('monthly-status').textContent=t(error||(standings?.bracket?.status==='published'?'Championship complete':standings?.bracket?.status==='final-review'?'Final result under review':'Group matches reviewed. Await qualification.'));
    }else if(entry?.registered)$('monthly-status').textContent=t(error||'You are on the waitlist.');
    if(standings){
     $('monthly-standings').hidden=false;
@@ -83,12 +99,13 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
      for(const [i,v] of [p.rank,p.name,p.played,p.points,p.sonnebornBerger].entries()){const cell=node(i===1?'th':'td',String(v));if(i===1){cell.scope='row';cell.dir='auto';}row.append(cell);}
      body.append(row);
     }
-    if(standings.qualification?.status==='qualified'){
+    if(standings.qualification?.status==='qualified'&&!standings.bracket?.rounds?.length){
      $('monthly-qualifiers').hidden=false;
      $('monthly-qualified-list').replaceChildren(...standings.qualification.players.map(p=>node('li',p.name)));
-    }else if(['review','playoff'].includes(standings.qualification?.status))$('monthly-status').textContent=t(error||'Qualification needs organizer review.');
+    }else if(['review','playoff'].includes(standings.qualification?.status))$('monthly-status').textContent=t(error||(standings.qualification.status==='playoff'&&standings.qualification.playoffs?.length?'Qualification playoffs in progress':'Qualification needs organizer review.'));
    }
   }
+  if(view.fixtures?.some(f=>f.appealStatus==='pending')&&!error)$('monthly-status').textContent=t('Appeal pending review');
   secondary.disabled=busy||loading||!!error;
  }
  async function discover(){
@@ -112,11 +129,11 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
   }catch{if(captured===epoch)error='Tournament unavailable. Try again.';}
   finally{if(captured===epoch){loading=false;paint();}}
  }
- async function change(action,id){
+ async function change(action,id,reason){
   if(!user||!month||busy||loading||!dialog.open)return;
   const captured=epoch;busy=true;error='';paint();
   try{
-   const next=await (action==='ready'?request(own()+'/ready',{fixtureId:id}):request(own(),{action,rulesVersion:view.rulesVersion}));
+   const next=await (action==='ready'?request(own()+'/ready',{fixtureId:id}):action==='appeal'?request(own()+'/appeal',{fixtureId:id,reason}):request(own(),{action,rulesVersion:view.rulesVersion}));
    if(captured!==epoch||!dialog.open)return;
    view=next;agreed=false;
   }catch(e){if(captured===epoch)error=e.status===409?'Tournament state changed. Refreshing...':'Tournament unavailable. Try again.';}
@@ -125,6 +142,7 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
  function open(){if(!canShow()||trigger.hidden||dialog.open)return;dialog.showModal();paint();void refresh();}
  trigger.onclick=open;
  secondary.onclick=()=>{if(confirm(t('Withdraw your registration?')))void change('withdraw');};
+ $('monthly-appeal-submit').onclick=()=>{const reason=$('monthly-appeal-reason');if(!appealId)return;if(reason.value.trim().length<12||reason.value.length>500){reason.reportValidity();reason.focus();return;}void change('appeal',appealId,reason.value.trim());};
  $('monthly-consent').onchange=e=>{agreed=e.target.checked;paint();};
  $('monthly-group').onchange=e=>{group=Number(e.target.value);paint();};
  dialog.addEventListener('close',()=>{epoch++;loading=false;busy=false;view=null;standings=null;error='';group=null;agreed=false;});
