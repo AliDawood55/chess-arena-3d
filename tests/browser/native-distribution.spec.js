@@ -67,19 +67,22 @@ test('native startup keeps the same 2D game playable while Royal assets are pend
  test.skip(process.env.CI_ROYAL_REQUIRED!=='1','Generate real native assets first.');
  test.setTimeout(120000);
  const server=await serve('native-bundled'),context=await browser.newContext();
- let release;
+ let release,manifestRequested=false;
  const hold=new Promise(resolve=>{release=resolve;});
  try{
-  await context.route('**/models/royal/manifest.json',async route=>{await hold;await route.continue();});
+  await context.route('**/models/royal/manifest.json',async route=>{manifestRequested=true;await hold;await route.continue();});
   const page=await context.newPage();
   await page.addInitScript(()=>localStorage.setItem('arena.preferences.v1',JSON.stringify({view:'3d',speed:'disabled',mute:true})));
   await page.goto(server.origin);
   await page.click('#play-local');
   await expect(page.locator('#flat-grid')).toBeVisible();
+  await expect.poll(()=>manifestRequested).toBe(true);
+  await expect(page.locator('#scene canvas')).toHaveCount(0);
   await page.click('#flat-grid [data-square=e2]');
   await page.click('#flat-grid [data-square=e4]');
   await expect(page.locator('#moves')).toContainText('e4');
   await expect(page.locator('#status')).toHaveText('Black to move');
+  await expect(page.locator('#scene canvas')).toHaveCount(0);
   release();
   await expect(page.locator('#scene')).toHaveAttribute('data-assets','royal',{timeout:60000});
   await expect(page.locator('#match-screen')).toHaveAttribute('data-view','3d');

@@ -87,17 +87,26 @@ async function ensureBoard(){
   // Do not mark a renderer ready merely because the game snapshot arrived.
   $('match-screen').dataset.rendererState='loading';
   boardLoading=(async()=>{
+    let prepared=null;
     try{
-      const {createBoard}=await import('./board.js');
+      const {createBoard,prepareRoyalBoard}=await import('./board.js');
       if(!playing||preferences.view==='2d'||boardUnavailable||(isFriend()&&!friend.snapshot()))return;
+      if(nativeBoardStartup){
+        $('scene').dataset.assets='loading';
+        prepared=await prepareRoyalBoard();
+        if(!playing||preferences.view==='2d'||boardUnavailable||(isFriend()&&!friend.snapshot())){
+          prepared?.dispose?.();prepared=null;return;
+        }
+      }
       // The scene needs real dimensions during initialization. Keep the flat
       // board above it until the constructor returns successfully.
       $('scene').hidden=false;$('loading').hidden=!$('flat-scene').hidden;
-      board3d=createBoard($('scene'),selectSquare,unavailable);
+      board3d=createBoard($('scene'),selectSquare,unavailable,prepared);
+      prepared=null; // Ownership of staged assets passed to the renderer.
       if(nativeBoardStartup)await waitForBoardAssets($('scene'));
       if(!boardUnavailable&&playing&&preferences.view==='3d'&&(!isFriend()||friend.snapshot()))activateBoard(board3d,false);
       else $('scene').hidden=true;
-    }catch(error){console.warn('3D board unavailable; using 2D',error);unavailable();}
+    }catch(error){prepared?.dispose?.();console.warn('3D board unavailable; using 2D',error);unavailable();}
     finally{boardLoading=null;}
   })();
   return boardLoading;

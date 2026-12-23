@@ -35,14 +35,19 @@ test('overlapping and cleared deliveries fail closed without late insertion',asy
  assert.equal(await box.offer({kind:'verify-email',token:other}),false);
  box.clear();release(token);assert.equal(await first,false);assert.equal(box.kind(),null);
 });
-test('expired inbox clears the pending proof without replaying it',async()=>{
- const box=createVerifiedLinkInbox({ttlMs:5});
+test('expired inbox clears the pending proof without replaying it',async t=>{
+ // Freeze the clock during the real asynchronous digest. A busy CI worker
+ // must not expire a five-millisecond fixture before it is offered.
+ t.mock.timers.enable({apis:['setTimeout','Date'],now:1000});
+ const box=createVerifiedLinkInbox({ttlMs:5}),observed=[];
+ const stop=box.subscribe(kind=>observed.push(kind));
  try{
   assert.equal(await box.offer({kind:'verify-email',token}),true);
-  await new Promise(resolve=>setTimeout(resolve,30));
+  t.mock.timers.tick(5);
+  assert.deepEqual(observed,[null,'verify-email',null]);
   assert.equal(box.kind(),null);assert.equal(box.take('verify-email'),null);
   assert.equal(await box.offer({kind:'verify-email',token}),false);
- }finally{box.clear();}
+ }finally{stop();box.clear();t.mock.timers.reset();}
 });
 
 test('wall-clock expiry rejects links even when a backgrounded WebView has not run timers',async()=>{

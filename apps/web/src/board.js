@@ -62,7 +62,21 @@ function windowLight(){
  return beam;
 }
 
-export function createBoard(host,onSquare,onContextLost=()=>{}){
+const royalBase=import.meta.env.BASE_URL+'models/royal/';
+function fetchRoyal(loader,signal){
+ return loadRoyalAssets({base:royalBase,parse:async(buffer,base)=>(await loader.parseAsync(buffer,base)).scene,signal});
+}
+// Native startup stages CPU-side GLB roots while the flat board is playable.
+// No WebGL context, PMREM environment or shadow rendering is created yet.
+export async function prepareRoyalBoard(){
+ const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),180000);
+ try{
+  const result=await fetchRoyal(new GLTFLoader(),controller.signal);
+  return {result,dispose:()=>disposeRoyalRoots(result.assets.map(([,root])=>root))};
+ }catch(error){return {error};}
+ finally{clearTimeout(deadline);}
+}
+export function createBoard(host,onSquare,onContextLost=()=>{},prepared=null){
  let black=false,hallRoot,clock;
  const startup=performance.now(),profileAssets=import.meta.env.DEV||['renderer-profile','native-bridge-test'].includes(import.meta.env.MODE);
  const assetProfile={};let royalFrameRecorded=false;
@@ -85,8 +99,8 @@ export function createBoard(host,onSquare,onContextLost=()=>{}){
  // Kick off the manifest before synchronous reflection generation and
  // procedural scene setup. The bounded worker pool starts when JS yields.
  host.dataset.assets='loading';
- const royalBase=import.meta.env.BASE_URL+'models/royal/',royalLoader=new GLTFLoader();
- const pendingRoyal=loadRoyalAssets({base:royalBase,parse:async(buffer,base)=>(await royalLoader.parseAsync(buffer,base)).scene});
+ const royalLoader=new GLTFLoader();
+ const pendingRoyal=prepared?(prepared.result?Promise.resolve(prepared.result):Promise.reject(prepared.error)):fetchRoyal(royalLoader);
  void pendingRoyal.catch(()=>{}); // Observed again by loadRoyal below.
  const environmentStart=performance.now();
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
