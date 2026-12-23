@@ -248,12 +248,40 @@
       <div class="auth-field"><label for="password">Password</label><input id="password" dir="ltr" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required/></div>
       <p id="auth-error" class="auth-error" role="alert" hidden></p>
       <button id="auth-submit" type="submit">Sign in</button>
+      <section id="social-auth" class="social-auth" aria-label="Social sign-in options" hidden>
+        <p class="social-divider"><span>Or use your Arena account</span></p>
+        <button type="button" class="social-provider social-google" id="social-login-google" disabled><span aria-hidden="true">G</span> <span>Continue with Google</span></button>
+        <button type="button" class="social-provider social-facebook" id="social-login-facebook" disabled><span aria-hidden="true">f</span> <span>Continue with Facebook</span></button>
+        <p id="social-auth-status" class="muted" role="status"></p>
+      </section>
       <button id="auth-switch" class="subtle" type="button">Create an account</button>
       <button id="auth-close" class="subtle" type="button">Cancel</button>
     </form>
   </dialog>
   <dialog id="profile-dialog" class="auth-dialog" aria-labelledby="profile-username"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username" dir="auto"></h2><p id="profile-email" dir="ltr" class="muted"></p><p id="profile-verified" class="muted"></p><section id="verify-email-section" class="verify-email-section" hidden><p class="muted">Verify your email to play ranked.</p><button id="verify-request" type="button">Request verification</button><label for="verify-token">Verification token</label><input id="verify-token" type="password" dir="ltr" maxlength="64" autocomplete="off" spellcheck="false"/><button id="verify-confirm" type="button" class="subtle">Confirm email</button><p class="muted">In local testing, use the token from the private test mailbox. Real email delivery is not enabled.</p><p id="verify-message" role="status" aria-live="polite"></p></section>
   <section class="profile-photo-section"><div id="profile-avatar" class="account-avatar profile-photo" aria-hidden="true"></div><div><label for="avatar-file">Profile photo</label><p class="muted">Choose a picture to show other players in your games.</p><input type="file" id="avatar-file" accept="image/jpeg,image/png,image/webp"/><button id="avatar-remove" type="button" class="subtle">Remove photo</button><p id="avatar-message" role="status" aria-live="polite"></p></div></section><button data-preferences class="subtle">Game preferences</button><button id="logout-all" class="subtle">Sign out on all devices</button><p id="logout-error" role="alert"></p>
+  <section id="social-profile" class="social-profile" hidden>
+    <h3>Connected accounts</h3>
+    <div id="social-identities"></div>
+    <div class="social-actions">
+      <button type="button" id="social-link-google" class="subtle" disabled>Connect Google</button>
+      <button type="button" id="social-link-facebook" class="subtle" disabled>Connect Facebook</button>
+    </div>
+    <p id="social-email-note" class="muted" hidden>Connect a verified Google account to add an email.</p>
+    <p id="social-password-note" class="muted" hidden>Use your sign-in provider or recover your password if your email is connected.</p>
+    <section id="social-friends-section" hidden>
+      <h3>Facebook friends</h3>
+      <p class="muted">Only friends who use this game and grant permission can appear here.</p>
+      <p id="social-friends-status" class="muted" role="status"></p>
+      <ul id="social-friends" class="social-friends"></ul>
+      <button type="button" class="subtle" id="social-hide-friends">Hide Facebook friends</button>
+    </section>
+    <div class="social-actions">
+      <button type="button" id="social-delete-google" class="subtle social-delete" hidden>Delete account with Google</button>
+      <button type="button" id="social-delete-facebook" class="subtle social-delete" hidden>Delete account with Facebook</button>
+    </div>
+    <p id="social-message" class="muted" role="status" aria-live="polite"></p>
+  </section>
   <section id="progression-panel" aria-label="Player progress" aria-busy="false">
   <p id="progression-message" class="muted" role="status">Loading progress…</p>
   <div id="progression-data" hidden>

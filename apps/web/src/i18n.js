@@ -1,6 +1,7 @@
 import {arabic} from './arabic.js';
 import {journeyArabic} from './experience-journey-arabic.js';
-const translations={...arabic,...journeyArabic};
+import {socialArabic} from './social-arabic.js';
+const translations={...arabic,...journeyArabic,...socialArabic};
 
 export let language='en';
 

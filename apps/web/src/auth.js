@@ -4,10 +4,11 @@ import { loadProgression, clearProgression } from './progression.js';
 import {paintAvatar,prepareAvatar} from './avatars.js';
 import {createAccountSecurity,takeAccountLink} from './experience-journey-account.js';
 import {nativeLinkInbox} from './verified-links.js';
+import {createSocialUI} from './social-ui.js';
 let accountLink=takeAccountLink();
 let pendingVerification=accountLink?.kind==='verify-email'?accountLink.token:null;
 if(pendingVerification)accountLink=null;
-let security;
+let security,social;
 const $=id=>document.getElementById(id);
 let mode='login',user=null,busy=false,epoch=0,avatarBusy=false,verifyBusy=false;
 async function request(path,method='GET',body){
@@ -31,10 +32,11 @@ function describeAccount(){
   paintAvatar($('profile-avatar'),user?.username,user?.avatar);
   $('avatar-remove').disabled=avatarBusy||!user?.avatar;
   $('avatar-file').disabled=avatarBusy||!user;
-  $('verify-email-section').hidden=!user||user.emailVerified;
+  $('verify-email-section').hidden=!user||user.emailVerified||user.email.endsWith('@social.invalid');
   $('verify-request').disabled=verifyBusy||!user;
   $('verify-confirm').disabled=verifyBusy||!user;
   security?.describe({registering:mode==='register',accountBusy:busy||avatarBusy||verifyBusy});
+  social?.paint();
 }
 window.addEventListener('arena:language',()=>{
   describeAccount();
@@ -47,6 +49,7 @@ function showAccount(profile,message){
     nativeLinkInbox.clear();pendingVerification=null;accountLink=null;
   }
   user=profile;
+  social?.reset();
   avatarMessage();verifyMessage();$('verify-token').value='';
   clearProgression();
   accountMessage=message;
@@ -117,6 +120,7 @@ function describeForm(){
   $('auth-submit').textContent=t(busy?(registering?'Creating account…':'Signing in…'):(registering?'Create account':'Sign in'));
   $('auth-switch').textContent=registering?t('Already registered? Sign in'):t('Create an account');
   security?.describe({registering,accountBusy:busy||avatarBusy||verifyBusy});
+  social?.paint();
 }
 function setMode(next){
   for(const id of Object.keys(validation))$(id).setCustomValidity('');
@@ -127,7 +131,7 @@ window.addEventListener('arena:language',()=>{
   for(const [id,key] of Object.entries(validation))if($(id).validity.customError)$(id).setCustomValidity(t(key));
 });
 function open(next){
-  if(busy||security?.isBusy()||$('account-dialog').open)return;setMode(next);$('account-dialog').showModal();(mode==='register'?$('username'):$('email')).focus();
+  if(busy||security?.isBusy()||$('account-dialog').open)return;setMode(next);$('account-dialog').showModal();void social?.loadProviders();(mode==='register'?$('username'):$('email')).focus();
 }
 function setBusy(value){
   busy=value;
@@ -153,7 +157,7 @@ $('account-form').addEventListener('submit',async event=>{
   finally{$('password').value='';setBusy(false);}
 });
 $('profile').addEventListener('click',()=>{
-  if(!user||security?.isBusy())return;$('profile-username').textContent=user.username;$('profile-email').textContent=user.email;if(!$('profile-dialog').open)$('profile-dialog').showModal();loadProgression();
+  if(!user||security?.isBusy())return;$('profile-username').textContent=user.username;$('profile-email').textContent=user.email.endsWith('@social.invalid')?t('No connected email'):user.email;if(!$('profile-dialog').open)$('profile-dialog').showModal();loadProgression();void social?.loadProviders();void social?.refresh();
   if(pendingVerification){if(!user.emailVerified){$('verify-token').value=pendingVerification;$('verify-token').focus();}pendingVerification=null;}
 });
 $('sign-out').addEventListener('click',async()=>{
@@ -214,10 +218,13 @@ if(nativeTransportSelected){
   if(user)$('profile').click();else open('login');
  });
 }
+social=createSocialUI({request,getUser:()=>user,isBusy:()=>busy||avatarBusy||verifyBusy||security?.isBusy(),setBusy,report:error});
 const initial=epoch;
 request('/me').then(profile=>{if(initial===epoch)showAccount(profile);}).catch(e=>{if(initial===epoch)showAccount(null,e.status===401?undefined:'Account service unavailable · local play still available.');}).finally(()=>{
  const link=accountLink;accountLink=null;
  if(initial!==epoch){pendingVerification=null;return;}
+ const socialNotice=social.takeResult(user);
+ if(socialNotice){accountMessage=socialNotice;describeAccount();}
  if(link?.kind==='reset-password')security.openReset(link.token);
  else if(pendingVerification){if(user)$('profile').click();else open('login');}
 });

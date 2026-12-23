@@ -38,8 +38,13 @@ export function boundary(db:Database,metrics:Metrics,native?:(req:Request,res:Re
     // foreign browser contexts before authentication, SQL or body parsing.
     // Native/test clients without these headers remain supported.
     const origin=req.headers?.origin,site=req.headers?.['sec-fetch-site'];
-    if((origin!==undefined&&origin!==settings.appOrigin)||
-       (site!==undefined&&site!=='same-origin'&&site!=='none')){
+    // OAuth redirect is the only foreign top-level GET allowed. State,
+    // browser binding, expiry and provider proof are checked at the callback.
+    const socialCallback=req.method==='GET'&&/^\/api\/v1\/auth\/social\/(google|facebook)\/callback$/.test(req.path)&&origin===undefined&&
+      (req.headers['sec-fetch-mode']===undefined||req.headers['sec-fetch-mode']==='navigate')&&
+      (req.headers['sec-fetch-dest']===undefined||req.headers['sec-fetch-dest']==='document');
+    if(!socialCallback&&((origin!==undefined&&origin!==settings.appOrigin)||
+       (site!==undefined&&site!=='same-origin'&&site!=='none'))){
       return res.status(403).json({message:'Origin not allowed'});
     }
     // Bound concurrent work before allocating a DB connection. Reserve the
