@@ -100,7 +100,7 @@ try{
  assert.equal(counts.cosmetic_xp_events,2);assert.equal(counts.user_achievements,4);
  // Ranked rating settles once; ranked currency remains disabled.
  assert.equal(counts.game_settlements,1);assert.equal(counts.rating_events,2);assert.equal(counts.reward_events,0);assert.equal(counts.ratings,2);
- assert.equal(counts.game_presence,2);assert.equal(counts.schema_migrations,24);assert.equal(counts.monthly_competitions,0);assert.equal(counts.monthly_competition_entries,0);assert.equal(counts.monthly_competition_fixtures,0);assert.equal(counts.arena_friendships,0);assert.equal(counts.friend_jobs,0);assert.equal(counts.friend_notifications,0);assert.equal(counts.shop_purchases,0);assert.equal(counts.shop_equipment,0);
+ assert.equal(counts.game_presence,2);assert.equal(counts.schema_migrations,25);assert.equal(counts.monthly_competitions,0);assert.equal(counts.monthly_competition_entries,0);assert.equal(counts.monthly_competition_fixtures,0);assert.equal(counts.arena_friendships,0);assert.equal(counts.friend_jobs,0);assert.equal(counts.friend_notifications,0);assert.equal(counts.shop_purchases,0);assert.equal(counts.shop_equipment,0);
  assert.equal(counts.social_identities,0);assert.equal(counts.social_login_attempts,0);assert.equal(counts.social_friends,0);
  assert.equal(counts.mobile_sessions,1);assert.equal(counts.mobile_refresh_tokens,2);
  assert.equal(counts.account_challenges,1);assert.equal(counts.matchmaking_tickets,2);

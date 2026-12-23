@@ -99,7 +99,7 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline,onRefreshO
      for(const game of recent){
        const button=document.createElement('button'),name=document.createElement('strong'),meta=document.createElement('span');
        button.type='button';button.className='subtle recent-match';name.textContent=t('{0} vs {1}',isolate(game.white),game.black?isolate(game.black):t('Waiting for friend'));
-       const mode=game.competition==='ranked'?t('Ranked · Elo'):game.competition==='casual'?t('Casual'):t('Private game');
+       const mode=game.competition==='ranked'?t('Ranked · Elo'):game.competition==='casual'?t('Casual'):game.competition==='tournament'?t('Tournament match'):t('Private game');
        const time=typeof game.timeControl==='string'&&/^\d{1,2}\+\d{1,2}$/.test(game.timeControl)?isolate(game.timeControl):t('Untimed match');
        meta.textContent=[t(game.state==='finished'?'View result':game.state==='waiting'?'Open pending invitation':'Resume active match'),mode,time,...(game.result?[isolate(game.result)]:[])].join(' · ');
        button.dataset.matchState=game.state;

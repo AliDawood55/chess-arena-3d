@@ -4,6 +4,8 @@ import './experience-visual.css';
 import './account-experience.css';
 import './shop.css';
 import './friends.css';
+import './monthly-competition.css';
+import {setupMonthlyCompetition} from './monthly-competition.js';
 import {setupFriends} from './friends.js';
 import {setupNavigation,setPresentation,paintHistory} from './experience-visual.js';
 import {localClock} from './local-clock.js';
@@ -141,6 +143,7 @@ function network(){
 window.addEventListener('offline',network);
 window.addEventListener('online',network);
 const requestAuth=()=>window.dispatchEvent(new CustomEvent('arena:request-auth',{detail:{mode:'login'}}));
+const monthlyCompetition=setupMonthlyCompetition({onAuth:requestAuth,onJoin:id=>resumeGame(id,'tournament'),canShow:()=>!playing});
 const collection=setupBoardCollection({onAuth:requestAuth,onTheme:theme=>{
  currentTheme=theme;updateCosmetics();
 }});
@@ -234,7 +237,7 @@ function render(){
  else if(timer?.read().waiting){heading='Press your clock';detail='Press the running clock to hand over the turn.';}
  if(isFriend()){
    const online=friend.snapshot();
-   if(!online){heading=publicEntry==='ranked'?'Ranked online match':publicEntry?'Public online match':'Friend match';detail=publicEntry?'Connecting to your match…':'Create a room or accept an invitation.';}
+   if(!online){heading=publicEntry==='tournament'?'Tournament match':publicEntry==='ranked'?'Ranked online match':publicEntry?'Public online match':'Friend match';detail=publicEntry?'Connecting to your match…':'Create a room or accept an invitation.';}
    else if(online.state==='waiting'){heading='Waiting for friend';detail='Share the private invitation link with a friend.';}
    else if(online.state==='finished'){
      heading=online.result==='1-0'?'White wins':online.result==='0-1'?'Black wins':online.result==='1/2-1/2'?'Draw':'Match cancelled';
@@ -254,7 +257,7 @@ function render(){
  }
  $('status').textContent=t(heading);$('detail').textContent=t(detail);
  const online=isFriend()?friend.snapshot():null;
- if(online){publicEntry=online.competition==='ranked'?'ranked':online.competition==='casual'?'casual':false;describeMatch('friend');}
+ if(online){publicEntry=['ranked','casual','tournament'].includes(online.competition)?online.competition:false;describeMatch('friend');}
  playerCards.sync(online);
  const opponent=online?playerCards.card(online.myColor==='w'?'black':'white'):null;
  $('result-opponent').hidden=!opponent?.id;
@@ -459,7 +462,7 @@ function showLobby({keepLink=false}={}){
   lobby.setInvite(friend.hasLink());lobby.refresh();collection.refresh();shop.refresh();window.scrollTo(0,0);$('lobby-title').focus({preventScroll:true});
 }
 function describeMatch(mode){
-  $('match-title').textContent=mode==='bot'?t('Computer match'):mode==='friend'?t(publicEntry==='ranked'?'Ranked online match':publicEntry?'Public online match':'Private friend match'):t('Local match');
+  $('match-title').textContent=mode==='bot'?t('Computer match'):mode==='friend'?t(publicEntry==='tournament'?'Tournament match':publicEntry==='ranked'?'Ranked online match':publicEntry?'Public online match':'Private friend match'):t('Local match');
   $('match-mode-label').textContent=mode==='bot'?t('TRAINING / ROYAL ARENA'):mode==='friend'?t('ONLINE / ROYAL ARENA'):t('LOCAL / ROYAL ARENA');
 }
 function enterGame(mode,{publicMatch=false}={}){
@@ -530,6 +533,7 @@ $('again').onclick=()=>{
  clearResult();
  if(!isFriend()){reset();return;}
  const previous=friend.snapshot();
+ if(previous?.competition==='tournament'){showLobby();monthlyCompetition.open();return;}
  if(['casual','ranked'].includes(previous?.competition)){
    const preset=previous.timeControl,competition=previous.competition;showLobby();$('public-time-control').value=preset;$('public-competition').value=competition;
    $('public-time-control').dispatchEvent(new Event('change'));
@@ -552,7 +556,7 @@ function describeFullscreen(){
 $('account-dialog').addEventListener('close',()=>{if(!signedIn){pendingOnline=null;if(!friend.hasLink())pendingFriend=false;}});
 window.addEventListener('arena:account',e=>{
   const wasSignedIn=signedIn;accountReady=true;signedIn=e.detail.signedIn;
-  recovery.setAccount(e.detail);lobby.setAccount(e.detail);collection.setAccount(signedIn);shop.setAccount(e.detail);socialFriends.setAccount(e.detail);
+  recovery.setAccount(e.detail);lobby.setAccount(e.detail);collection.setAccount(signedIn);shop.setAccount(e.detail);socialFriends.setAccount(e.detail);monthlyCompetition.setAccount(e.detail);
   const restored=publicSearch.setAccount(e.detail,!playing&&!friend.hasLink()&&!pendingFriend&&!pendingOnline);
   if(!signedIn&&wasSignedIn&&isFriend()){showLobby();return;}
   if(signedIn&&!playing&&!restored){

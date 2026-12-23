@@ -300,9 +300,9 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
         $('invitation-player-label').textContent=t(invite?'Invited by':'Invitation from you');
       }
       $('friend-players').textContent=state?t('{0} (White) vs {1} (Black) · You: {2}',isolate(state.white),state.black?isolate(state.black):t('Waiting'),t(state.myColor==='w'?'White':'Black')):'';
-      const publicMatch=state?.competition==='casual'||state?.competition==='ranked';
-      $('friend-kind').textContent=t(state?.rated?'RANKED ONLINE MATCH':publicMatch?'PUBLIC ONLINE MATCH':'PRIVATE FRIEND MATCH');
-      $('friend-rating-policy').textContent=t(state?.rated?'Ranked results update Elo. Currency rewards are paused.':'Signed-in players only. Casual games, no ranking points.');
+      const publicMatch=['casual','ranked','tournament'].includes(state?.competition);
+      $('friend-kind').textContent=t(state?.competition==='tournament'?'TOURNAMENT MATCH':state?.rated?'RANKED ONLINE MATCH':publicMatch?'PUBLIC ONLINE MATCH':'PRIVATE FRIEND MATCH');
+      $('friend-rating-policy').textContent=t(state?.competition==='tournament'?'Tournament results are provisional until review.':state?.rated?'Ranked results update Elo. Currency rewards are paused.':'Signed-in players only. Casual games, no ranking points.');
       $('create-match').hidden=publicMatch||!!invite||!!(state&&state.state!=='finished');
       $('create-match').disabled=busy;
       $('friend-time-options').hidden=$('create-match').hidden;

@@ -1,6 +1,6 @@
 # Royal Arena Monthly Championship — rules and engineering plan
 
-Status: experimental registration, fixture generation and pure tournament calculations. **Not a live competition, not a FIDE-rated event, and not enabled in production.** Reviewed against the FIDE Handbook on 2026-12-23. The competition-specific choices below are Royal Arena rules, not FIDE titles, rating thresholds or an official event endorsement.
+Status: experimental registration, scheduled live group matches, result review and responsive web UI. **Not a public competition, not a FIDE-rated event, and not enabled in production.** Reviewed against the FIDE Handbook on 2026-12-23. The competition-specific choices below are Royal Arena rules, not FIDE titles, rating thresholds or an official event endorsement.
 
 ## Format v1 (100 confirmed participants)
 
@@ -43,18 +43,22 @@ The most recent reviewed and published monthly champion remains reigning champio
 ## Implemented in this branch
 
 - `packages/chess-core/competition.js`: balanced groups, Berger-cycle fixture generation, exact half/quarter-point arithmetic, qualification including unresolved ties, seeded knockout with alternating colors, review gate, rank and season calculations, champion history view.
-- Migration 024: monthly competition calendar, applications/check-in, frozen seeded roster and 450 fixture rows. No real games are created.
+- Migration 024: monthly competition calendar, applications/check-in, frozen seeded roster and 450 fixture rows. Migration 025 adds the tournament game type and durable fixture readiness, linked real games and reviewed outcomes.
 - Experimental web-cookie API: GET /api/v1/competitions/monthly/:month, GET/POST /api/v1/me/competitions/monthly/:month. POST accepts only action (register/check-in/withdraw) and rulesVersion. Session, eligibility, origin, rate limit, time window, idempotency and capacity are server checked.
 - Organizer CLI creates/freezes a local month. Set NODE_ENV=development, ARENA_MONTHLY_ENABLED=1 and a dedicated local DATABASE_URL. Apply migrations and build API first. Run `node --env-file=.env apps/api/scripts/monthly-competition.mjs create 2027-01` or `freeze 2027-01` during the freeze window. No production enablement.
 - Account erasure removes unselected applications and marks frozen seats withdrawn (pseudonymous fixtures remain, as with game history).
 - Backups, readiness and failover migration expectations updated. Local tests use isolated schemas.
+- The periodic worker treats each persisted fixture as a durable activation job. Two eligible players confirm readiness in the interval [scheduled time minus 10 minutes, scheduled time plus 5 minutes). At/after the scheduled time the worker locks both players, the competition and fixture, checks prior rounds are fully reviewed and creates the game plus fixture link atomically. Replays cannot duplicate a game. A conflicting open game, absent player, late worker or withdrawn account blocks activation for operator review rather than inventing a result. Tournament games have server-owned automatic clocks and no Elo, coins or progression rewards; new private/public games are blocked while a tournament game is active.
+- Local operator CLI: `node --env-file=.env apps/api/scripts/monthly-competition.mjs review 2027-01 G1-R1-B1 accept arbiter-name "Reviewed authoritative game evidence"`. Accept reads the finished game result; an explicit result requires a reason, and a missing game can be adjudicated only after the start window. One immutable review per fixture, no HTTP review write API. Appeals, reversal, rescheduling and independent fair-play evidence are release gates. The result shown by the match engine is provisional until review. A correction is stored on the fixture rather than altering historical PGN.
+- Web endpoints: GET /api/v1/competitions/monthly (current/upcoming), GET /api/v1/competitions/monthly/:month/standings, POST /api/v1/me/competitions/monthly/:month/ready with only fixtureId. The bilingual Tournaments dialog shows status, registration/check-in, rank, next opponent, readiness, reviewed standings, qualification preview, and resumes the actual existing online match. Native transport excludes experimental tournament games.
+- Local live integration: 100 authenticated fixture accounts, 50 simultaneously active game records, two independent worker pools, 102 legal moves, 50 finished/reviewed group games, no duplicate games or Elo/currency rewards, no-show review, actual periodic round-two activation and provisional timeout. This is an isolated local API integration, not production network/load certification. The browser regression uses mocked API states to exercise the English/Arabic responsive UI and actual navigation logic.
 
 ## Next release gates
 
-1. Add the competition game type, transactional fixture activation, exactly-once game settlement, no-show/reconnection policy, persisted knockout series and fair-play/appeal evidence. An outbox worker must lock the tournament, activate scheduled pairings idempotently, and never accept a result from the browser. Ensure account erasure, concurrent moves, and clock expiry remain safe. Publish results only from server games or audited arbiter decisions.
-2. Build one simple Tournaments screen: current champion, registration/check-in, next opponent and time, standings, bracket and season rank. One action per state. Support EN/AR, keyboard/touch and responsive layout; no extra technical settings.
-3. Test 50 simultaneously active game sessions with 100 synthetic players, clock expiry, reconnects, failover, duplicate jobs, tied playoffs, withdrawals, no-shows, review/appeals, and native/web parity. Fixture count alone is not a concurrency/load test.
-4. Run security and production verification, GitHub Actions and device tests, then enable public registration. No actual championship is scheduled or opened by this branch.
+1. Persist and activate qualification tie playoffs and knockout series, including audited series decisions, final champion publication, season points history, and the Hall of Champions. The existing pure calculations are not live persistence.
+2. Add independent fair-play evidence, appeals/reversal and server-outage/rescheduling operations. Resolve all FIDE timeout/dead-position and resignation edge cases before certification. No automatic cheating verdicts.
+3. Add the live bracket and champion/history UI; test reconnects, cross-replica failover, all withdrawal cases, native/web parity and realistic 100-client sustained load. The local live group test does not certify production capacity.
+4. Run security and production verification, GitHub Actions and device tests, then enable public registration. No actual championship is scheduled or opened to the public by this branch.
 
 ## Primary references
 

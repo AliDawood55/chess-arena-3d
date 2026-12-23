@@ -49,7 +49,7 @@ export class Progression {
   async settleFinishedGame(client:PoolClient,gameId:string){
     const {rows}=await client.query<Finished>('SELECT id,white_id,black_id,state,result,reason,competition,rated FROM games WHERE id=$1 FOR UPDATE',[gameId]);
     const g=rows[0];
-    if(!g||g.state!=='finished'||!g.black_id||g.white_id===g.black_id||!['1-0','0-1','1/2-1/2'].includes(g.result||''))return;
+    if(!g||g.competition==='tournament'||g.state!=='finished'||!g.black_id||g.white_id===g.black_id||!['1-0','0-1','1/2-1/2'].includes(g.result||''))return;
     const white=g.white_id,black=g.black_id;
     const score:0|0.5|1=g.result==='1-0'?1:g.result==='0-1'?0:0.5;
     // Acquire the same user order for simultaneous matches to avoid reversed lock order.

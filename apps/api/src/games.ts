@@ -16,7 +16,7 @@ const square=/^[a-h][1-8]$/;
 const tokenPattern=/^[a-f0-9]{64}$/;
 const digest=(token:string)=>createHash('sha256').update(token).digest('hex');
 const inviteMs=30*60*1000;
-type GameRow=ClockRow&{id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null;rated:boolean;competition:'private'|'casual'|'ranked';ranked_white_start:number|null;ranked_black_start:number|null};
+type GameRow=ClockRow&{id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null;rated:boolean;competition:'private'|'casual'|'ranked'|'tournament';ranked_white_start:number|null;ranked_black_start:number|null};
 type MoveRow={ply:number;user_id:string;client_move_id:string;from_square:string;to_square:string;promotion:string|null;san:string;fen_after:string};
 function validId(value:unknown):string {
   if(typeof value!=='string'||!uuid.test(value))throw new BadRequestException('Invalid identifier');
@@ -129,7 +129,7 @@ export class Games {
     return {white:{username:row.white_name,avatar:row.white_avatar,...(nativeAccess===undefined?{id:row.white_id}:{})},black:row.black_name?{username:row.black_name,avatar:row.black_avatar,...(nativeAccess===undefined?{id:row.black_id}:{})}:null};
   }
   async list(user:string,nativeAccess?:string){
-    const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<GameRow>(`SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.white_id=$1 OR g.black_id=$1 ORDER BY g.created_at DESC LIMIT 20`,[user]));
+    const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<GameRow>(`SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE (g.white_id=$1 OR g.black_id=$1) ${nativeAccess===undefined?'':"AND g.competition<>'tournament'"} ORDER BY g.created_at DESC LIMIT 20`,[user]));
     return rows.map(g=>summary(g,user));
   }
   // A separate bounded list of actionable games, independent of the
@@ -140,8 +140,9 @@ export class Games {
       SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name,statement_timestamp() AS observed_at
       FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id
       WHERE (g.white_id=$1 OR g.black_id=$1)
+        ${nativeAccess===undefined?'':"AND g.competition<>'tournament'"}
         AND (g.state='active' OR (g.state='waiting' AND g.created_at>statement_timestamp()-interval '30 minutes'))
-      ORDER BY CASE WHEN g.state='active' AND g.competition IN ('casual','ranked') THEN 0
+      ORDER BY CASE WHEN g.state='active' AND g.competition IN ('casual','ranked','tournament') THEN 0
                     WHEN g.state='active' THEN 1 ELSE 2 END,g.created_at DESC,g.id
       LIMIT 20`,[user]));
     const open=[];
@@ -163,8 +164,8 @@ export class Games {
   }
   private async reserveSeat(client:PoolClient,user:string){
       if((await client.query('SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[user])).rowCount!==1)throw new UnauthorizedException('Sign in first');
-      const {rows}=await client.query<{n:number}>("SELECT count(*)::int AS n FROM games WHERE (white_id=$1 OR black_id=$1) AND (state='active' OR (state='waiting' AND created_at>now()-interval '30 minutes'))",[user]);
-      if(rows[0].n>=5)throw new ConflictException('Finish or cancel a match before creating another');
+      const {rows}=await client.query<{n:number;tournament_active:boolean}>("SELECT count(*)::int AS n,COALESCE(bool_or(state='active' AND competition='tournament'),false) AS tournament_active FROM games WHERE (white_id=$1 OR black_id=$1) AND (state='active' OR (state='waiting' AND created_at>now()-interval '30 minutes'))",[user]);
+      if(rows[0].tournament_active||rows[0].n>=5)throw new ConflictException('Finish or cancel a match before creating another');
   }
   async create(user:string,input:unknown={},nativeAccess?:string){
     const data=body(input),preset=parsePreset(data.timeControl),settings=presetSettings(preset),mode=parseClockMode(data.clockMode,preset);

@@ -97,7 +97,7 @@ export class Matchmaking {
  }
  private async canSeat(client:PoolClient,user:string){
   const {rows}=await client.query<{n:number;public_active:number}>(`
-   SELECT count(*)::int AS n,count(*) FILTER(WHERE state='active' AND competition IN ('casual','ranked'))::int AS public_active
+   SELECT count(*)::int AS n,count(*) FILTER(WHERE state='active' AND competition IN ('casual','ranked','tournament'))::int AS public_active
    FROM games WHERE (white_id=$1 OR black_id=$1)
    AND (state='active' OR (state='waiting' AND created_at>now()-interval '30 minutes'))
   `,[user]);
@@ -167,7 +167,7 @@ export class Matchmaking {
     ))
     AND t.expires_at>clock_timestamp() AND t.last_seen_at>clock_timestamp()-interval '25 seconds'
     AND ${ticketLive}
-    AND NOT EXISTS(SELECT 1 FROM games g WHERE g.competition IN ('casual','ranked') AND g.state='active' AND (g.white_id=t.user_id OR g.black_id=t.user_id))
+    AND NOT EXISTS(SELECT 1 FROM games g WHERE g.competition IN ('casual','ranked','tournament') AND g.state='active' AND (g.white_id=t.user_id OR g.black_id=t.user_id))
     AND (SELECT count(*) FROM games g WHERE (g.white_id=t.user_id OR g.black_id=t.user_id)
      AND (g.state='active' OR (g.state='waiting' AND g.created_at>now()-interval '30 minutes')))<5
     ORDER BY t.created_at,t.user_id LIMIT 1 FOR UPDATE OF u SKIP LOCKED

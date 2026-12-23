@@ -150,6 +150,8 @@ export async function verifyBackup(directory,verify=async()=>{}){
   if(friendsVersion!=='1')throw Error('Expected player friends migration 023 not found');
   const monthlyVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='024_monthly_competitions.sql'");
   if(monthlyVersion!=='1')throw Error('Expected monthly competition migration 024 not found');
+  const liveVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='025_monthly_live_games.sql'");
+  if(liveVersion!=='1')throw Error('Expected monthly live games migration 025 not found');
   const nativeIndex=await sql(id,'arena_restore',"SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE i.indrelid='public.mobile_refresh_tokens'::regclass AND c.relname='mobile_refresh_current_idx' AND i.indisunique AND i.indisvalid AND i.indisready");
   if(nativeIndex!=='1')throw Error('Restored current-refresh uniqueness index missing');
   const deadlineIndex=await sql(id,'arena_restore',"SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE i.indrelid='public.games'::regclass AND c.relname='games_active_clock_due_idx' AND i.indisvalid AND i.indisready");

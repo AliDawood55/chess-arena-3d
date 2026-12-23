@@ -6,7 +6,8 @@ import {Accounts} from './accounts.js';
 import {Database} from './database.js';
 import {config} from './config.js';
 import {consume} from './http.js';
-import {MONTHLY_FORMAT,monthlySchedule,seasonForMonth} from '../../../packages/chess-core/competition.js';
+import {monthlyEnabled,monthlyFixtureId,markMonthlyReady,monthlyStandings} from './monthly-live.js';
+import {MONTHLY_FORMAT,monthlySchedule,seasonForMonth,competitiveRank} from '../../../packages/chess-core/competition.js';
 
 const maxApplications=200;
 const pattern=/^\d{4}-(0[1-9]|1[0-2])$/;
@@ -48,10 +49,18 @@ async function status(db:Executor,month:string,user?:string){
  const view={month,season:seasonForMonth(month),rulesVersion:row.rules_version,phase:phase(row),capacity:100,registrationLimit:maxApplications,...counts,registrationOpensAt:row.registration_opens_at,registrationClosesAt:row.registration_closes_at,checkinClosesAt:row.checkin_closes_at,firstRoundAt:row.first_round_at,format:MONTHLY_FORMAT};
  if(!user)return view;
  const entry=(await db.query<Entry>('SELECT joined_at,checked_in_at,draw_number,withdrawn_at,group_number,seat_number FROM monthly_competition_entries WHERE month=$1 AND user_id=$2',[month,user])).rows[0];
- const ownFixtures=entry?.draw_number&&!entry.withdrawn_at?(await db.query(`SELECT fixture_id AS id,round_number AS round,board_number AS board,scheduled_at AS "scheduledAt",time_control AS "timeControl",
- CASE WHEN white_id=$2 THEN 'white' ELSE 'black' END AS color
- FROM monthly_competition_fixtures WHERE month=$1 AND (white_id=$2 OR black_id=$2) ORDER BY round_number`,[month,user])).rows:[];
- return {...view,entry:entry?{registered:true,checkedIn:!!entry.checked_in_at,selected:entry.draw_number!==null,withdrawn:!!entry.withdrawn_at,group:entry.group_number,seat:entry.seat_number}:null,eligible:await eligible(db,user),fixtures:ownFixtures};
+ const ownFixtures=entry?.draw_number&&!entry.withdrawn_at?(await db.query(`SELECT f.fixture_id AS id,f.round_number AS round,f.board_number AS board,f.scheduled_at AS "scheduledAt",f.time_control AS "timeControl",
+ CASE WHEN f.white_id=$2 THEN 'white' ELSE 'black' END AS color,
+ CASE WHEN f.white_id=$2 THEN f.white_ready_at IS NOT NULL ELSE f.black_ready_at IS NOT NULL END AS "myReady",
+ CASE WHEN f.white_id=$2 THEN f.black_ready_at IS NOT NULL ELSE f.white_ready_at IS NOT NULL END AS "opponentReady",
+ CASE WHEN opponent.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(opponent.display_name,opponent.username) END AS opponent,
+ f.game_id AS "gameId",g.state AS "gameState",g.result AS "gameResult",f.reviewed_result AS "reviewedResult",
+ (f.game_id IS NULL AND f.reviewed_at IS NULL AND clock_timestamp()>=f.scheduled_at-interval '10 minutes'
+ AND clock_timestamp()<f.scheduled_at+interval '5 minutes' AND NOT EXISTS(SELECT 1 FROM monthly_competition_fixtures p WHERE p.month=f.month AND p.round_number<f.round_number AND p.reviewed_at IS NULL)) AS "readyAllowed"
+ FROM monthly_competition_fixtures f JOIN users opponent ON opponent.id=CASE WHEN f.white_id=$2 THEN f.black_id ELSE f.white_id END
+ LEFT JOIN games g ON g.id=f.game_id WHERE f.month=$1 AND (f.white_id=$2 OR f.black_id=$2) ORDER BY f.round_number`,[month,user])).rows:[];
+ const rating=(await db.query<{rating:number;games_played:number}>('SELECT rating,games_played FROM ratings WHERE user_id=$1',[user])).rows[0]??{rating:1200,games_played:0};
+ return {...view,entry:entry?{registered:true,checkedIn:!!entry.checked_in_at,selected:entry.draw_number!==null,withdrawn:!!entry.withdrawn_at,group:entry.group_number,seat:entry.seat_number}:null,eligible:await eligible(db,user),fixtures:ownFixtures,rank:competitiveRank(rating.rating,rating.games_played)};
 }
 // Internal operator entrypoints: no HTTP route creates or freezes a tournament.
 export async function createMonthlyCompetition(pool:Pool,input:unknown){
@@ -100,9 +109,18 @@ export class MonthlyCompetition {
  private enabled(){
   // No production registration until the live-game, withdrawal,
   // appeal and result-finalization integration is complete.
-  if(process.env.ARENA_MONTHLY_ENABLED!=='1'||!['development','test'].includes(process.env.NODE_ENV||''))throw new NotFoundException('Monthly competition unavailable');
+  if(!monthlyEnabled())throw new NotFoundException('Monthly competition unavailable');
  }
+ async current(){this.enabled();const {rows}=await this.db.pool.query("SELECT month FROM monthly_competitions WHERE state<>'cancelled' AND month>=to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM') ORDER BY month LIMIT 1");return {month:rows[0]?.month??null};}
  async view(input:unknown){this.enabled();return status(this.db.pool,competitionMonth(input));}
+ async standings(input:unknown){this.enabled();const month=competitionMonth(input),row=await getMonth(this.db.pool,month);if(row.state!=='scheduled')throw new ConflictException('Standings unavailable');return monthlyStandings(this.db.pool,month);}
+ async ready(token:string|null,input:unknown,data:unknown){
+  this.enabled();const month=competitionMonth(input);
+  if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).length!==1)throw new BadRequestException('Invalid tournament fixture');
+  const id=monthlyFixtureId((data as {fixtureId?:unknown}).fixtureId),user=await this.accounts.me(token);
+  if(!await consume(this.db,'monthly-ready:'+user.id,20,60))throw new HttpException('Try again later',429);
+  return this.accounts.withShopAccount(token,async(client,uid)=>{await markMonthlyReady(client,month,id,uid);return status(client,month,uid);});
+ }
  async own(token:string|null,input:unknown){this.enabled();const month=competitionMonth(input);return this.accounts.withShopAccount(token,(client,user)=>status(client,month,user));}
  async act(token:string|null,input:unknown,data:unknown){
   this.enabled();const month=competitionMonth(input);
@@ -145,6 +163,10 @@ export class MonthlyCompetitionController {
   const found=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(prefix));
   return found.length===1?found[0].slice(prefix.length):null;
  }
+ @Get('competitions/monthly') current(){return this.competition.current();}
+ @Get('competitions/monthly/:month/standings') standings(@Param('month') month:string){return this.competition.standings(month);}
+ @Post('me/competitions/monthly/:month/ready') @HttpCode(200)
+ ready(@Param('month') month:string,@Req() req:Request,@Body() data:unknown){if(req.headers.origin!==this.settings.appOrigin)throw new ForbiddenException('Origin not allowed');return this.competition.ready(this.token(req),month,data);}
  @Get('competitions/monthly/:month') view(@Param('month') month:string){return this.competition.view(month);}
  @Get('me/competitions/monthly/:month') own(@Param('month') month:string,@Req() req:Request){return this.competition.own(this.token(req),month);}
  @Post('me/competitions/monthly/:month') @HttpCode(200)

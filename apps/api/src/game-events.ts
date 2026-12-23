@@ -32,7 +32,7 @@ export class GameEvents implements OnModuleDestroy {
   // also rechecks membership, without touching presence or game clocks.
   const {rows}=await this.db.pool.query<{user_id:string;member:boolean}>(`
     SELECT s.user_id, EXISTS(
-      SELECT 1 FROM games g WHERE g.id=$2 AND (g.white_id=s.user_id OR g.black_id=s.user_id)
+      SELECT 1 FROM games g WHERE g.id=$2 AND (g.white_id=s.user_id OR g.black_id=s.user_id) ${native?"AND g.competition<>'tournament'":''}
     ) AS member FROM ${native?'mobile_sessions':'sessions'} s WHERE ${native?'s.access_hash=$1 AND s.access_expires_at>clock_timestamp() AND s.idle_expires_at>clock_timestamp() AND s.absolute_expires_at>clock_timestamp()':'s.token_hash=$1 AND s.expires_at>now()'}
   `,[hash,id]);
   const row=rows[0];

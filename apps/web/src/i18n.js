@@ -4,7 +4,8 @@ import {socialArabic} from './social-arabic.js';
 import {accountExperienceArabic} from './account-experience-arabic.js';
 import {shopArabic} from './shop-arabic.js';
 import {friendsArabic} from './friends-arabic.js';
-const translations={...arabic,...journeyArabic,...socialArabic,...accountExperienceArabic,...shopArabic,...friendsArabic};
+import {monthlyArabic} from './monthly-arabic.js';
+const translations={...arabic,...journeyArabic,...socialArabic,...accountExperienceArabic,...shopArabic,...friendsArabic,...monthlyArabic};
 
 export let language='en';
 

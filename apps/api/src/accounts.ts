@@ -49,7 +49,7 @@ export class Accounts {
       await this.db.pool.query('SELECT i.subject,a.state_hash,f.friend_id FROM social_identities i CROSS JOIN social_login_attempts a CROSS JOIN social_friends f LIMIT 0');
       await this.db.pool.query('SELECT p.price,e.pack_id FROM shop_purchases p CROSS JOIN shop_equipment e LIMIT 0');
       await this.db.pool.query('SELECT u.display_name,f.state,j.kind,n.id FROM users u CROSS JOIN arena_friendships f CROSS JOIN friend_jobs j CROSS JOIN friend_notifications n LIMIT 0');
-      await this.db.pool.query('SELECT t.state,e.draw_number,f.fixture_id FROM monthly_competitions t CROSS JOIN monthly_competition_entries e CROSS JOIN monthly_competition_fixtures f LIMIT 0');
+      await this.db.pool.query('SELECT t.state,e.draw_number,f.fixture_id,f.game_id,f.reviewed_at FROM monthly_competitions t CROSS JOIN monthly_competition_entries e CROSS JOIN monthly_competition_fixtures f LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
   }
   limit(ip:string) {
