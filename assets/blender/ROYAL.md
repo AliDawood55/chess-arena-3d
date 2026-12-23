@@ -29,4 +29,4 @@ The export batches gallery geometry by material while retaining editable source 
 
 tests/validate-art.mjs verifies manifest sizes, GLB headers, embedded resources, grounded piece bounds, matching heights, relative heights and four king/rook paths at 2,001 positions each. The Playwright royal-art test checks actual model loads and moves a pawn. Set CI_ROYAL_REQUIRED=1 to require those models. The fallback case intercepts the manifest independently.
 
-Generated models and the editable scene are ignored by Git. CI regenerates and uploads royal-arena-preview. Keep the source scene out of the web root. Release the manifest and GLBs together.
+The fourteen runtime GLBs and their matching manifest are versioned together so a fresh checkout preserves the Royal appearance without Blender. The editable generated scene is still ignored by Git. CI regenerates and validates the exports and uploads royal-arena-preview. Keep the source scene out of the web root. Release the manifest and GLBs together.
