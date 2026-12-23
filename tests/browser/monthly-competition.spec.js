@@ -8,7 +8,7 @@ test('monthly championship flows from registration to ready and live match, resp
  const ownPath='/api/v1/me/competitions/monthly/'+month;
  let phase='registration',entry=null,myReady=false,live=false,finished=false;
  const mutations=[];
- function own(){return {month,season:'2027-Q1',rulesVersion:'royal-monthly-v1',phase,capacity:100,registrationLimit:200,registered:entry?100:99,checkedIn:entry?.checkedIn?100:99,selected:phase==='scheduled'?100:0,
+ function own(){return {month,season:'2027-Q1',rulesVersion:'royal-monthly-v2',phase,capacity:100,registrationLimit:200,registered:entry?100:99,checkedIn:entry?.checkedIn?100:99,selected:phase==='scheduled'?100:0,
   registrationClosesAt:'2027-01-08T00:00:00Z',firstRoundAt:'2027-01-11T17:00:00Z',eligible:true,rank:'silver',entry,
   fixtures:phase==='scheduled'?[{id:fixtureId,round:1,board:1,scheduledAt,timeControl:'15+10',color:'white',myReady,opponentReady:myReady,opponent:'<b>Royal Opponent</b>',readyAllowed:!live,gameId:live?gameId:null,gameState:live?(finished?'finished':'active'):null,gameResult:finished?'1-0':null,reviewedResult:null}]:[]};}
  await page.route('**/api/v1/me',r=>r.fulfill({json:me}));
@@ -16,7 +16,7 @@ test('monthly championship flows from registration to ready and live match, resp
  await page.route('**'+ownPath,async r=>{
   if(r.request().method()==='POST'){
    const data=r.request().postDataJSON();mutations.push(data);
-   expect(data.rulesVersion).toBe('royal-monthly-v1');
+   expect(data.rulesVersion).toBe('royal-monthly-v2');
    if(data.action==='register')entry={registered:true,checkedIn:false,selected:false,group:null};
    if(data.action==='check-in')entry={...entry,checkedIn:true};
   }
@@ -74,7 +74,7 @@ test('knockout bracket, reigning champion, season and appeal are responsive and 
  const month='2027-03',path='/api/v1/competitions/monthly/'+month,ownPath='/api/v1/me/competitions/monthly/'+month;
  const me={id:randomUUID(),username:'CupPlayer',email:'cup@example.test',emailVerified:true,avatar:null,createdAt:new Date().toISOString()};
  let appealed=false;
- const own=()=>({month,season:'2027-Q1',rulesVersion:'royal-monthly-v1',phase:'scheduled',capacity:100,registered:100,checkedIn:100,selected:100,registrationClosesAt:'2027-03-08T00:00:00Z',firstRoundAt:'2027-03-11T17:00:00Z',rank:'gold',eligible:true,entry:{registered:true,checkedIn:true,selected:true,group:1},
+ const own=()=>({month,season:'2027-Q1',rulesVersion:'royal-monthly-v2',phase:'scheduled',capacity:100,registered:100,checkedIn:100,selected:100,registrationClosesAt:'2027-03-08T00:00:00Z',firstRoundAt:'2027-03-11T17:00:00Z',rank:'gold',eligible:true,entry:{registered:true,checkedIn:true,selected:true,group:1},
  champion:{month:'2027-02',name:'<b>Previous champion</b>'},history:[{month:'2027-02',name:'<b>Previous champion</b>'}],leaderboard:[{rank:1,name:'Previous champion',points:100},{rank:2,name:'CupPlayer',points:70}],
  fixtures:[{id:'K1-1-G1',round:10,seriesIndex:0,reviewedResult:'1-0',appealAllowed:!appealed,appealStatus:appealed?'pending':null,gameState:'finished',timeControl:'15+10',scheduledAt:'2027-03-22T17:00:00Z',color:'white',opponent:'Opponent'}]});
  await page.route('**/api/v1/me',r=>r.fulfill({json:me}));

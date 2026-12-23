@@ -202,7 +202,8 @@ try{
 
  // Migrate and create actual application data only after sync is confirmed.
  await migrate(primaryUrl);
- assert.equal(Number(await value(standbyUrl,'SELECT count(*) FROM schema_migrations')),28);
+ assert.equal(Number(await value(standbyUrl,'SELECT count(*) FROM schema_migrations')),29);
+ assert.equal(await value(standbyUrl,"SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name='029_monthly_rules.sql')"),true);
  assert.equal(await value(standbyUrl,"SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name='028_fair_play_context.sql')"),true);
  assert.equal(Number(await value(standbyUrl,"SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexname IN ('fair_play_history_white','fair_play_history_black')")),2);
  assert.equal(await value(standbyUrl,"SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name='027_monthly_staff.sql')"),true);
