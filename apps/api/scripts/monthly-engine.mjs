@@ -105,7 +105,7 @@ export async function analyzeMonthlyGame(game,moves,{engineFactory=openMonthlyEn
     rows.push({ply:sample.ply,played:sample.played,best:best.best,legalCount:sample.legalCount,bestScore:best.score,playedScore:actual.score,cpLoss});
    }
    const cp=rows.map(r=>r.cpLoss).filter(Number.isFinite),intervals=times[color].slice().sort((a,b)=>a-b);
-   evidence.players[color]={samples:rows.length,eligiblePositions:candidates[color].length,topMoveMatches:rows.filter(r=>r.played===r.best).length,meanCentipawnLoss:cp.length?Math.round(cp.reduce((a,b)=>a+b,0)/cp.length):null,medianServerMoveIntervalMs:intervals.length?intervals[Math.floor(intervals.length/2)]:null,positions:rows};
+   evidence.players[color]={samples:rows.length,eligiblePositions:candidates[color].length,topMoveMatches:rows.filter(r=>r.played===r.best).length,meanCentipawnLoss:cp.length?Math.round(cp.reduce((a,b)=>a+b,0)/cp.length):null,medianServerMoveIntervalMs:intervals.length?intervals[Math.floor(intervals.length/2)]:null,serverMoveIntervalSamples:intervals.length,lowerQuartileServerMoveIntervalMs:intervals.length?intervals[Math.floor((intervals.length-1)*.25)]:null,upperQuartileServerMoveIntervalMs:intervals.length?intervals[Math.floor((intervals.length-1)*.75)]:null,centipawnSamples:cp.length,positions:rows};
   }
   return {...evidence,sampleStatus:total>=12?'sampled':'limited',warning:'Bounded post-game engine and server timing signals are not proof of cheating. Independent contextual review is mandatory.'};
  }finally{await engine?.close();}

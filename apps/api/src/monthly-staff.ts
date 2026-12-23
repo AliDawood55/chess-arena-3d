@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import type {Request} from 'express';
 import type {PoolClient} from 'pg';
 import {Accounts} from './accounts.js';
+import {loadFairPlayContext} from './fair-play-context.js';
 import {Database} from './database.js';
 import {config} from './config.js';
 import {consume} from './http.js';
@@ -98,7 +99,8 @@ export class MonthlyStaff {
    const appeals=role==='arbiter'?(await client.query('SELECT a.appellant_id,a.reason,a.decision,a.original_result,a.corrected_result,CASE WHEN a.appellant_id=f.white_id THEN $3::text ELSE $4::text END AS appellant_color FROM monthly_competition_appeals a JOIN monthly_competition_fixtures f USING(month,fixture_id) WHERE a.month=$1 AND a.fixture_id=$2 ORDER BY a.created_at,a.appellant_id',[month,id,'white','black'])).rows:[];
    await audit(client,user,role,month,'inspect','Accessed private fixture evidence',id);
    const canDecideAppeal=role==='arbiter'&&!!(await client.query("SELECT 1 FROM monthly_competition_fixtures f JOIN monthly_staff_audit a ON a.month=f.month AND a.fixture_id=f.fixture_id AND a.action='review' AND f.reviewer='staff-'||a.actor_id::text WHERE f.month=$1 AND f.fixture_id=$2 AND a.actor_id<>$3",[month,id,user])).rowCount;
-   return {role,fixture:f,game,moves:moves.slice(0,512),movesTruncated:moves.length>512,engine,reports,appeals,canDecideAppeal,warning:'Evidence is not a cheating verdict. Human review is required.'};
+   const context=f.game_id&&game?.state==='finished'?await loadFairPlayContext(client,f.game_id,engine?.evidence):null;
+   return {role,fixture:f,game,moves:moves.slice(0,512),movesTruncated:moves.length>512,engine,context,reports,appeals,canDecideAppeal,warning:'Evidence is not a cheating verdict. Human review is required.'};
   });
  }
  history(token:string|null,input:unknown){
