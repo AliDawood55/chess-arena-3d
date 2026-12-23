@@ -136,7 +136,7 @@ async function press(replica,g,player){
  })).data;
 }
 const tables=['schema_migrations','users','sessions','games','game_invites','game_moves',
- 'ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets','fair_play_reports','fair_play_signals','fair_play_audit','mobile_sessions','mobile_refresh_tokens','social_identities','social_login_attempts','social_friends'];
+ 'ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets','fair_play_reports','fair_play_signals','fair_play_audit','mobile_sessions','mobile_refresh_tokens','social_identities','social_login_attempts','social_friends','shop_purchases','shop_equipment'];
 async function withNative(url,fn){
  const pool=new pg.Pool({connectionString:url,max:2,statement_timeout:8000,lock_timeout:3000});
  try{const db={pool};return await fn(new MobileSessions(db,new Accounts(db)));}finally{await pool.end();}
@@ -202,7 +202,7 @@ try{
 
  // Migrate and create actual application data only after sync is confirmed.
  await migrate(primaryUrl);
- assert.equal(Number(await value(standbyUrl,'SELECT count(*) FROM schema_migrations')),20);
+ assert.equal(Number(await value(standbyUrl,'SELECT count(*) FROM schema_migrations')),21);
  const before=await Promise.all([launch(primaryUrl),launch(primaryUrl)]);
  for(const replica of before)await request(replica,'/ready');
  const a=await player(before[0]),b=await player(before[1]),outsider=await player(before[0]);

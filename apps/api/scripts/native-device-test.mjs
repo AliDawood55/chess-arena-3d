@@ -40,7 +40,7 @@ async function verifyDatabase(connectionString){
  try{
   const {rows}=await pool.query("SELECT current_database() AS db,current_user AS role,to_regclass('public.schema_migrations') IS NOT NULL AS migrated");
   if(rows[0]?.db!==deviceDatabase||rows[0]?.role!==deviceDatabase||!rows[0]?.migrated)throw Error('Disposable database identity or migration missing');
-  const marker=await pool.query("SELECT 1 FROM schema_migrations WHERE name='020_social_auth.sql'");
+  const marker=await pool.query("SELECT 1 FROM schema_migrations WHERE name='021_cosmetic_shop.sql'");
   if(marker.rowCount!==1)throw Error('Expected native test migrations');
  }finally{await pool.end();}
 }

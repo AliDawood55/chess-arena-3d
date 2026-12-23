@@ -11,6 +11,7 @@
       <button type="button" data-jump="mode-heading">Play</button>
       <button type="button" data-jump="recent-heading">My games</button>
       <button type="button" data-jump="board-collection-heading">Collection</button>
+      <button type="button" data-shop-open hidden>Shop</button>
     </nav>
     <section class="account-bar" aria-label="Player account">
       <div class="account-identity"><button id="account-avatar-trigger" type="button" aria-label="Open profile and photo options" title="Open profile and photo options"><span id="account-avatar" class="account-avatar" aria-hidden="true">G</span></button><div><strong id="account-name" dir="auto">Guest player</strong><span id="account-state" class="muted" aria-live="polite">Checking your session…</span></div></div>
@@ -114,7 +115,12 @@
       <div class="board-collection-copy"><span class="eyebrow">LEVEL REWARDS</span><h2 id="board-collection-heading" tabindex="-1">Board collection</h2><p><strong id="board-equipped-name">Royal Ivory</strong> · equipped</p><p id="board-collection-summary" role="status">Sign in to unlock more boards.</p><div id="board-level-progress" class="board-level-progress" hidden><progress id="board-level-meter" max="100" value="0" aria-label="XP toward next level"></progress><p id="board-level-label" class="muted"></p></div></div>
       <button id="board-collection-open" class="subtle" type="button">View collection</button>
     </section>
-    <footer>CHESS ARENA &middot; ROYAL EDITION &middot; <a href="/engine/stockfish-19.0.2/NOTICE.txt">Stockfish GPLv3 &amp; source</a> &middot; <a href="/engine/stockfish-19.0.2/source.tar.gz">Engine source</a> &middot; <a href="/engine/stockfish-19.0.2/nn-61e7af4bb97d.nnue">Lite network</a></footer>
+      <section id="shop-lobby" class="lobby-panel" aria-labelledby="shop-heading" hidden>
+        <div><span class="eyebrow">ROYAL COSMETICS</span><h2 id="shop-heading">Discover 20 fantasy sets</h2>
+          <p class="shop-lobby-detail"><span class="shop-gem" id="shop-lobby-balance">20 original fantasy sets</span><span id="shop-lobby-equipped">Royal Ivory</span></p>
+        </div><button type="button" data-shop-open hidden>Browse shop</button>
+      </section>
+      <footer>CHESS ARENA &middot; ROYAL EDITION &middot; <a href="/engine/stockfish-19.0.2/NOTICE.txt">Stockfish GPLv3 &amp; source</a> &middot; <a href="/engine/stockfish-19.0.2/source.tar.gz">Engine source</a> &middot; <a href="/engine/stockfish-19.0.2/nn-61e7af4bb97d.nnue">Lite network</a></footer>
   </section>
   <section id="match-screen" class="match-screen" aria-label="Chess match" hidden>
     <div id="scene" tabindex="0" role="application" aria-label="Chessboard. Use arrows to move, Enter to select and Escape to clear."></div>
@@ -123,6 +129,7 @@
     <span id="capture-status" class="capture-status" aria-live="polite"></span>
     <output id="square-info" aria-live="polite"></output>
     <span id="asset-status" hidden></span>
+    <p id="shop-match-note" role="status" hidden></p>
     <div id="loading" role="status"><span class="load-gem" aria-hidden="true"></span>Preparing the board…</div>
     <aside id="score-sheet" aria-labelledby="sheet-heading">
       <div class="sheet-heading"><strong id="sheet-heading">Move history</strong><span id="sheet-count" dir="ltr">0</span></div>
@@ -181,6 +188,22 @@
   </section>
 </main>
   <aside id="reward-toast" aria-label="Collection update" hidden><div id="reward-toast-preview" class="board-preview" aria-hidden="true"></div><div class="reward-toast-copy" role="status"><strong id="reward-toast-title"></strong><p id="reward-toast-detail"></p></div><button id="reward-toast-view" type="button" class="subtle">View rewards</button><button id="reward-toast-dismiss" type="button" class="subtle" aria-label="Dismiss reward notification">×</button></aside>
+  <dialog id="royal-shop" aria-labelledby="shop-title">
+    <header class="shop-header"><div><span class="eyebrow">ROYAL COSMETICS</span><h2 id="shop-title">Royal shop</h2><p id="shop-owned-count" class="muted"></p></div>
+      <div class="shop-wallet"><span>Your gems</span><strong class="shop-gem" id="shop-balance">—</strong></div>
+      <form method="dialog"><button class="subtle" id="shop-close">Close</button></form>
+    </header>
+    <div class="shop-scroll"><section class="shop-controls">
+      <p>Cosmetics only. Every account starts with 120 gems; eligible private matches earn 20 gems. No cash purchases or competitive advantage.</p>
+      <details class="shop-rules"><summary>How to earn gems</summary><p class="muted">Earn gems through the same capped private-match rewards (minimum 16 half-moves, one reward per opponent per UTC day, up to three daily).</p></details>
+      <div class="shop-controls-row"><button id="shop-sign-in" type="button">Sign in to purchase sets</button><button id="shop-classic" class="subtle" type="button">Classic board active</button><button id="shop-refresh" class="subtle" type="button">Refresh shop</button></div>
+      <div id="shop-tabs" aria-label="Shop"></div><p id="shop-status" role="status" aria-live="polite"></p>
+    </section><div id="shop-grid"></div><p id="shop-empty" class="muted" hidden>No sets in this category yet.</p></div>
+  </dialog>
+  <dialog id="shop-confirm" aria-labelledby="shop-confirm-title">
+    <h2 id="shop-confirm-title"></h2><p id="shop-confirm-detail"></p>
+    <div class="account-action-row"><button type="button" id="shop-confirm-buy">Confirm purchase</button><form method="dialog"><button class="subtle">Cancel</button></form></div>
+  </dialog>
   <dialog id="board-collection" aria-labelledby="board-collection-title">
     <div class="collection-header"><div><span class="eyebrow">YOUR REWARDS</span><h2 id="board-collection-title">Board collection</h2></div><form method="dialog"><button id="board-collection-close" class="subtle" aria-label="Close collection">Close</button></form></div>
     <p id="board-collection-next" class="muted"></p>

@@ -47,6 +47,7 @@ export class Accounts {
       await this.db.pool.query("SELECT arena_clock_deadline_utc(NULL::timestamptz,NULL::text,NULL::boolean,NULL::integer,NULL::integer)");
       await this.db.pool.query('SELECT s.access_hash,r.token_hash FROM mobile_sessions s CROSS JOIN mobile_refresh_tokens r LIMIT 0');
       await this.db.pool.query('SELECT i.subject,a.state_hash,f.friend_id FROM social_identities i CROSS JOIN social_login_attempts a CROSS JOIN social_friends f LIMIT 0');
+      await this.db.pool.query('SELECT p.price,e.pack_id FROM shop_purchases p CROSS JOIN shop_equipment e LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
   }
   limit(ip:string) {
@@ -372,6 +373,14 @@ export class Accounts {
       await client.query('DELETE FROM social_friends WHERE user_id=$1 OR friend_id=$1',[user.id]);
     });
   }
+  async withShopAccount<T>(token:string|null,fn:(client:PoolClient,userId:string)=>Promise<T>){
+    const user=await this.me(token);
+    return this.transaction(async client=>{
+      await this.lockUser(client,user.id);
+      await this.requireLockedSession(client,user.id,token);
+      return fn(client,user.id);
+    });
+  }
   async me(token:string|null) {
     if(!token||!tokenPattern.test(token))throw new UnauthorizedException('Sign in first');
     const {rows}=await this.db.pool.query<UserRow>('SELECT u.id,u.email,u.username,u.created_at,u.verified_at,u.avatar_jpeg FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.deleted_at IS NULL',[digest(token)]);
@@ -461,6 +470,8 @@ export class Accounts {
         await client.query('DELETE FROM social_friends WHERE user_id=$1 OR friend_id=$1',[userId]);
         await client.query('DELETE FROM social_identities WHERE user_id=$1',[userId]);
         await client.query('DELETE FROM social_login_attempts WHERE link_user_id=$1',[userId]);
+        await client.query('DELETE FROM shop_equipment WHERE user_id=$1',[userId]);
+        await client.query('DELETE FROM shop_purchases WHERE user_id=$1',[userId]);
         for(const table of ['ratings','rating_events','reward_events','cosmetic_xp_events','user_achievements','fair_play_signals']){
           await client.query('DELETE FROM '+table+' WHERE user_id=$1',[userId]);
         }

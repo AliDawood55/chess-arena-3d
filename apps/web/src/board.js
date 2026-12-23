@@ -4,6 +4,8 @@ import {annotations,inscriptions} from './annotations.js';
 import {preferences} from './preferences.js';
 import {graphicsProfile} from './mobile-quality.js';
 import {buildFallbackTemplates,loadRoyalAssets,disposeRoyalRoots} from './royal-assets.js';
+import {validPack} from './shop-packs.js';
+import {loadShopModels} from './shop-models.js';
 import {createTapTracker} from './tap-tracker.js';
 import {DEFAULT_BOARD,validBoard} from './board-themes.js';
 import {cue} from './audio.js';
@@ -170,7 +172,7 @@ const assetStatus=document.getElementById('asset-status');
  function rebuildCaptured(){
   trayPieces.clear();
   for(const color of ['w','b'])visibleCaptures[color].forEach((type,index)=>{
-   const root=models[color+type].clone(),slot=captureSlot(color,index);
+   const root=activeModels()[color+type].clone(),slot=captureSlot(color,index);
    root.position.set(slot.x,slot.y,slot.z);root.scale.setScalar(TRAY_SCALE);
    root.rotation.y=(color==='b'?Math.PI:0)-(black?Math.PI:0);
    trayPieces.add(root);
@@ -202,6 +204,8 @@ const assetStatus=document.getElementById('asset-status');
  }
  const materials={w:mat('#f2d7aa',.25,.32),b:mat('#30313b',.45,.29)};
  const models=buildFallbackTemplates(makePiece,materials);
+ let shopModels=null,shopDecor=null,shopId=null,shopRequest=null,shopStatus="";
+ const activeModels=()=>shopModels||models;
  const selectedMat=mat('#f1bc45',.13,.45);
  const originMat=mat('#cf9d55',.1,.5),destinationMat=mat('#efc374',.12,.45),checkMat=mat('#bf4834',.08,.5);
  // Keyboard and pointer input share the same legal-move handler.
@@ -384,7 +388,7 @@ const assetStatus=document.getElementById('asset-status');
   fallbackResources.clear();
   for(const p of position.flat()){
    if(!p)continue;
-   const root=models[p.color+p.type].clone(),[x,z]=pos(p.square);
+   const root=activeModels()[p.color+p.type].clone(),[x,z]=pos(p.square);
    root.position.set(x,BOARD_Y,z);if(p.color==='b')root.rotation.y=Math.PI;
    root.userData.square=p.square;pieces.add(root);pieceRoots.set(p.square,root);
   }
@@ -424,7 +428,7 @@ const assetStatus=document.getElementById('asset-status');
   const captured=step.captured?pieceRoots.get(step.captured):null;
   if(tracks.some(t=>!t.root)||(step.captured&&!captured)){if(last)snap(last.board);return;}
   const duration=Math.round(step.duration*({normal:1,fast:.55,smooth:1.24}[preferences.speed]||1));
-  const promoted=step.move.promotion?models[step.after.find(p=>p.square===step.move.to).color+step.move.promotion].clone():null;
+  const promoted=step.move.promotion?activeModels()[step.after.find(p=>p.square===step.move.to).color+step.move.promotion].clone():null;
   cue('move');
   activeMotion={duration,promoted,step,tracks,captured,start:null};
   tap.cancel();host.dataset.motion='moving';requestFrame();
@@ -592,6 +596,38 @@ const assetStatus=document.getElementById('asset-status');
   }
  }
  loadRoyal();
+ function paintShopStatus(key){
+  shopStatus=key;
+  const note=document.getElementById('shop-match-note');
+  note.hidden=!key;note.textContent=t(key);
+ }
+ window.addEventListener('arena:language',()=>paintShopStatus(shopStatus));
+ function installShop(next,id){
+  const previous=shopModels,oldDecor=shopDecor;shopModels=next?.models||null;shopDecor=next?.decor||null;
+  if(oldDecor)scene.remove(oldDecor);if(shopDecor)scene.add(shopDecor);
+  host.dataset.shopPack=id||'classic';
+  // Never change logical state or leave an in-flight animation referencing
+  // geometry that is about to be released.
+  if(last)snap(last.board);
+  else{pieces.clear();pieceRoots.clear();trayPieces.clear();cancelMotion();}
+  if(previous)disposeRoyalRoots([...Object.values(previous),oldDecor]);
+  invalidateGeometry();requestFrame();
+ }
+ function setShopPack(pack){
+  const next=validPack(pack)?pack:null,id=next?.id||null;
+  if(shopId===id)return;
+  shopId=id;shopRequest?.abort();shopRequest=null;
+  installShop(null,null);host.dataset.shopAssets=id?'loading':'classic';
+  paintShopStatus(id?'Preparing cosmetic set…':'');
+  if(!next)return;
+  const controller=new AbortController();shopRequest=controller;
+  void loadShopModels(royalLoader,next,controller.signal).then(result=>{
+   if(controller.signal.aborted||shopId!==id){disposeRoyalRoots([...Object.values(result.models),result.decor]);return;}
+   installShop(result,id);host.dataset.shopAssets='ready';paintShopStatus('');
+  }).catch(()=>{
+   if(!controller.signal.aborted&&shopId===id){host.dataset.shopAssets='error';paintShopStatus('Cosmetic models unavailable. Original pieces remain playable.');}
+  });
+ }
  function configure(name){
   if(name==='speed'&&preferences.speed==='disabled'&&activeMotion&&last)snap(last.board);
   if(name==='quality')applyPreferences();
@@ -625,6 +661,6 @@ const assetStatus=document.getElementById('asset-status');
    host.dataset.clockUploads=String(clock.uploads);
   }
  }
- return {point,onProjection:callback=>{projectionChanged=callback;},syncClock,resetCamera:()=>controls.reset(),configure,orient,update,resetMotion,setTheme,isAnimating:()=>!!activeMotion};
+ return {point,onProjection:callback=>{projectionChanged=callback;},syncClock,resetCamera:()=>controls.reset(),configure,orient,update,resetMotion,setTheme,setShopPack,isAnimating:()=>!!activeMotion};
 
 }
