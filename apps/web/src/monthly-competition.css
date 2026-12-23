@@ -20,4 +20,15 @@
 .monthly-table th:not([scope=row]),.monthly-table td{text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
 #monthly-opponent{overflow-wrap:anywhere;font-size:1.2rem;color:var(--accent)}#monthly-status{min-height:1.3em}
 #monthly-qualified-list{columns:2;overflow-wrap:anywhere;padding-inline-start:22px}
+.monthly-champion{display:grid;gap:4px;margin-top:12px;border-top:1px solid #b7c9be;padding-top:12px}
+.monthly-champion strong{font-size:1.2rem;overflow-wrap:anywhere}
+#monthly-bracket-rounds{display:grid;grid-template-columns:repeat(4,minmax(135px,1fr));gap:10px;overflow-x:auto;padding:5px 0}
+.monthly-bracket-column{display:grid;align-content:start;gap:8px;min-width:0}
+.monthly-bracket-column h4{margin:0;font-size:.8rem;color:var(--muted)}
+.monthly-pair{border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.monthly-pair-seat{display:flex;justify-content:space-between;gap:5px;padding:7px;font-size:.8rem;border-bottom:1px solid var(--line)}
+.monthly-pair-seat:last-child{border:0}.monthly-pair-seat span{overflow-wrap:anywhere;min-width:0}
+.monthly-winner{background:#d8e8dc;color:#173e34;font-weight:700}
+#monthly-season-list,#monthly-history-list{max-height:220px;overflow:auto;padding-inline-start:20px;font-size:.85rem}
+#monthly-appeal textarea{width:100%;margin:8px 0;resize:vertical;max-height:130px}
 @media(max-width:500px){#monthly-dialog{padding:12px}.monthly-hero{padding:12px}.monthly-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.monthly-section{padding:10px}.monthly-table{font-size:.78rem}.monthly-table th,.monthly-table td{padding:7px 4px}.monthly-table th[scope=row]{max-width:120px}#monthly-qualified-list{columns:1}.monthly-actions button{min-width:100%}}

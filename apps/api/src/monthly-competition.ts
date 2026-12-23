@@ -7,7 +7,9 @@ import {Database} from './database.js';
 import {config} from './config.js';
 import {consume} from './http.js';
 import {monthlyEnabled,monthlyFixtureId,markMonthlyReady,monthlyStandings} from './monthly-live.js';
-import {MONTHLY_FORMAT,monthlySchedule,seasonForMonth,competitiveRank} from '../../../packages/chess-core/competition.js';
+import {predecessor,unsettled,publishedChampionships} from './monthly-bracket.js';
+import {submitMonthlyAppeal} from './monthly-appeals.js';
+import {MONTHLY_FORMAT,monthlySchedule,competitiveRank} from '../../../packages/chess-core/competition.js';
 
 const maxApplications=200;
 const pattern=/^\d{4}-(0[1-9]|1[0-2])$/;
@@ -46,7 +48,7 @@ async function status(db:Executor,month:string,user?:string){
  const counts=(await db.query<{registered:number;checkedIn:number;selected:number}>(`SELECT count(*) FILTER(WHERE withdrawn_at IS NULL)::int AS registered,
  count(*) FILTER(WHERE checked_in_at IS NOT NULL AND withdrawn_at IS NULL)::int AS "checkedIn",
  count(*) FILTER(WHERE draw_number IS NOT NULL)::int AS selected FROM monthly_competition_entries WHERE month=$1`,[month])).rows[0];
- const view={month,season:seasonForMonth(month),rulesVersion:row.rules_version,phase:phase(row),capacity:100,registrationLimit:maxApplications,...counts,registrationOpensAt:row.registration_opens_at,registrationClosesAt:row.registration_closes_at,checkinClosesAt:row.checkin_closes_at,firstRoundAt:row.first_round_at,format:MONTHLY_FORMAT};
+ const view={month,rulesVersion:row.rules_version,phase:phase(row),capacity:100,registrationLimit:maxApplications,...counts,registrationOpensAt:row.registration_opens_at,registrationClosesAt:row.registration_closes_at,checkinClosesAt:row.checkin_closes_at,firstRoundAt:row.first_round_at,format:MONTHLY_FORMAT,...await publishedChampionships(db,month)};
  if(!user)return view;
  const entry=(await db.query<Entry>('SELECT joined_at,checked_in_at,draw_number,withdrawn_at,group_number,seat_number FROM monthly_competition_entries WHERE month=$1 AND user_id=$2',[month,user])).rows[0];
  const ownFixtures=entry?.draw_number&&!entry.withdrawn_at?(await db.query(`SELECT f.fixture_id AS id,f.round_number AS round,f.board_number AS board,f.scheduled_at AS "scheduledAt",f.time_control AS "timeControl",
@@ -54,11 +56,13 @@ async function status(db:Executor,month:string,user?:string){
  CASE WHEN f.white_id=$2 THEN f.white_ready_at IS NOT NULL ELSE f.black_ready_at IS NOT NULL END AS "myReady",
  CASE WHEN f.white_id=$2 THEN f.black_ready_at IS NOT NULL ELSE f.white_ready_at IS NOT NULL END AS "opponentReady",
  CASE WHEN opponent.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(opponent.display_name,opponent.username) END AS opponent,
- f.game_id AS "gameId",g.state AS "gameState",g.result AS "gameResult",f.reviewed_result AS "reviewedResult",
+ f.game_id AS "gameId",g.state AS "gameState",g.result AS "gameResult",f.reviewed_result AS "reviewedResult",f.series_index AS "seriesIndex",f.tie_key AS "tieKey",f.tie_wave AS "tieWave",
+ (f.reviewed_at>clock_timestamp()-interval '5 minutes' AND NOT EXISTS(SELECT 1 FROM monthly_competition_appeals a WHERE a.month=f.month AND a.fixture_id=f.fixture_id AND a.appellant_id=$2)) AS "appealAllowed",
+ (SELECT decision FROM monthly_competition_appeals a WHERE a.month=f.month AND a.fixture_id=f.fixture_id AND a.appellant_id=$2) AS "appealStatus",
  (f.game_id IS NULL AND f.reviewed_at IS NULL AND clock_timestamp()>=f.scheduled_at-interval '10 minutes'
- AND clock_timestamp()<f.scheduled_at+interval '5 minutes' AND NOT EXISTS(SELECT 1 FROM monthly_competition_fixtures p WHERE p.month=f.month AND p.round_number<f.round_number AND p.reviewed_at IS NULL)) AS "readyAllowed"
+ AND clock_timestamp()<f.scheduled_at+interval '5 minutes' AND NOT EXISTS(SELECT 1 FROM monthly_competition_fixtures p WHERE p.month=f.month AND ${predecessor('p','f')} AND ${unsettled('p')})) AS "readyAllowed"
  FROM monthly_competition_fixtures f JOIN users opponent ON opponent.id=CASE WHEN f.white_id=$2 THEN f.black_id ELSE f.white_id END
- LEFT JOIN games g ON g.id=f.game_id WHERE f.month=$1 AND (f.white_id=$2 OR f.black_id=$2) ORDER BY f.round_number`,[month,user])).rows:[];
+ LEFT JOIN games g ON g.id=f.game_id WHERE f.month=$1 AND (f.white_id=$2 OR f.black_id=$2) ORDER BY f.round_number,CASE WHEN f.group_number IS NOT NULL THEN 0 ELSE 1 END,f.tie_wave,f.series_index`,[month,user])).rows:[];
  const rating=(await db.query<{rating:number;games_played:number}>('SELECT rating,games_played FROM ratings WHERE user_id=$1',[user])).rows[0]??{rating:1200,games_played:0};
  return {...view,entry:entry?{registered:true,checkedIn:!!entry.checked_in_at,selected:entry.draw_number!==null,withdrawn:!!entry.withdrawn_at,group:entry.group_number,seat:entry.seat_number}:null,eligible:await eligible(db,user),fixtures:ownFixtures,rank:competitiveRank(rating.rating,rating.games_played)};
 }
@@ -111,7 +115,7 @@ export class MonthlyCompetition {
   // appeal and result-finalization integration is complete.
   if(!monthlyEnabled())throw new NotFoundException('Monthly competition unavailable');
  }
- async current(){this.enabled();const {rows}=await this.db.pool.query("SELECT month FROM monthly_competitions WHERE state<>'cancelled' AND month>=to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM') ORDER BY month LIMIT 1");return {month:rows[0]?.month??null};}
+ async current(){this.enabled();const {rows}=await this.db.pool.query("SELECT t.month FROM monthly_competitions t WHERE state<>'cancelled' AND (t.month>=to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM') OR (t.state='scheduled' AND NOT EXISTS(SELECT 1 FROM monthly_competition_publications p WHERE p.month=t.month))) ORDER BY CASE WHEN t.state='scheduled' AND NOT EXISTS(SELECT 1 FROM monthly_competition_publications p WHERE p.month=t.month) THEN 0 ELSE 1 END,t.month LIMIT 1");const latest=rows[0]?.month??(await this.db.pool.query<{month:string}>('SELECT month FROM monthly_competition_publications ORDER BY month DESC LIMIT 1')).rows[0]?.month??null;return {month:latest};}
  async view(input:unknown){this.enabled();return status(this.db.pool,competitionMonth(input));}
  async standings(input:unknown){this.enabled();const month=competitionMonth(input),row=await getMonth(this.db.pool,month);if(row.state!=='scheduled')throw new ConflictException('Standings unavailable');return monthlyStandings(this.db.pool,month);}
  async ready(token:string|null,input:unknown,data:unknown){
@@ -120,6 +124,13 @@ export class MonthlyCompetition {
   const id=monthlyFixtureId((data as {fixtureId?:unknown}).fixtureId),user=await this.accounts.me(token);
   if(!await consume(this.db,'monthly-ready:'+user.id,20,60))throw new HttpException('Try again later',429);
   return this.accounts.withShopAccount(token,async(client,uid)=>{await markMonthlyReady(client,month,id,uid);return status(client,month,uid);});
+ }
+ async appeal(token:string|null,input:unknown,data:unknown){
+  this.enabled();const month=competitionMonth(input);
+  if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).length!==2)throw new BadRequestException('Invalid appeal');
+  const value=data as {fixtureId?:unknown;reason?:unknown},id=monthlyFixtureId(value.fixtureId),user=await this.accounts.me(token);
+  if(!await consume(this.db,'monthly-appeal:'+user.id,10,60))throw new HttpException('Try again later',429);
+  return this.accounts.withShopAccount(token,async(client,uid)=>{await submitMonthlyAppeal(client,month,id,uid,value.reason);return status(client,month,uid);});
  }
  async own(token:string|null,input:unknown){this.enabled();const month=competitionMonth(input);return this.accounts.withShopAccount(token,(client,user)=>status(client,month,user));}
  async act(token:string|null,input:unknown,data:unknown){
@@ -165,6 +176,8 @@ export class MonthlyCompetitionController {
  }
  @Get('competitions/monthly') current(){return this.competition.current();}
  @Get('competitions/monthly/:month/standings') standings(@Param('month') month:string){return this.competition.standings(month);}
+ @Post('me/competitions/monthly/:month/appeal') @HttpCode(200)
+ appeal(@Param('month') month:string,@Req() req:Request,@Body() data:unknown){if(req.headers.origin!==this.settings.appOrigin)throw new ForbiddenException('Origin not allowed');return this.competition.appeal(this.token(req),month,data);}
  @Post('me/competitions/monthly/:month/ready') @HttpCode(200)
  ready(@Param('month') month:string,@Req() req:Request,@Body() data:unknown){if(req.headers.origin!==this.settings.appOrigin)throw new ForbiddenException('Origin not allowed');return this.competition.ready(this.token(req),month,data);}
  @Get('competitions/monthly/:month') view(@Param('month') month:string){return this.competition.view(month);}

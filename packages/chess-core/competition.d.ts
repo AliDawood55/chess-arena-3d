@@ -27,3 +27,7 @@ export function competitiveRank(rating:number,gamesPlayed:number):'provisional'|
 export function seasonForMonth(month:string):string;
 export function reigningChampion(records:PublishedMonth[]):{month:string;playerId:string}|null;
 export function seasonLeaderboard(records:PublishedMonth[],season:string):{playerId:string;points:number;championships:number;appearances:number;rank:number}[];
+export type QualificationTie={key:string;players:string[];slots:number};
+export type QualificationPlayoffGame={index:number;wave:number;whiteId:string;blackId:string;timeControl:'5+3'|'3+2'};
+export function qualificationPlayoffSchedule(players:string[],cycle:number):QualificationPlayoffGame[];
+export function qualificationPlayoffOrder(tie:QualificationTie,games:(QualificationPlayoffGame&{result:'1-0'|'0-1'|'1/2-1/2'})[]):string[]|null;

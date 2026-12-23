@@ -387,13 +387,13 @@
         <div><strong id="monthly-capacity">100</strong><span>Capacity</span></div>
         <div><strong id="monthly-rank">—</strong><span>Your rank</span></div>
        </div>
-       <p id="monthly-registration-date"></p><p id="monthly-first-date"></p>
+       <p id="monthly-registration-date"></p><p id="monthly-first-date"></p><div id="monthly-champion" class="monthly-champion" hidden><span class="eyebrow">Reigning champion</span><strong id="monthly-champion-name" dir="auto"></strong><span id="monthly-champion-month"></span></div>
       </section>
       <p id="monthly-status" role="status" aria-live="polite"></p>
       <section id="monthly-fixture" class="monthly-section" hidden>
        <div class="eyebrow">Your next match</div><h3 id="monthly-round"></h3><strong id="monthly-opponent" dir="auto"></strong><p id="monthly-time" dir="auto"></p><p id="monthly-fixture-status" aria-live="polite"></p>
       </section>
-      <details class="monthly-section monthly-rules"><summary>Tournament rules</summary><p>Nine group rounds, then knockout. Wins earn one point and draws half a point. Both players must confirm readiness. No engine assistance, outside advice or result manipulation. Results require fair-play review.</p><p>Verified accounts only. The first 100 eligible, checked-in applicants are selected in registration order.</p><p>Group games: 15+10. Confirm readiness from ten minutes before the scheduled time until five minutes after. If a match cannot start, an organizer must review it. The clock runs during disconnections.</p><p>Ten group winners and the six best runners-up qualify. Ranking uses points, Sonneborn-Berger and wins. Qualification ties require a reviewed playoff. Knockout series start with two 15+10 games, then 5+3 and 3+2 pairs if tied.</p><p>Experimental preview: public competitions, live knockout and appeals are not yet enabled.</p></details>
+      <details class="monthly-section monthly-rules"><summary>Tournament rules</summary><p>Nine group rounds, then knockout. Wins earn one point and draws half a point. Both players must confirm readiness. No engine assistance, outside advice or result manipulation. Results require fair-play review.</p><p>Verified accounts only. The first 100 eligible, checked-in applicants are selected in registration order.</p><p>Group games: 15+10. Confirm readiness from ten minutes before the scheduled time until five minutes after. If a match cannot start, an organizer must review it. The clock runs during disconnections.</p><p>Ten group winners and the six best runners-up qualify. Ranking uses points, Sonneborn-Berger and wins. Qualification ties require a reviewed playoff. Knockout series start with two 15+10 games, then 5+3 and 3+2 pairs if tied.</p><p>Appeals must be filed within five minutes of a reviewed result. An independent reviewer resolves them before dependent games. Champion publication requires a 24-hour final review hold.</p><p>Experimental preview: public competition release is not yet enabled.</p></details>
       <label id="monthly-consent-wrap" hidden><input type="checkbox" id="monthly-consent"/>I accept the tournament rules</label>
       <div class="monthly-actions"><button id="monthly-primary" type="button" hidden></button><button id="monthly-withdraw" type="button" class="subtle" hidden>Withdraw registration</button></div>
       <section class="monthly-section" id="monthly-standings" hidden>
@@ -401,6 +401,11 @@
        <div class="monthly-table-scroll"><table class="monthly-table"><thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Played</th><th scope="col">Points</th><th scope="col">SB</th></tr></thead><tbody id="monthly-table-body"></tbody></table></div>
       </section>
       <section class="monthly-section" id="monthly-qualifiers" hidden><h3>Qualified players</h3><ol id="monthly-qualified-list"></ol></section>
+      <section class="monthly-section" id="monthly-playoffs" hidden><h3>Qualification playoffs</h3><ul id="monthly-playoffs-list"></ul></section>
+      <section class="monthly-section" id="monthly-bracket" hidden><h3>Knockout bracket</h3><p id="monthly-bracket-status" class="muted"></p><div id="monthly-bracket-rounds"></div></section>
+      <details class="monthly-section" id="monthly-appeal" hidden><summary>Appeal a reviewed result</summary><p id="monthly-appeal-fixture"></p><label for="monthly-appeal-reason">Explain the reason</label><textarea id="monthly-appeal-reason" rows="3" minlength="12" maxlength="500"></textarea><button id="monthly-appeal-submit" type="button" class="subtle">Submit appeal</button></details>
+      <details class="monthly-section" id="monthly-season" hidden><summary>Season standings</summary><p id="monthly-season-id" dir="ltr"></p><ol id="monthly-season-list"></ol></details>
+      <details class="monthly-section" id="monthly-history" hidden><summary>Hall of Champions</summary><ol id="monthly-history-list"></ol></details>
     </dialog>
     <dialog id="friends-dialog" class="auth-dialog" aria-labelledby="friends-title">
       <header class="friends-head"><h2 id="friends-title">Friends</h2><form method="dialog"><button class="subtle" aria-label="Close">×</button></form></header>

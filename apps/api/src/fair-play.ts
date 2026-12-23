@@ -21,7 +21,7 @@ export class FairPlay{
    // Follow game -> stable user order, including the implicit FK locks
    // needed by report insertion. This also serializes the reporter's
    // daily quota across replicas and prevents a deleted subject race.
-   const {rows}=await client.query<{white_id:string;black_id:string|null;state:string;recent:boolean}>("SELECT white_id,black_id,state,ended_at>clock_timestamp()-interval '30 days' AS recent FROM games WHERE id=$1 AND (white_id=$2 OR black_id=$2) FOR SHARE",[id,user]);
+   const {rows}=await client.query<{white_id:string;black_id:string|null;state:string;recent:boolean;competition:string}>("SELECT white_id,black_id,state,competition,ended_at>clock_timestamp()-interval '30 days' AS recent FROM games WHERE id=$1 AND (white_id=$2 OR black_id=$2) FOR SHARE",[id,user]);
    const g=rows[0];
    if(!g||!g.black_id)throw new NotFoundException('Game not found');
    const subject=g.white_id===user?g.black_id:g.white_id;
@@ -34,6 +34,13 @@ export class FairPlay{
     await client.query('COMMIT');return {accepted:true};
    }
    if(g.state!=='finished'||!g.recent)throw new ConflictException('Report a completed match within 30 days.');
+   if(g.competition==='tournament'){
+    if(nativeAccess!==undefined)throw new NotFoundException('Game not found');
+    const fixture=(await client.query<{month:string}>('SELECT month FROM monthly_competition_fixtures WHERE game_id=$1',[id])).rows[0];
+    if(!fixture)throw new ConflictException('Tournament fixture unavailable');
+    await client.query('SELECT 1 FROM monthly_competitions WHERE month=$1 FOR UPDATE',[fixture.month]);
+    if(!(await client.query('SELECT 1 FROM monthly_competition_fixtures WHERE game_id=$1 AND reviewed_at IS NULL',[id])).rowCount)throw new ConflictException('Result reviewed; use the tournament appeal window');
+   }
    const budget=await client.query<{n:number}>("SELECT count(*)::int n FROM fair_play_reports WHERE reporter_id=$1 AND created_at>clock_timestamp()-interval '24 hours'",[user]);
    if(budget.rows[0].n>=5)throw new HttpException('Daily report limit reached.',429);
    await client.query('INSERT INTO fair_play_reports(id,game_id,reporter_id,subject_id,reason) VALUES($1,$2,$3,$4,$5)',[randomUUID(),id,user,subject,reason]);

@@ -164,6 +164,8 @@ test('50 real tournament games activate exactly once across two pools; authorita
  standings=await(await req(publicPath+'/standings')).json();
  assert.equal(standings.settled,50);assert.equal(standings.qualification.status,'pending');
  assert.equal(standings.groups.flatMap(g=>g.players).reduce((n,p)=>n+p.points,0),50);
+ assert.equal((await ready(next,first.white_id)).status,409);
+ await pool.query("UPDATE monthly_competition_fixtures SET reviewed_at=clock_timestamp()-interval '6 minutes' WHERE month=$1 AND round_number=1",[month]);
  assert.equal((await ready(next,first.white_id)).status,200);
  // A missing opponent does not receive a fabricated game or result.
  await pool.query("UPDATE monthly_competition_fixtures SET scheduled_at=clock_timestamp()-interval '6 minutes' WHERE month=$1 AND fixture_id=$2",[month,next.fixture_id]);
@@ -188,4 +190,209 @@ test('50 real tournament games activate exactly once across two pools; authorita
  assert.equal(expired.state,'finished');assert.equal(expired.result,'0-1');assert.equal(expired.reason,'timeout');
  assert.equal((await pool.query('SELECT reviewed_at FROM monthly_competition_fixtures WHERE game_id=$1',[autoGame])).rows[0].reviewed_at,null);
  console.log('MONTHLY_LIVE_RESULTS '+JSON.stringify({finishedFirstRound:50,reviewedFirstRound:50,serverMoves:102,ratingsChanged:0,missedFixtureReviewed:true,automaticRoundTwo:true,timeoutProvisional:true}));
+});
+
+test('persisted knockout plays every stage, honors appeals, publishes one champion and season points',{timeout:90000},async()=>{
+ const {randomBytes,createHash}=await import('node:crypto');
+ const {monthlySchedule,monthlyQualification}=await import('../../../packages/chess-core/competition.js');
+ const {reconcileMonthlyBracket,publishMonthlyChampion}=await import('../dist/monthly-bracket.js');
+ const {drainMonthlyFixtures,reviewMonthlyFixture}=await import('../dist/monthly-live.js');
+ const {decideMonthlyAppeal}=await import('../dist/monthly-appeals.js');
+ const {applyReview}=await import('../dist/fair-play-review.js');
+ const {runMonthlyAnalysis,queueMonthlyAnalysis}=await import('../scripts/monthly-engine.mjs');
+ const {Chess}=await import('chess.js');
+ const cup='2027-02',p='/competitions/monthly/'+cup,own='/me'+p;
+ await createMonthlyCompetition(pool,cup);
+ await pool.query("UPDATE monthly_competitions SET registration_opens_at=clock_timestamp()-interval '3 hours',registration_closes_at=clock_timestamp()-interval '2 hours',checkin_closes_at=clock_timestamp()-interval '1 hour',first_round_at=clock_timestamp()+interval '1 hour' WHERE month=$1",[cup]);
+ await pool.query("INSERT INTO monthly_competition_entries(month,user_id,checked_in_at) SELECT $1,user_id,clock_timestamp() FROM monthly_competition_entries WHERE month=$2 AND draw_number IS NOT NULL",[cup,month]);
+ await freezeMonthlyCompetition(pool,cup);
+ const players=(await pool.query('SELECT user_id AS id,seed_rating AS rating,draw_number AS "drawNumber" FROM monthly_competition_entries WHERE month=$1 AND draw_number IS NOT NULL',[cup])).rows;
+ const schedule=monthlySchedule(players),matches=schedule.rounds.flatMap(r=>r.matches);
+ process.env.ARENA_MONTHLY_ENABLED='0';
+ // Explicit synthetic group evidence in an isolated schema. The knockout
+ // below uses real API-created games and server-owned outcomes.
+ let results,q;
+ for(let seed=1;seed<20000;seed++){
+  let n=seed;results=matches.map(m=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return {matchId:m.id,result:(n>>>16)%2?'1-0':'0-1',kind:'forfeit'};});
+  q=monthlyQualification(schedule,results);if(q.status==='qualified')break;
+ }
+ assert.equal(q.status,'qualified');
+ await pool.query(`UPDATE monthly_competition_fixtures f SET reviewed_at=clock_timestamp()-interval '6 minutes',reviewed_kind='forfeit',reviewed_result=x.result,reviewer='fixture',review_reason='Synthetic group test evidence'
+ FROM jsonb_to_recordset($2::jsonb) AS x("matchId" text,result text) WHERE f.month=$1 AND f.fixture_id=x."matchId"`,[cup,JSON.stringify(results)]);
+ const qualifiedIds=q.players.map(x=>x.id),cookies=new Map();
+ const sessionRows=qualifiedIds.map(id=>{const token=randomBytes(32).toString('hex');cookies.set(id,'arena_session='+token);return {id,hash:createHash('sha256').update(token).digest('hex')};});
+ await pool.query("INSERT INTO sessions(user_id,token_hash,expires_at) SELECT id,hash,clock_timestamp()+interval '1 hour' FROM jsonb_to_recordset($1::jsonb) AS s(id uuid,hash text)",[JSON.stringify(sessionRows)]);
+ const actor=(f,action,user,body)=>req(own+'/'+action,{cookie:cookies.get(user),body:{fixtureId:f.fixture_id,...body}});
+ const review=async(f,decision='accept')=>reviewMonthlyFixture(pool,cup,f.fixture_id,decision,'test-arbiter','Reviewed isolated knockout game evidence');
+ let firstRound=await Promise.all([reconcileMonthlyBracket(pool,cup),reconcileMonthlyBracket(pool,cup)]);
+ assert.equal(firstRound.reduce((n,r)=>n+r.created,0),8);
+ process.env.ARENA_MONTHLY_ENABLED='1';
+ let started=0,seriesGames=0,appealTested=false,reportTested=false,extraPair='K1-1';
+ const oldState=process.env.ARENA_MONTHLY_ENABLED;
+ try{
+  for(let round=10;round<=13;round++){
+   for(let index=0;index<8;index++){
+    const current=(await pool.query("SELECT * FROM monthly_competition_fixtures WHERE month=$1 AND round_number=$2 AND game_id IS NULL AND reviewed_at IS NULL ORDER BY board_number",[cup,round])).rows;
+    if(!current.length)break;
+    if(index===0)assert.equal(current.length,2**(13-round));
+    assert.ok(current.every(f=>f.series_index===index));
+    await pool.query("UPDATE monthly_competition_fixtures SET scheduled_at=clock_timestamp()+interval '2 minutes' WHERE month=$1 AND round_number=$2 AND game_id IS NULL",[cup,round]);
+    for(const f of current)for(const user of [f.white_id,f.black_id])assert.equal((await actor(f,'ready',user,{})).status,200);
+    process.env.ARENA_MONTHLY_ENABLED='0';
+    await pool.query("UPDATE monthly_competition_fixtures SET scheduled_at=clock_timestamp()-interval '1 second' WHERE month=$1 AND round_number=$2 AND game_id IS NULL",[cup,round]);
+    const activated=await drainMonthlyFixtures(pool);assert.equal(activated.started,current.length);assert.equal(activated.failed,0);
+    assert.equal((await drainMonthlyFixtures(pool)).started,0);
+    process.env.ARENA_MONTHLY_ENABLED='1';
+    const live=(await pool.query("SELECT f.*,g.clock_preset,g.white_ms,g.black_ms FROM monthly_competition_fixtures f JOIN games g ON g.id=f.game_id WHERE f.month=$1 AND f.round_number=$2 AND f.series_index=$3 ORDER BY f.board_number",[cup,round,index])).rows;
+    assert.equal(live.length,current.length);
+    for(const f of live){
+     const preset=index<2?'15+10':index<4?'5+3':'3+2';
+     assert.equal(f.clock_preset,preset);assert.equal(f.white_ms,Number(preset.split('+')[0])*60000);
+     const loser=index%2===0?f.black_id:f.white_id;
+     let version=0;
+     if(!reportTested){
+      const chess=new Chess();
+      for(const san of ['e4','e5','Nf3','Nc6','Bb5','a6','Ba4','Nf6','O-O','Be7','Re1','b5']){
+       const m=chess.move(san),user=m.color==='w'?f.white_id:f.black_id;
+       const played=await req('/games/'+f.game_id+'/moves',{cookie:cookies.get(user),body:{from:m.from,to:m.to,expectedVersion:version,clientMoveId:randomUUID()}});
+       assert.equal(played.status,200);version++;
+      }
+     }
+     const r=await req('/games/'+f.game_id+'/resign',{cookie:cookies.get(loser),body:{expectedVersion:version}});
+     assert.equal(r.status,200);assert.equal((await r.json()).result,index%2===0?'1-0':'0-1');
+     if(!reportTested){
+      const report=await req('/games/'+f.game_id+'/report',{cookie:cookies.get(loser),body:{reason:'engine_assistance'}});
+      assert.equal(report.status,202);
+      await assert.rejects(review(f),/pending fair-play/);
+      const reportId=(await pool.query('SELECT id FROM fair_play_reports WHERE game_id=$1',[f.game_id])).rows[0].id;
+      await applyReview(pool,reportId,'dismiss','test-reviewer','Synthetic report dismissed after evidence review');
+      await assert.rejects(review(f),/engine evidence/);
+      await queueMonthlyAnalysis(pool);await queueMonthlyAnalysis(pool);
+      let complete=false;
+      // Deterministic engine fixture for DB concurrency tests; a separate
+      // test exercises the real hash-verified Stockfish executable.
+      const engineFactory=async()=>({search:async(fen,move)=>{const legal=new Chess(fen).moves({verbose:true})[0];return {best:move||legal.from+legal.to+(legal.promotion||''),score:{type:'cp',value:0}};},close:async()=>{}});
+      for(let i=0;i<70&&!complete;i++){
+       await Promise.all([runMonthlyAnalysis(pool,{engineFactory}),runMonthlyAnalysis(pool,{engineFactory})]);
+       complete=(await pool.query("SELECT state FROM monthly_competition_analysis WHERE game_id=$1",[f.game_id])).rows[0]?.state==='complete';
+      }
+      assert.ok(complete,'Durable engine job did not finish');
+      const evidence=(await pool.query('SELECT evidence,attempts FROM monthly_competition_analysis WHERE game_id=$1',[f.game_id])).rows[0];
+      assert.equal(evidence.attempts,1);assert.equal(evidence.evidence.plies,12);assert.equal(evidence.evidence.players.w.samples+evidence.evidence.players.b.samples,4);
+      reportTested=true;
+     }
+     const isExtra=f.fixture_id.startsWith(extraPair+'-')&&index<4;
+     await review(f,isExtra?'1/2-1/2':'accept');
+     if(!appealTested){
+      assert.equal((await actor(f,'appeal',loser,{reason:'Synthetic disagreement with adjudication'})).status,200);
+      await assert.rejects(decideMonthlyAppeal(pool,cup,f.fixture_id,loser,'deny','test-arbiter','Same reviewer must be rejected'),/independent/);
+      assert.equal((await actor(f,'appeal',loser,{reason:'Synthetic duplicate appeal submission'})).status,200);
+      // Even after time maturity, a pending appeal blocks a successor.
+      await pool.query("UPDATE monthly_competition_fixtures SET reviewed_at=clock_timestamp()-interval '6 minutes' WHERE month=$1 AND fixture_id=$2",[cup,f.fixture_id]);
+      assert.equal((await reconcileMonthlyBracket(pool,cup)).created,0);
+      await decideMonthlyAppeal(pool,cup,f.fixture_id,loser,'1/2-1/2','appeal-reviewer','Independent review upholds synthetic draw');
+      appealTested=true;
+     }
+     started++;seriesGames++;
+    }
+    await pool.query("UPDATE monthly_competition_fixtures SET reviewed_at=clock_timestamp()-interval '6 minutes' WHERE month=$1 AND round_number=$2 AND reviewed_at IS NOT NULL",[cup,round]);
+    // Worker and CLI share exactly the same transaction and deterministic bracket.
+    await Promise.all([reconcileMonthlyBracket(pool,cup),reconcileMonthlyBracket(pool,cup)]);
+   }
+  }
+ }finally{process.env.ARENA_MONTHLY_ENABLED=oldState;}
+ assert.equal(started,34);assert.equal(seriesGames,34);assert.ok(appealTested&&reportTested);
+ const table=await(await req(p+'/standings')).json();
+ assert.equal(table.bracket.status,'final-review');assert.equal(table.bracket.champion,null);
+ assert.deepEqual([1,2,3,4].map(r=>table.bracket.rounds.filter(x=>x.round===r).length),[8,4,2,1]);
+ assert.ok(table.bracket.rounds.every(x=>x.status==='decided'));
+ await assert.rejects(publishMonthlyChampion(pool,cup,'test-publisher','Verified all synthetic final evidence'),/24-hour/);
+ await pool.query("UPDATE monthly_competition_fixtures SET reviewed_at=clock_timestamp()-interval '25 hours' WHERE month=$1 AND series_index IS NOT NULL",[cup]);
+ const published=await Promise.all([publishMonthlyChampion(pool,cup,'test-publisher','Verified all synthetic final evidence'),publishMonthlyChampion(pool,cup,'test-publisher','Verified all synthetic final evidence')]);
+ assert.equal(published[0].championId,published[1].championId);
+ const count=(await pool.query('SELECT count(*)::int AS n FROM monthly_competition_placements WHERE month=$1',[cup])).rows[0].n;assert.equal(count,100);
+ const summary=await(await req(p)).json();assert.equal(summary.champion.month,cup);assert.equal(summary.leaderboard[0].points,100);assert.equal(summary.leaderboard[1].points,70);
+ assert.equal((await(await req(p+'/standings')).json()).bracket.status,'published');
+ assert.equal((await reconcileMonthlyBracket(pool,cup)).status,'published');
+ console.log('MONTHLY_KNOCKOUT '+JSON.stringify({liveGames:started,rounds:[8,4,2,1],reviewedAppeal:true,fairPlayReportGate:true,publishedChampions:1,placements:count,season:'2027-Q1'}));
+});
+
+test('qualification ties create real balanced playoff games, not arbitrary qualifiers',{timeout:45000},async()=>{
+ const {randomBytes,createHash}=await import('node:crypto');
+ const {monthlySchedule,monthlyQualification}=await import('../../../packages/chess-core/competition.js');
+ const {reconcileMonthlyBracket}=await import('../dist/monthly-bracket.js');
+ const {drainMonthlyFixtures,reviewMonthlyFixture}=await import('../dist/monthly-live.js');
+ const cup='2027-03',p='/competitions/monthly/'+cup,own='/me'+p;
+ await createMonthlyCompetition(pool,cup);
+ await pool.query("UPDATE monthly_competitions SET registration_opens_at=clock_timestamp()-interval '3 hours',registration_closes_at=clock_timestamp()-interval '2 hours',checkin_closes_at=clock_timestamp()-interval '1 hour',first_round_at=clock_timestamp()+interval '1 hour' WHERE month=$1",[cup]);
+ await pool.query("INSERT INTO monthly_competition_entries(month,user_id,checked_in_at) SELECT $1,user_id,clock_timestamp() FROM monthly_competition_entries WHERE month=$2 AND draw_number IS NOT NULL",[cup,month]);
+ await freezeMonthlyCompetition(pool,cup);
+ const players=(await pool.query('SELECT user_id AS id,seed_rating AS rating,draw_number AS "drawNumber" FROM monthly_competition_entries WHERE month=$1 AND draw_number IS NOT NULL',[cup])).rows;
+ const schedule=monthlySchedule(players),matches=schedule.rounds.flatMap(r=>r.matches);
+ let results,tie;
+ for(let seed=1;seed<20000;seed++){
+  let n=seed;const candidate=matches.map(m=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return {matchId:m.id,result:(n>>>16)%2?'1-0':'0-1',kind:'forfeit'};});
+  const q=monthlyQualification(schedule,candidate);
+  if(q.status==='playoff'&&q.ties.length===1&&q.ties[0].players.length===2&&monthlyQualification(schedule,candidate,{playoffOrders:{[q.ties[0].key]:q.ties[0].players.slice().sort()}}).status==='qualified'){results=candidate;tie=q.ties[0];break;}
+ }
+ assert.ok(tie,'Expected synthetic two-player qualification tie');
+ process.env.ARENA_MONTHLY_ENABLED='0';
+ await pool.query(`UPDATE monthly_competition_fixtures f SET reviewed_at=clock_timestamp()-interval '6 minutes',reviewed_kind='forfeit',reviewed_result=x.result,reviewer='fixture',review_reason='Synthetic group test evidence'
+ FROM jsonb_to_recordset($2::jsonb) AS x("matchId" text,result text) WHERE f.month=$1 AND f.fixture_id=x."matchId"`,[cup,JSON.stringify(results)]);
+ assert.equal((await reconcileMonthlyBracket(pool,cup)).created,1);
+ assert.equal((await reconcileMonthlyBracket(pool,cup)).created,0);
+ process.env.ARENA_MONTHLY_ENABLED='1';
+ const cookies=new Map(),winner=tie.players.slice().sort()[0];
+ const sessionRows=tie.players.map(id=>{const token=randomBytes(32).toString('hex');cookies.set(id,'arena_session='+token);return {id,hash:createHash('sha256').update(token).digest('hex')};});
+ await pool.query("INSERT INTO sessions(user_id,token_hash,expires_at) SELECT id,hash,clock_timestamp()+interval '1 hour' FROM jsonb_to_recordset($1::jsonb) AS s(id uuid,hash text)",[JSON.stringify(sessionRows)]);
+ const oldChampion=(await(await req(p)).json()).champion;
+ assert.equal(oldChampion.month,'2027-02');
+ let first;
+ for(let i=0;i<2;i++){
+  const f=(await pool.query('SELECT * FROM monthly_competition_fixtures WHERE month=$1 AND tie_index=$2',[cup,i])).rows[0];
+  assert.ok(f);assert.equal(f.time_control,'5+3');
+  if(i===0)first=f;else{assert.equal(f.white_id,first.black_id);assert.equal(f.black_id,first.white_id);}
+  await pool.query("UPDATE monthly_competition_fixtures SET scheduled_at=clock_timestamp()+interval '2 minutes' WHERE month=$1 AND fixture_id=$2",[cup,f.fixture_id]);
+  for(const user of tie.players)assert.equal((await req(own+'/ready',{cookie:cookies.get(user),body:{fixtureId:f.fixture_id}})).status,200);
+  process.env.ARENA_MONTHLY_ENABLED='0';
+  await pool.query("UPDATE monthly_competition_fixtures SET scheduled_at=clock_timestamp()-interval '1 second' WHERE month=$1 AND fixture_id=$2",[cup,f.fixture_id]);
+  assert.equal((await drainMonthlyFixtures(pool)).started,1);
+  process.env.ARENA_MONTHLY_ENABLED='1';
+  const gameId=(await pool.query('SELECT game_id FROM monthly_competition_fixtures WHERE month=$1 AND fixture_id=$2',[cup,f.fixture_id])).rows[0].game_id;
+  const loser=tie.players.find(id=>id!==winner);
+  const resign=await req('/games/'+gameId+'/resign',{cookie:cookies.get(loser),body:{expectedVersion:0}});
+  assert.equal(resign.status,200);
+  await reviewMonthlyFixture(pool,cup,f.fixture_id,'accept','test-arbiter','Reviewed synthetic tie playoff game');
+  assert.equal((await reconcileMonthlyBracket(pool,cup)).created,0);
+  await pool.query("UPDATE monthly_competition_fixtures SET reviewed_at=clock_timestamp()-interval '6 minutes' WHERE month=$1 AND fixture_id=$2",[cup,f.fixture_id]);
+  await reconcileMonthlyBracket(pool,cup);
+ }
+ const standings=await(await req(p+'/standings')).json();
+ assert.equal(standings.qualification.status,'qualified');
+ assert.equal(standings.qualification.playoffs[0].resolved,true);
+ assert.equal(standings.bracket.rounds.length,8);
+ assert.equal((await(await req(p)).json()).champion.month,'2027-02');
+ console.log('MONTHLY_QUALIFICATION_PLAYOFF '+JSON.stringify({liveGames:2,reversedColors:true,qualified:16,knockoutPairs:8,previousChampionPreserved:true}));
+});
+
+test('organizer recovery reschedules only unstarted fixtures and preserves audited history',{timeout:15000},async()=>{
+ const {rescheduleMonthlyFixture,cancelMonthlyCompetition}=await import('../dist/monthly-operations.js');
+ const cup='2027-03';
+ const f=(await pool.query("SELECT * FROM monthly_competition_fixtures WHERE month=$1 AND series_index=0 ORDER BY fixture_id LIMIT 1",[cup])).rows[0];
+ assert.ok(f);
+ await pool.query('UPDATE monthly_competition_fixtures SET white_ready_at=clock_timestamp(),black_ready_at=clock_timestamp() WHERE month=$1 AND fixture_id=$2',[cup,f.fixture_id]);
+ const at=new Date(Date.now()+20*60000).toISOString();
+ const rescheduled=await rescheduleMonthlyFixture(pool,cup,f.fixture_id,at,'test-operator','Synthetic outage recovery reschedule');
+ assert.equal(rescheduled.scheduledAt.toISOString(),at);
+ const after=(await pool.query('SELECT scheduled_at,white_ready_at,black_ready_at FROM monthly_competition_fixtures WHERE month=$1 AND fixture_id=$2',[cup,f.fixture_id])).rows[0];
+ assert.equal(after.scheduled_at.toISOString(),at);assert.equal(after.white_ready_at,null);assert.equal(after.black_ready_at,null);
+ assert.equal((await pool.query("SELECT count(*)::int AS n FROM monthly_competition_operations WHERE month=$1 AND action='reschedule'",[cup])).rows[0].n,1);
+ const played=(await pool.query('SELECT fixture_id FROM monthly_competition_fixtures WHERE month=$1 AND game_id IS NOT NULL LIMIT 1',[cup])).rows[0];
+ await assert.rejects(rescheduleMonthlyFixture(pool,cup,played.fixture_id,at,'test-operator','Synthetic invalid reschedule attempt'),/unstarted/);
+ await assert.rejects(cancelMonthlyCompetition(pool,'2027-02','test-operator','Cannot cancel published synthetic month'),/published/);
+ const next='2027-04';await createMonthlyCompetition(pool,next);
+ assert.deepEqual(await cancelMonthlyCompetition(pool,next,'test-operator','Insufficient synthetic confirmed participants'),{cancelled:true});
+ assert.deepEqual(await cancelMonthlyCompetition(pool,next,'test-operator','Duplicate synthetic cancellation request'),{cancelled:true});
+ assert.equal((await pool.query("SELECT count(*)::int AS n FROM monthly_competition_operations WHERE month=$1 AND action='cancel'",[next])).rows[0].n,1);
+ assert.equal((await(await req('/competitions/monthly/'+next)).json()).phase,'cancelled');
 });

@@ -280,3 +280,44 @@ export function seasonLeaderboard(records,season){
  const sorted=[...scores.values()].sort((a,b)=>b.points-a.points||b.championships-a.championships||compareId(a.playerId,b.playerId));
  let rank=0;return sorted.map((p,i)=>{if(i===0||p.points!==sorted[i-1].points||p.championships!==sorted[i-1].championships)rank=i+1;return {...p,rank};});
 }
+
+/** Balanced two-leg round robin for a tied qualification pool. A rest for
+ * an odd pool changes only the wave schedule, never the points or eligibility. */
+export function qualificationPlayoffSchedule(players,cycle){
+ ensure(Array.isArray(players)&&players.length>=2&&players.length<=10&&new Set(players).size===players.length&&players.every(p=>typeof p==='string'&&p.length>0),'Invalid playoff pool');
+ ensure(Number.isInteger(cycle)&&cycle>=0&&cycle<10,'Invalid playoff cycle');
+ const seats=[...players].sort(compareId);if(seats.length%2)seats.push(null);
+ const n=seats.length,rounds=n-1,base=cycle*players.length*(players.length-1),out=[];
+ let ring=[...seats];
+ for(let round=0;round<rounds;round++){
+  for(let j=0;j<n/2;j++){
+   const a=ring[j],b=ring[n-1-j];if(a===null||b===null)continue;
+   const [whiteId,blackId]=(round+j)%2?[b,a]:[a,b];
+   out.push({wave:cycle*2*rounds+round+1,whiteId,blackId,timeControl:cycle===0?'5+3':'3+2'});
+  }
+  ring=[ring[0],ring[n-1],...ring.slice(1,n-1)];
+ }
+ const reverse=out.map(g=>({...g,wave:g.wave+rounds,whiteId:g.blackId,blackId:g.whiteId}));
+ return [...out,...reverse].map((g,i)=>({...g,index:base+i}));
+}
+export function qualificationPlayoffOrder(tie,games){
+ ensure(tie&&typeof tie.key==='string'&&Number.isInteger(tie.slots)&&tie.slots>=1&&tie.slots<tie.players.length,'Invalid qualification boundary');
+ const n=tie.players.length,perCycle=n*(n-1);
+ ensure(Array.isArray(games)&&games.length>0&&games.length%perCycle===0&&games.length/perCycle<=10,'Incomplete playoff cycle');
+ const stats=new Map(tie.players.map(id=>[id,{id,points2:0,sonneborn4:0,wins:0}]));
+ const records=[];
+ for(let i=0;i<games.length;i++){
+  const g=games[i],expected=qualificationPlayoffSchedule(tie.players,Math.floor(i/perCycle))[i%perCycle];
+  ensure(g.index===expected.index&&g.whiteId===expected.whiteId&&g.blackId===expected.blackId&&g.timeControl===expected.timeControl,'Unexpected qualification playoff game');
+  ensure(g.result==='1-0'||g.result==='0-1'||g.result==='1/2-1/2','Double forfeit requires adjudication');
+  const [w,b]=scores(g.result),white=stats.get(g.whiteId),black=stats.get(g.blackId);
+  for(const [player,score,opponent] of [[white,w,black],[black,b,white]]){player.points2+=score;if(score===2)player.wins++;records.push({player,score,opponent});}
+ }
+ for(const r of records)r.player.sonneborn4+=r.score*r.opponent.points2;
+ const sorted=[...stats.values()].sort((a,b)=>tieCompare(a,b)||compareId(a.id,b.id));
+ // A first-place tie may also determine the group runner-up. Neither
+ // relevant boundary can be decided by a non-sporting fallback.
+ const cuts=new Set([tie.slots]);if(tie.key.endsWith('-first')&&n>2)cuts.add(2);
+ if([...cuts].some(cut=>tieCompare(sorted[cut-1],sorted[cut])===0))return null;
+ return sorted.map(p=>p.id);
+}
