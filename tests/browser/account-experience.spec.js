@@ -1,0 +1,64 @@
+import {test,expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+
+async function register(context,baseURL,prefix){
+ const suffix=randomUUID().slice(0,8),username=prefix+'_'+suffix;
+ const result=await context.request.post(baseURL+'/api/v1/auth/register',{headers:{Origin:baseURL},data:{username,email:username+'@example.test',password:'disposable-ui-password-123'}});
+ expect(result.status()).toBe(201);return {username,id:(await result.json()).id};
+}
+test('desktop profile edits the real name and opens photo actions from the account circle',async({page,context,baseURL})=>{
+ await page.setViewportSize({width:1360,height:900});
+ const account=await register(context,baseURL,'Portrait');
+ await page.goto('/');
+ await expect(page.locator('#account-name')).toHaveText(account.username);
+ await page.locator('#account-avatar-trigger').click();
+ await expect(page.locator('#avatar-actions')).toBeVisible();
+ await expect(page.locator('#avatar-choose')).toHaveText('Add photo');
+ await expect(page.locator('#avatar-remove')).toBeHidden();
+ const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=120;const ctx=c.getContext('2d');ctx.fillStyle='#145e48';ctx.fillRect(0,0,120,120);return c.toDataURL('image/png').split(',')[1];});
+ const chooser=page.waitForEvent('filechooser');await page.locator('#avatar-choose').click();
+ await (await chooser).setFiles({name:'test.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+ await expect(page.locator('#profile-avatar img')).toBeVisible();
+ await expect(page.locator('#account-avatar img')).toBeVisible();
+ await page.locator('#username-edit').click();
+ const next='Hero_'+randomUUID().slice(0,8);
+ await page.locator('#player-username').fill(next);
+ await page.locator('#username-save').click();
+ await expect(page.locator('#profile-username')).toHaveText(next);
+ await expect(page.locator('#account-name')).toHaveText(next);
+ await expect(page.locator('#username-message')).toHaveText('Player name updated.');
+ const me=await (await context.request.get(baseURL+'/api/v1/me')).json();expect(me.id).toBe(account.id);expect(me.username).toBe(next);
+ await page.locator('#profile-photo-trigger').click();await expect(page.locator('#avatar-choose')).toHaveText('Change photo');
+ await page.locator('#avatar-remove').click();await expect(page.locator('#profile-avatar img')).toHaveCount(0);
+ await expect(page.locator('#account-avatar img')).toHaveCount(0);
+ await page.locator('.account-icon-close').click();await expect(page.locator('#profile-dialog')).toBeHidden();
+ await page.reload();await expect(page.locator('#account-name')).toHaveText(next);
+ await page.locator('#profile').click();await expect(page.locator('#profile-username')).toHaveText(next);
+ await expect(page.locator('#profile-avatar img')).toHaveCount(0);
+});
+test('mobile Arabic account and preferences dialogs fit the viewport with accessible controls',async({page,context,baseURL})=>{
+ await page.setViewportSize({width:390,height:844});
+ await register(context,baseURL,'Mobile');
+ await page.addInitScript(()=>localStorage.setItem('arena.preferences.v1',JSON.stringify({language:'ar',view:'2d'})));
+ await page.goto('/');
+ await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+ await expect(page.locator('#account-avatar-trigger')).toBeVisible();
+ await page.locator('#account-avatar-trigger').click();
+ const dialog=page.locator('#profile-dialog');
+ await expect(dialog).toBeVisible();await expect(page.locator('#avatar-choose')).toHaveText('إضافة صورة');
+ const fits=el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1&&el.scrollWidth<=el.clientWidth+1;};
+ expect(await dialog.evaluate(fits)).toBe(true);
+ await page.locator('#avatar-cancel').click();
+ await page.locator('#username-edit').click();
+ await expect(page.locator('#username-form')).toBeVisible();
+ await page.locator('#username-cancel').click();
+ await page.locator('[data-profile-section=profile-security]').click();
+ expect(await page.locator('.account-center-scroll').evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+ await page.locator('.account-icon-close').click();
+ await page.locator('.account-actions [data-preferences]').click();
+ await expect(page.locator('#preferences .preferences-group')).toHaveCount(3);
+ expect(await page.locator('#preferences').evaluate(fits)).toBe(true);
+ await page.locator('#preferences [name=quality]').selectOption('low');
+ await page.locator('#preferences button').click();
+ await expect(page.locator('#preferences')).toBeHidden();
+});

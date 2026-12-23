@@ -6,6 +6,7 @@ import { Body, Controller, ForbiddenException, Get, HttpCode, Module, Post, Req,
 import { NestFactory } from '@nestjs/core';
 import type { Request, Response, CookieOptions } from 'express';
 import { Accounts } from './accounts.js';
+import {SocialAuth,SocialController} from './social-auth.js';
 import { config, SESSION_MS } from './config.js';
 import { Database } from './database.js';
 import { Games, GamesController } from './games.js';
@@ -68,6 +69,8 @@ class AccountController {
     this.origin(req);await this.accounts.confirmPasswordReset(body,this.clientIp(req));
   }
   @Get('me') me(@Req() req:Request){return this.accounts.me(this.token(req));}
+  @Post('me/username') @HttpCode(200)
+  async changeUsername(@Body() body:unknown,@Req() req:Request){this.origin(req);return this.accounts.changeUsername(body,this.token(req));}
   @Post('me/avatar') @HttpCode(200)
   async changeAvatar(@Body() body:unknown,@Req() req:Request){this.origin(req);return this.accounts.changeAvatar(body,this.token(req));}
   @Post('auth/logout-all') @HttpCode(204)
@@ -81,7 +84,7 @@ class AccountController {
     this.origin(req);await this.accounts.logout(this.token(req));res.clearCookie(this.settings.cookieName,this.cookie());
   }
 }
-@Module({controllers:[AccountController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController,FairPlayController],providers:[Database,Accounts,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking,FairPlay]})
+@Module({controllers:[AccountController,SocialController,GamesController,ProgressionController,AiController,GameEventsController,MatchmakingController,FairPlayController],providers:[Database,Accounts,SocialAuth,Games,Progression,StockfishEngine,GameEvents,Metrics,Matchmaking,FairPlay]})
 class AppModule {}
 
 export async function startApp(port=3000,host='127.0.0.1',options:{testNativeAuth?:boolean;testTls?:{key:Buffer;cert:Buffer}}={}){

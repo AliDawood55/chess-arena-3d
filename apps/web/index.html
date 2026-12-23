@@ -13,7 +13,7 @@
       <button type="button" data-jump="board-collection-heading">Collection</button>
     </nav>
     <section class="account-bar" aria-label="Player account">
-      <div class="account-identity"><span id="account-avatar" class="account-avatar" aria-hidden="true">G</span><div><strong id="account-name" dir="auto">Guest player</strong><span id="account-state" class="muted" aria-live="polite">Checking your session…</span></div></div>
+      <div class="account-identity"><button id="account-avatar-trigger" type="button" aria-label="Open profile and photo options" title="Open profile and photo options"><span id="account-avatar" class="account-avatar" aria-hidden="true">G</span></button><div><strong id="account-name" dir="auto">Guest player</strong><span id="account-state" class="muted" aria-live="polite">Checking your session…</span></div></div>
       <div class="account-actions"><button class="subtle" data-preferences aria-label="Game preferences" title="Game preferences"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg></button><button id="leaderboard-open" class="subtle" type="button">Leaderboard</button><button id="sign-in" class="subtle" type="button">Sign in</button><button id="sign-up" type="button">Create account</button><button id="profile" class="subtle" type="button" hidden>My profile</button><button id="sign-out" class="subtle" type="button" hidden>Sign out</button></div>
     </section>
   </header>
@@ -209,22 +209,26 @@
     <form method="dialog">
       <span class="eyebrow">ON THIS DEVICE</span>
       <h2 id="pref-title">Game preferences</h2>
+      <div class="preferences-grid"><section class="preferences-group"><h3>Display & language</h3>
       <label>Language<select name="language"><option value="en" lang="en">English</option><option value="ar" lang="ar">العربية</option></select></label>
       <label>Match layout<select name="presentation" aria-describedby="layout-guide"><option value="immersive">Immersive</option><option value="competitive">Competitive</option></select></label>
       <p id="layout-guide">Competitive keeps move history beside the board or below it on small screens.</p>
       <label>Board view<select name="view"><option value="3d">3D Royal Arena</option><option value="2d">2D classic board</option></select></label>
       <p>2D uses less graphics power and displays moves immediately. It also works without WebGL.</p>
+      </section><section class="preferences-group"><h3>Graphics & motion</h3>
       <label>Movement<select name="speed"><option value="normal">Normal</option><option value="smooth">Smooth</option><option value="fast">Fast</option><option value="disabled">Off</option></select></label>
       <p>Reduced motion on your device takes priority.</p>
       <label>Graphics<select name="quality" aria-describedby="mobile-graphics-help"><option value="auto">Automatic</option><option value="low">Battery saver</option><option value="high">High detail</option></select></label>
       <p id="mobile-graphics-help" class="muted">Automatic graphics reduce resolution and shadows on lower-power touch devices. Choose 2D to reduce graphics use further.</p>
       <p class="muted">On the 3D board, tap a piece and its destination. Drag to rotate; pinch to zoom. Gestures do not make moves.</p>
+      </section><section class="preferences-group"><h3>Controls & sound</h3>
       <label><input type="checkbox" name="hints" checked> Show legal moves</label>
       <label><input type="checkbox" name="coordinates" checked> Show coordinates</label>
       <label><input type="checkbox" name="mute"> Mute game sounds</label>
       <label>Volume<input type="range" name="volume" min="0" max="100" value="32"></label>
+      </section></div><footer class="preferences-footer">
       <p id="storage-note" role="status">Changes are saved automatically on this device.</p>
-      <button>Done</button>
+      <button>Done</button></footer>
     </form>
   </dialog>
   <dialog id="promotion" aria-label="Promote pawn"><form method="dialog"><h2>Promote pawn</h2><p>Choose a piece.</p><div class="promo-buttons"><button value="q">Queen</button><button value="r">Rook</button><button value="b">Bishop</button><button value="n">Knight</button></div><button class="subtle" value="cancel">Cancel</button></form></dialog>
@@ -248,13 +252,54 @@
       <div class="auth-field"><label for="password">Password</label><input id="password" dir="ltr" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required/></div>
       <p id="auth-error" class="auth-error" role="alert" hidden></p>
       <button id="auth-submit" type="submit">Sign in</button>
+      <section id="social-auth" class="social-auth" aria-label="Social sign-in options" hidden>
+        <p class="social-divider"><span>Or continue with a social account</span></p>
+        <button type="button" class="social-provider social-google" id="social-login-google" disabled><span aria-hidden="true">G</span> <span>Continue with Google</span></button>
+        <button type="button" class="social-provider social-facebook" id="social-login-facebook" disabled><span aria-hidden="true">f</span> <span>Continue with Facebook</span></button>
+        <p id="social-auth-status" class="muted" role="status"></p>
+      </section>
       <button id="auth-switch" class="subtle" type="button">Create an account</button>
       <button id="auth-close" class="subtle" type="button">Cancel</button>
     </form>
   </dialog>
-  <dialog id="profile-dialog" class="auth-dialog" aria-labelledby="profile-username"><span class="eyebrow">PLAYER PROFILE</span><h2 id="profile-username" dir="auto"></h2><p id="profile-email" dir="ltr" class="muted"></p><p id="profile-verified" class="muted"></p><section id="verify-email-section" class="verify-email-section" hidden><p class="muted">Verify your email to play ranked.</p><button id="verify-request" type="button">Request verification</button><label for="verify-token">Verification token</label><input id="verify-token" type="password" dir="ltr" maxlength="64" autocomplete="off" spellcheck="false"/><button id="verify-confirm" type="button" class="subtle">Confirm email</button><p class="muted">In local testing, use the token from the private test mailbox. Real email delivery is not enabled.</p><p id="verify-message" role="status" aria-live="polite"></p></section>
-  <section class="profile-photo-section"><div id="profile-avatar" class="account-avatar profile-photo" aria-hidden="true"></div><div><label for="avatar-file">Profile photo</label><p class="muted">Choose a picture to show other players in your games.</p><input type="file" id="avatar-file" accept="image/jpeg,image/png,image/webp"/><button id="avatar-remove" type="button" class="subtle">Remove photo</button><p id="avatar-message" role="status" aria-live="polite"></p></div></section><button data-preferences class="subtle">Game preferences</button><button id="logout-all" class="subtle">Sign out on all devices</button><p id="logout-error" role="alert"></p>
-  <section id="progression-panel" aria-label="Player progress" aria-busy="false">
+  <dialog id="profile-dialog" class="auth-dialog account-center" aria-labelledby="profile-username">
+    <header class="account-center-header">
+      <div><span class="eyebrow">PLAYER PROFILE</span><h2>My profile</h2></div>
+      <form method="dialog"><button type="submit" class="subtle account-icon-close" aria-label="Close profile" title="Close profile"><span aria-hidden="true">×</span></button></form>
+      <nav class="account-section-nav" aria-label="Profile sections"><button type="button" class="subtle" data-profile-section="progression-panel">Progress</button><button type="button" class="subtle" data-profile-section="social-profile">Connected accounts</button><button type="button" class="subtle" data-profile-section="profile-security">Security</button></nav>
+    </header>
+    <div class="account-center-scroll">
+    <section class="account-hero">
+      <div class="account-portrait">
+        <button id="profile-photo-trigger" type="button" aria-label="Change profile photo" aria-controls="avatar-actions" aria-expanded="false">
+          <span id="profile-avatar" class="account-avatar profile-photo" aria-hidden="true"></span>
+          <span class="photo-camera" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg></span>
+        </button>
+        <span class="portrait-caption">Profile photo</span>
+      </div>
+      <div class="account-hero-copy">
+        <h2 id="profile-username" dir="auto"></h2>
+        <p id="profile-email" dir="ltr" class="muted"></p>
+        <p id="profile-verified" class="account-verification"></p>
+        <button id="username-edit" class="subtle" type="button" aria-controls="username-form" aria-expanded="false">Edit player name</button>
+      </div>
+      <div id="avatar-actions" class="account-photo-actions" hidden>
+        <p class="muted">Choose a picture to show other players in your games.</p>
+        <div class="account-action-row"><button id="avatar-choose" type="button">Add photo</button><button id="avatar-remove" type="button" class="subtle" hidden>Remove photo</button><button id="avatar-cancel" type="button" class="subtle">Cancel</button></div>
+        <input type="file" id="avatar-file" aria-label="Profile photo" accept="image/jpeg,image/png,image/webp" hidden/>
+      </div>
+      <p id="avatar-message" class="account-feedback" role="status" aria-live="polite"></p>
+      <form id="username-form" hidden>
+        <label for="player-username">Player name</label>
+        <p id="player-username-help" class="muted">This is the name other players see. Use 3–24 English letters, numbers or underscores.</p>
+        <input id="player-username" dir="ltr" autocomplete="off" spellcheck="false" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" required aria-describedby="player-username-help"/>
+        <div class="account-action-row"><button id="username-save" type="submit">Save name</button><button id="username-cancel" class="subtle" type="button">Cancel</button></div>
+      </form>
+      <p id="username-message" class="account-feedback" role="status" aria-live="polite"></p>
+    </section>
+    <div class="account-center-grid">
+      <section class="account-panel account-progress"><h3>Player progress</h3>
+<section id="progression-panel" aria-label="Player progress" aria-busy="false">
   <p id="progression-message" class="muted" role="status">Loading progress…</p>
   <div id="progression-data" hidden>
     <div class="progress-heading"><div><span class="eyebrow">PLAYER LEVEL</span><strong id="progress-level">1</strong></div><div><span class="eyebrow">COINS</span><strong id="progress-coins">0</strong></div></div>
@@ -273,7 +318,40 @@
     <ul id="progress-badges" class="badge-list"></ul>
     <p class="muted">Eligible private games can earn cosmetic XP. Ranked rating and coins are separate.</p>
   </div>
-  </section><form method="dialog"><button class="subtle">Close profile</button></form></dialog>
+  </section></section>
+      <div class="account-center-side">
+<section id="social-profile" class="social-profile" hidden>
+    <h3>Connected accounts</h3>
+    <div id="social-identities"></div>
+    <div class="social-actions">
+      <button type="button" id="social-link-google" class="subtle" disabled>Connect Google</button>
+      <button type="button" id="social-link-facebook" class="subtle" disabled>Connect Facebook</button>
+    </div>
+    <p id="social-email-note" class="muted" hidden>Connect a verified Google account to add an email.</p>
+    <p id="social-password-note" class="muted" hidden>Use your sign-in provider or recover your password if your email is connected.</p>
+    <section id="social-friends-section" hidden>
+      <h3>Facebook friends</h3>
+      <p class="muted">Only friends who use this game and grant permission can appear here.</p>
+      <p id="social-friends-status" class="muted" role="status"></p>
+      <ul id="social-friends" class="social-friends"></ul>
+      <button type="button" class="subtle" id="social-hide-friends">Hide Facebook friends</button>
+    </section>
+    <details id="social-deletion" class="social-deletion" hidden><summary>Account deletion</summary><p class="muted">Permanently delete your Arena account and revoke its sessions.</p><div class="social-actions">
+      <button type="button" id="social-delete-google" class="subtle social-delete" hidden>Delete account with Google</button>
+      <button type="button" id="social-delete-facebook" class="subtle social-delete" hidden>Delete account with Facebook</button>
+    </div>
+    </details>
+    <p id="social-message" class="muted" role="status" aria-live="polite"></p>
+  </section>
+        <section id="profile-security" class="account-panel account-security"><h3>Account & security</h3>
+          <div class="account-action-row"><button type="button" data-preferences class="subtle">Game preferences</button></div><section id="verify-email-section" class="verify-email-section" hidden><p class="muted">Verify your email to play ranked.</p><button id="verify-request" type="button">Request verification</button><label for="verify-token">Verification token</label><input id="verify-token" type="password" dir="ltr" maxlength="64" autocomplete="off" spellcheck="false"/><button id="verify-confirm" type="button" class="subtle">Confirm email</button><p class="muted">In local testing, use the token from the private test mailbox. Real email delivery is not enabled.</p><p id="verify-message" role="status" aria-live="polite"></p></section>
+          <button id="logout-all" class="subtle" type="button">Sign out on all devices</button><p id="logout-error" role="alert"></p>
+        </section>
+      </div>
+    </div>
+    </div>
+    <footer class="account-center-footer"><form method="dialog"><button class="subtle">Close profile</button></form></footer>
+  </dialog>
   <dialog aria-label="Leaderboard" id="leaderboard-dialog" class="auth-dialog leaderboard-dialog">
   <span class="eyebrow">CHESS ARENA / COMPETITION</span><h2>Leaderboard</h2>
   <p id="leaderboard-status" class="muted" role="status"></p>

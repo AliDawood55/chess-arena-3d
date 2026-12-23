@@ -1,0 +1,22 @@
+{
+  "theme": "royal",
+  "generator": "Blender Python / original procedural geometry",
+  "squareSize": 1,
+  "pieces": 12,
+  "files": {
+    "bb.glb": 90948,
+    "bk.glb": 76404,
+    "bn.glb": 102452,
+    "board.glb": 1213644,
+    "bp.glb": 50324,
+    "bq.glb": 75620,
+    "br.glb": 121184,
+    "hall.glb": 2174732,
+    "wb.glb": 90948,
+    "wk.glb": 76404,
+    "wn.glb": 102452,
+    "wp.glb": 50324,
+    "wq.glb": 75624,
+    "wr.glb": 121188
+  }
+}

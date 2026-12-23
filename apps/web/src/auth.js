@@ -4,10 +4,11 @@ import { loadProgression, clearProgression } from './progression.js';
 import {paintAvatar,prepareAvatar} from './avatars.js';
 import {createAccountSecurity,takeAccountLink} from './experience-journey-account.js';
 import {nativeLinkInbox} from './verified-links.js';
+import {createSocialUI} from './social-ui.js';
 let accountLink=takeAccountLink();
 let pendingVerification=accountLink?.kind==='verify-email'?accountLink.token:null;
 if(pendingVerification)accountLink=null;
-let security;
+let security,social;
 const $=id=>document.getElementById(id);
 let mode='login',user=null,busy=false,epoch=0,avatarBusy=false,verifyBusy=false;
 async function request(path,method='GET',body){
@@ -27,14 +28,29 @@ function describeAccount(){
   $('account-name').textContent=user?user.username:t('Guest player');
   $('account-state').classList.toggle('warning',!!message);
   $('account-state').textContent=t(message)||(user?t('Signed in · ')+t(user.emailVerified?'Email verified':'Unverified email'):t('Local play is available without an account.'));
-  if(user)$('profile-verified').textContent=t(user.emailVerified?'Email verified':'Email not yet verified');
+  $('account-avatar-trigger').disabled=busy||avatarBusy||verifyBusy;
+  $('account-avatar-trigger').closest('.account-identity').dataset.signedIn=String(!!user);
+  if(user){
+    $('profile-username').textContent=user.username;
+    $('profile-email').textContent=user.email.endsWith('@social.invalid')?t('No connected email'):user.email;
+    $('profile-verified').textContent=t(user.emailVerified?'Email verified':'Email not yet verified');
+    $('profile-verified').dataset.verified=String(user.emailVerified);
+  }
+  $('username-edit').hidden=nativeTransportSelected||import.meta.env.MODE==='native-bundled';
+  document.querySelector('[data-profile-section="social-profile"]').hidden=$('username-edit').hidden;
+  $('username-edit').disabled=!user||busy||avatarBusy||verifyBusy;
+  for(const id of ['profile-photo-trigger','avatar-choose','avatar-cancel','username-save','username-cancel'])$(id).disabled=!user||busy||avatarBusy||verifyBusy;
+  $('player-username').readOnly=busy;
+  $('avatar-choose').textContent=t(user?.avatar?'Change photo':'Add photo');
+  $('avatar-remove').hidden=!user?.avatar;
   paintAvatar($('profile-avatar'),user?.username,user?.avatar);
-  $('avatar-remove').disabled=avatarBusy||!user?.avatar;
-  $('avatar-file').disabled=avatarBusy||!user;
-  $('verify-email-section').hidden=!user||user.emailVerified;
+  $('avatar-remove').disabled=busy||avatarBusy||!user?.avatar;
+  $('avatar-file').disabled=busy||avatarBusy||!user;
+  $('verify-email-section').hidden=!user||user.emailVerified||user.email.endsWith('@social.invalid');
   $('verify-request').disabled=verifyBusy||!user;
   $('verify-confirm').disabled=verifyBusy||!user;
   security?.describe({registering:mode==='register',accountBusy:busy||avatarBusy||verifyBusy});
+  social?.paint();
 }
 window.addEventListener('arena:language',()=>{
   describeAccount();
@@ -47,6 +63,8 @@ function showAccount(profile,message){
     nativeLinkInbox.clear();pendingVerification=null;accountLink=null;
   }
   user=profile;
+  social?.reset();
+  togglePhoto(false);toggleName(false);nameMessage();
   avatarMessage();verifyMessage();$('verify-token').value='';
   clearProgression();
   accountMessage=message;
@@ -70,13 +88,52 @@ async function changeAvatar(file){
     if(version!==epoch||user?.id!==id)return;
     const profile=await request('/me/avatar','POST',{avatar:photo});
     if(version!==epoch||user?.id!==id)return;
-    user=profile;describeAccount();publishAccount();avatarMessage('Profile photo saved.');
+    user=profile;togglePhoto(false);describeAccount();publishAccount();avatarMessage(file?'Profile photo saved.':'Profile photo removed.');$('profile-photo-trigger').focus();
   }catch(e){
     if(version===epoch&&user?.id===id)avatarMessage(e?.status?'Could not save the profile photo. Try again.':'Choose a valid JPEG, PNG or WebP image under 8 MB.');
   }finally{avatarBusy=false;$('avatar-file').value='';describeAccount();}
 }
 $('avatar-file').addEventListener('change',()=>{const file=$('avatar-file').files?.[0];if(file)void changeAvatar(file);});
 $('avatar-remove').addEventListener('click',()=>void changeAvatar(null));
+function togglePhoto(open){
+  $('avatar-actions').hidden=!open;
+  $('profile-photo-trigger').setAttribute('aria-expanded',String(open));
+}
+function toggleName(open){
+  $('username-form').hidden=!open;
+  $('username-edit').setAttribute('aria-expanded',String(open));
+}
+let nameStatus='';
+function nameMessage(key=''){nameStatus=key;$('username-message').textContent=t(key);}
+window.addEventListener('arena:language',()=>nameMessage(nameStatus));
+$('profile-photo-trigger').addEventListener('click',()=>{
+  if(!user||busy||avatarBusy||verifyBusy||security?.isBusy())return;
+  const open=$('avatar-actions').hidden;togglePhoto(open);
+  if(open){toggleName(false);avatarMessage();$('avatar-choose').focus();}
+});
+$('avatar-choose').addEventListener('click',()=>{if(user&&!busy&&!avatarBusy&&!verifyBusy&&!security?.isBusy())$('avatar-file').click();});
+$('avatar-cancel').addEventListener('click',()=>{togglePhoto(false);$('profile-photo-trigger').focus();});
+$('username-edit').addEventListener('click',()=>{
+  if(!user||busy||avatarBusy||verifyBusy||security?.isBusy())return;
+  const open=$('username-form').hidden;toggleName(open);nameMessage();
+  if(open){togglePhoto(false);$('player-username').value=user.username;$('player-username').focus();$('player-username').select();}
+});
+$('username-cancel').addEventListener('click',()=>{toggleName(false);nameMessage();$('username-edit').focus();});
+$('username-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(!user||busy||avatarBusy||verifyBusy||security?.isBusy()||$('username-form').hidden)return;
+  const username=$('player-username').value.trim(),id=user.id,version=epoch;
+  if(!/^[A-Za-z0-9_]{3,24}$/.test(username)){nameMessage('Choose a username of 3–24 English letters, numbers or underscores.');return;}
+  if(username===user.username){toggleName(false);return;}
+  setBusy(true);nameMessage('Saving player name…');
+  try{
+    const profile=await request('/me/username','POST',{username});
+    if(epoch!==version||user?.id!==id||profile?.id!==id)return;
+    user=profile;toggleName(false);describeAccount();publishAccount();nameMessage('Player name updated.');
+  }catch(e){
+    if(epoch===version&&user?.id===id)nameMessage(e.status===409?'Username is already taken.':e.status===400?'Choose a username of 3–24 English letters, numbers or underscores.':e.status===429?'Too many attempts. Try again later.':'Could not save your player name. Try again.');
+  }finally{setBusy(false);if($('username-form').hidden&&$('profile-dialog').open)$('username-edit').focus();}
+});
 let verifyStatus='';
 function verifyMessage(key=''){verifyStatus=key;$('verify-message').textContent=t(key);}
 window.addEventListener('arena:language',()=>verifyMessage(verifyStatus));
@@ -95,7 +152,8 @@ async function verifyEmail(confirm){
 }
 $('verify-request').addEventListener('click',()=>void verifyEmail(false));
 $('verify-confirm').addEventListener('click',()=>void verifyEmail(true));
-$('profile-dialog').addEventListener('close',()=>{$('verify-token').value='';});
+$('profile-dialog').addEventListener('close',()=>{$('verify-token').value='';togglePhoto(false);toggleName(false);nameMessage();$('social-deletion').open=false;});
+for(const button of document.querySelectorAll('[data-profile-section]'))button.addEventListener('click',()=>{const section=$(button.dataset.profileSection);if(!section?.hidden)section.scrollIntoView({block:'start',behavior:'instant'});});
 let formError='';
 function error(message=''){formError=message;$('auth-error').textContent=t(formError);$('auth-error').hidden=!formError;}
 const validation={
@@ -117,6 +175,7 @@ function describeForm(){
   $('auth-submit').textContent=t(busy?(registering?'Creating account…':'Signing in…'):(registering?'Create account':'Sign in'));
   $('auth-switch').textContent=registering?t('Already registered? Sign in'):t('Create an account');
   security?.describe({registering,accountBusy:busy||avatarBusy||verifyBusy});
+  social?.paint();
 }
 function setMode(next){
   for(const id of Object.keys(validation))$(id).setCustomValidity('');
@@ -127,14 +186,14 @@ window.addEventListener('arena:language',()=>{
   for(const [id,key] of Object.entries(validation))if($(id).validity.customError)$(id).setCustomValidity(t(key));
 });
 function open(next){
-  if(busy||security?.isBusy()||$('account-dialog').open)return;setMode(next);$('account-dialog').showModal();(mode==='register'?$('username'):$('email')).focus();
+  if(busy||security?.isBusy()||$('account-dialog').open)return;setMode(next);$('account-dialog').showModal();void social?.loadProviders();(mode==='register'?$('username'):$('email')).focus();
 }
 function setBusy(value){
   busy=value;
   $('account-form').setAttribute('aria-busy',String(value));
   for(const id of ['auth-submit','auth-switch','auth-close','sign-out','sign-in','sign-up'])$(id).disabled=value;
   for(const id of Object.keys(validation))$(id).readOnly=value;
-  describeForm();
+  describeForm();describeAccount();
 }
 window.addEventListener('arena:request-auth',e=>open(e.detail?.mode==='register'?'register':'login'));
 $('sign-in').addEventListener('click',()=>open('login'));
@@ -152,8 +211,13 @@ $('account-form').addEventListener('submit',async event=>{
   catch(e){error(e.status===429?'Too many attempts. Try again later.':e.status?errorKey(e):'Could not reach the account service. Please try again.');}
   finally{$('password').value='';setBusy(false);}
 });
+$('account-avatar-trigger').addEventListener('click',()=>{
+  if(!user){open('login');return;}
+  if(busy||avatarBusy||verifyBusy||security?.isBusy())return;
+  $('profile').click();if($('profile-dialog').open){togglePhoto(true);$('avatar-choose').focus();}
+});
 $('profile').addEventListener('click',()=>{
-  if(!user||security?.isBusy())return;$('profile-username').textContent=user.username;$('profile-email').textContent=user.email;if(!$('profile-dialog').open)$('profile-dialog').showModal();loadProgression();
+  if(!user||busy||avatarBusy||verifyBusy||security?.isBusy())return;$('profile-username').textContent=user.username;$('profile-email').textContent=user.email.endsWith('@social.invalid')?t('No connected email'):user.email;if(!$('profile-dialog').open){$('profile-dialog').showModal();$('profile-dialog').querySelector('.account-center-scroll').scrollTop=0;}loadProgression();void social?.loadProviders();void social?.refresh();
   if(pendingVerification){if(!user.emailVerified){$('verify-token').value=pendingVerification;$('verify-token').focus();}pendingVerification=null;}
 });
 $('sign-out').addEventListener('click',async()=>{
@@ -214,10 +278,13 @@ if(nativeTransportSelected){
   if(user)$('profile').click();else open('login');
  });
 }
+social=createSocialUI({request,getUser:()=>user,isBusy:()=>busy||avatarBusy||verifyBusy||security?.isBusy(),setBusy,report:error});
 const initial=epoch;
 request('/me').then(profile=>{if(initial===epoch)showAccount(profile);}).catch(e=>{if(initial===epoch)showAccount(null,e.status===401?undefined:'Account service unavailable · local play still available.');}).finally(()=>{
  const link=accountLink;accountLink=null;
  if(initial!==epoch){pendingVerification=null;return;}
+ const socialNotice=social.takeResult(user);
+ if(socialNotice){accountMessage=socialNotice;describeAccount();}
  if(link?.kind==='reset-password')security.openReset(link.token);
  else if(pendingVerification){if(user)$('profile').click();else open('login');}
 });

@@ -1,0 +1,115 @@
+/* Account Center: preserve the Royal palette, support both directions and
+   keep actions accessible without adding any animation or GPU work. */
+#account-avatar-trigger{display:inline-grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;min-width:44px;min-height:44px;flex:none}
+#account-avatar-trigger .account-avatar{width:42px;height:42px}
+.account-identity[data-signed-in=true]{display:flex;min-width:0;max-width:205px}
+.account-identity[data-signed-in=true]>div{min-width:0}
+#account-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:145px;font-size:.92rem}
+#profile-dialog{width:min(900px,calc(100% - 28px));max-width:none;padding:0;max-height:calc(100dvh - 28px);border-radius:20px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+#profile-dialog>*{margin:0}
+#profile-dialog .account-center-header,#profile-dialog .account-center-footer{position:sticky;z-index:2;background:var(--paper);padding:14px 24px}
+.account-center-header{inset-block-start:0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:16px}
+.account-center-header h2{margin:3px 0 0;font-size:1.45rem}
+.account-center-header form,.account-center-footer form{margin:0;display:block}
+.account-center-header .account-icon-close{width:44px;height:44px;padding:0;font-size:1.6rem;font-family:system-ui;line-height:1}
+.account-center-footer{inset-block-end:0;border-top:1px solid var(--line);display:flex;justify-content:flex-end}
+.account-center-footer button{min-width:128px}
+.account-hero{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px 22px;padding:24px;background:linear-gradient(125deg,#f8eedb,#edf3eb);border-bottom:1px solid var(--line)}
+.account-portrait{display:grid;justify-items:center;gap:6px}
+#profile-photo-trigger{position:relative;display:grid;place-items:center;background:transparent;border:none;border-radius:50%;padding:0;width:94px;height:94px}
+#profile-photo-trigger .profile-photo{width:94px;height:94px;font-size:2.4rem;border:2px solid #cfad74;box-shadow:0 0 0 4px #fffefa}
+.photo-camera{position:absolute;inset-inline-end:-2px;inset-block-end:0;display:grid;place-items:center;width:32px;height:32px;background:var(--accent);color:white;border:2px solid var(--paper);border-radius:50%}
+.photo-camera svg{width:17px;height:17px}
+.portrait-caption{font-size:.76rem;color:var(--muted)}
+.account-hero-copy{min-width:0;display:grid;justify-items:start;gap:5px}
+#profile-username{font-family:var(--display);font-size:clamp(1.2rem,2.5vw,1.9rem);line-height:1.25;margin:0;overflow-wrap:anywhere;max-width:100%}
+#profile-email{text-align:start;max-width:100%;overflow-wrap:anywhere;margin:0}
+.account-verification{display:inline-flex;align-items:center;gap:6px;margin:0;padding:4px 9px;font-size:.78rem;border-radius:999px;color:#69481a;background:#f7e5bf}
+.account-verification[data-verified=true]{color:var(--accent);background:#dcece2}
+.account-verification[data-verified=true]::before{content:"✓";font-weight:800}
+#username-edit{margin-top:3px;min-height:44px}
+#profile-dialog :is(#username-form,#avatar-actions){grid-column:1/-1;display:grid;gap:10px;border:1px solid var(--line);background:var(--paper);border-radius:12px;padding:14px;margin:0}
+#profile-dialog :is(#username-form,#avatar-actions)[hidden],#profile-dialog [hidden]{display:none!important}
+#profile-dialog :is(#username-form,#avatar-actions) p{margin:0}
+#player-username{width:100%;min-width:0}
+.account-action-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.account-action-row>*{flex:1 1 112px;min-width:0}
+.account-feedback{grid-column:1/-1;margin:0;font-size:.85rem;color:var(--accent);font-weight:600}
+.account-feedback:empty{display:none}
+#avatar-remove{color:var(--danger)}
+.account-center-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;padding:20px 24px;align-items:start}
+.account-center-side{display:grid;gap:16px;min-width:0}
+.account-panel,#profile-dialog .social-profile{border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0;background:var(--paper);box-shadow:0 2px 10px #17332906;display:grid;gap:12px}
+.account-panel h3,#profile-dialog .social-profile h3{font:650 1.05rem/1.4 system-ui,sans-serif;margin:0;color:var(--accent)}
+.account-panel p,#profile-dialog .social-profile p{margin:0}
+#progression-panel>*,#progression-data>*{margin-top:0}
+#progression-data{display:grid;gap:12px}
+#profile-dialog .progress-heading{margin:0;gap:8px}
+#profile-dialog .progress-heading>div,#profile-dialog .progress-stats>div{background:var(--wash);border-radius:10px;min-width:0;padding:12px 6px}
+#profile-dialog :is(.progress-heading,.progress-stats) strong{font-size:1.55rem;color:var(--accent);font-variant-numeric:tabular-nums}
+#profile-dialog .progress-heading .eyebrow{font-size:.75rem;letter-spacing:normal}
+#profile-dialog .progress-stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#progress-badges{margin:0;gap:6px}
+#progress-badges li{padding:10px;background:#f5f3ed;border:1px solid transparent;gap:3px}
+#progress-badges li.unlocked{background:var(--wash);border-color:#bfd1c6}
+#progress-badges li span{font-size:.8rem;color:var(--muted)}
+#profile-dialog #progress-xp{height:10px;accent-color:var(--accent)}
+#social-identities{display:grid;gap:6px}
+#social-identities p{background:var(--canvas);padding:10px;border-radius:9px;overflow-wrap:anywhere}
+#profile-dialog .social-actions{gap:8px}
+#profile-dialog .social-delete{border-color:#d9b2aa}
+#profile-dialog .verify-email-section{display:grid;gap:8px;padding:10px;background:var(--canvas);border-radius:10px}
+#logout-error:empty,#social-message:empty{display:none}
+#account-dialog{width:min(460px,calc(100% - 24px));padding:24px}
+#account-dialog #account-form{gap:10px}
+#account-dialog :is(#auth-switch,#auth-close){min-height:44px}
+#account-dialog .auth-seal{width:50px;height:50px}
+#account-dialog .social-provider{width:100%}
+#account-dialog .social-auth-status:empty,#social-auth-status:empty{display:none}
+#account-dialog .social-divider{margin-block:6px}
+#preferences{width:min(900px,calc(100% - 28px));max-width:none;padding:22px}
+#preferences form{gap:16px}
+#preferences form>h2{margin:0;font-size:1.5rem}
+#preferences .preferences-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+#preferences .preferences-group{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--canvas);min-width:0}
+#preferences .preferences-group h3{margin:0 0 4px;font:650 1rem/1.4 system-ui,sans-serif;color:var(--accent)}
+#preferences .preferences-group label:has(select){display:grid;grid-template-columns:minmax(0,1fr);gap:4px;font-size:.9rem}
+#preferences .preferences-group select{width:100%;min-width:0;margin:0}
+#preferences .preferences-group p{font-size:.82rem;line-height:1.5}
+#preferences .preferences-group label:has(input[type=range]){display:grid;gap:6px}
+#preferences .preferences-group input[type=range]{width:100%;margin:0;min-width:0}
+.preferences-footer{position:sticky;inset-block-end:-22px;z-index:1;background:var(--paper);border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0 0}
+.preferences-footer button{min-width:112px}
+@media(max-width:920px){.account-identity[data-signed-in=true]>div{display:none}.account-identity[data-signed-in=true]{max-width:44px}}
+@media(max-width:720px){
+ #profile-dialog{width:min(calc(100% - 16px),540px);max-height:calc(100dvh - 16px);border-radius:16px}
+ #profile-dialog .account-center-header,#profile-dialog .account-center-footer{padding:10px 16px}
+ .account-hero{padding:16px;gap:10px 14px}
+ #profile-photo-trigger,#profile-photo-trigger .profile-photo{width:76px;height:76px}
+ .account-center-grid{grid-template-columns:minmax(0,1fr);padding:14px;gap:12px}
+ .account-center-side{gap:12px}
+ #profile-dialog .account-panel,#profile-dialog .social-profile{padding:13px}
+ #preferences{width:min(540px,calc(100% - 16px));padding:16px}
+ #preferences .preferences-grid{grid-template-columns:minmax(0,1fr)}
+ .preferences-footer{inset-block-end:-16px;padding:10px 0 0}
+ #account-dialog{padding:18px}
+}
+@media(max-width:370px){.account-hero{grid-template-columns:1fr}.account-hero-copy{justify-items:center;text-align:center}#profile-email{text-align:center}.account-action-row>*{flex-basis:100%}#profile-dialog .progress-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-height:460px){#profile-dialog .account-center-header,#profile-dialog .account-center-footer,.preferences-footer{position:static}}
+
+/* Dialog chrome stays outside the independently scrollable account content. */
+dialog#profile-dialog{padding:0;overflow:hidden}
+#profile-dialog[open]{display:flex;flex-direction:column}
+#profile-dialog .account-center-header,#profile-dialog .account-center-footer{position:static;flex:0 0 auto}
+.account-center-scroll{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.account-section-nav{display:none}
+#social-identities .social-identity{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.social-identity>span{display:grid;gap:3px;min-width:0}
+.social-identity small{font-size:.76rem;color:var(--muted)}
+.social-identity-status{flex:none;background:#eeeae1;border-radius:99px;padding:4px 8px}
+.social-identity-status[data-connected=true]{background:var(--wash);color:var(--accent);font-weight:650}
+.social-deletion{border-top:1px solid var(--line);padding-top:10px}
+.social-deletion summary{color:var(--danger);cursor:pointer;min-height:36px;display:list-item;padding:8px 0;font-size:.85rem;font-weight:650}
+.social-deletion[open]>p{margin:4px 0 10px!important}
+@media(max-width:720px){.account-center-header{flex-wrap:wrap;gap:8px}.account-section-nav{display:flex;gap:5px;width:100%}.account-section-nav button{flex:1;min-width:0;padding:6px;font-size:.75rem;min-height:38px}.account-center-footer button{width:100%}.account-center-footer form{width:100%}}
+@media(max-height:460px){.account-section-nav{display:none}}

@@ -7,6 +7,7 @@ import { SESSION_MS } from './config.js';
 import { consume } from './http.js';
 import {LocalAccountMail,type AccountMessage,type ChallengePurpose} from './account-mail.js';
 import {avatarPhoto} from './avatar.js';
+import type {Identity,Provider} from './social-providers.js';
 import {requireMobileGameSession,withNativeSession} from './mobile-sessions.js';
 
 type UserRow = { id:string; username:string; email:string; password_hash:string; created_at:Date; verified_at:Date|null; avatar_jpeg:string|null };
@@ -14,6 +15,8 @@ type Fields = Record<string,unknown>;
 // Retain the existing Argon2id parameters; preserve the literal type for 0.45+.
 const options = { type:argon2.argon2id, memoryCost:19456, timeCost:2, parallelism:1 } as const;
 const tokenPattern = /^[a-f0-9]{64}$/;
+const noPassword='!social!';
+const internalEmail=(email:string)=>email.endsWith('@social.invalid');
 const digest = (token:string) => createHash('sha256').update(token).digest('hex');
 const fields = (input:unknown):Fields => {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Invalid request body');
@@ -43,6 +46,7 @@ export class Accounts {
       await this.db.pool.query('SELECT s.token_hash,g.clock_preset,g.clock_mode,g.awaiting_clock_press,p.last_seen_at,c.token_hash,t.request_id,t.last_seen_at,t.competition,t.native_session_id,g.ranked_white_start,g.ranked_black_start,u.avatar_jpeg,u.ranked_restricted_until,u.deleted_at,r.reporter_id,f.kind,a.action FROM sessions s CROSS JOIN games g CROSS JOIN game_presence p CROSS JOIN account_challenges c CROSS JOIN matchmaking_tickets t CROSS JOIN users u CROSS JOIN fair_play_reports r CROSS JOIN fair_play_signals f CROSS JOIN fair_play_audit a LIMIT 0');
       await this.db.pool.query("SELECT arena_clock_deadline_utc(NULL::timestamptz,NULL::text,NULL::boolean,NULL::integer,NULL::integer)");
       await this.db.pool.query('SELECT s.access_hash,r.token_hash FROM mobile_sessions s CROSS JOIN mobile_refresh_tokens r LIMIT 0');
+      await this.db.pool.query('SELECT i.subject,a.state_hash,f.friend_id FROM social_identities i CROSS JOIN social_login_attempts a CROSS JOIN social_friends f LIMIT 0');
     }catch{throw new ServiceUnavailableException('Database or schema unavailable');}
   }
   limit(ip:string) {
@@ -89,7 +93,7 @@ export class Accounts {
   async withRegistration<T>(input:unknown,issue:(client:PoolClient,user:ReturnType<typeof profile>)=>Promise<T>):Promise<T>{
     const data=fields(input);const username=typeof data.username==='string'?data.username.trim():'';
     const email=emailOf(data.email);const password=data.password;
-    if(!/^[A-Za-z0-9_]{3,24}$/.test(username)||/^deleted_[0-9a-f]{16}$/i.test(username)||!email||email.endsWith('@deleted.invalid')||!validPassword(password))throw new BadRequestException('Use a username of 3–24 letters, digits or underscores, a valid email, and a 12–256 character password.');
+    if(!/^[A-Za-z0-9_]{3,24}$/.test(username)||/^deleted_[0-9a-f]{16}$/i.test(username)||!email||email.endsWith('@deleted.invalid')||internalEmail(email)||!validPassword(password))throw new BadRequestException('Use a username of 3–24 letters, digits or underscores, a valid email, and a 12–256 character password.');
     const hash=await this.withHash(()=>argon2.hash(password,options));
     try {
       return await this.transaction(async client=>{
@@ -119,7 +123,7 @@ export class Accounts {
     const {rows}=await this.db.pool.query<UserRow>('SELECT * FROM users WHERE email=$1 AND deleted_at IS NULL',[email]);
     const user=rows[0];
     const ok=await this.withHash(async()=>{
-      if(!user){await argon2.hash(password,options);return false;}
+      if(!user||user.password_hash===noPassword){await argon2.hash(password,options);return false;}
       return argon2.verify(user.password_hash,password);
     });
     if(!user||!ok)throw new UnauthorizedException('Invalid email or password');
@@ -158,7 +162,7 @@ export class Accounts {
     if(!allowed)throw new HttpException('Too many attempts. Try again later.',429);
     const {rows}=await this.db.pool.query<Pick<UserRow,'password_hash'>>('SELECT password_hash FROM users WHERE id=$1',[user.id]);
     const observed=rows[0]?.password_hash;
-    if(!observed)throw new UnauthorizedException('Sign in first');
+    if(!observed||observed===noPassword)throw new UnauthorizedException('Use your sign-in provider or reset your password');
     const hash=await this.withHash(async()=>{
       if(!await argon2.verify(observed,currentPassword))throw new UnauthorizedException('Current password is incorrect');
       return argon2.hash(newPassword,options);
@@ -213,6 +217,7 @@ export class Accounts {
     const directory=await this.challengeAdmission('verify-request',ip);
     if(Object.keys(fields(input)).length)throw new BadRequestException('No verification request fields accepted');
     const user=nativeUser===undefined?await this.me(session):await this.nativeMe(nativeUser,session??'');
+    if(internalEmail(user.email))throw new BadRequestException('Connect a verified Google email first');
     if(user.emailVerified)return;
     if(!await this.challengeBudget('verify-user:'+user.id,3,3600)){
       throw new HttpException('Too many attempts. Try again later.',429);
@@ -250,7 +255,7 @@ export class Accounts {
     // Known/unknown addresses, account-specific quota exhaustion and
     // local delivery failure all have the same accepted response. This
     // does not establish identical timing or fully prevent enumeration.
-    if(!user||!await this.challengeBudget('reset-user:'+user.id,3,3600))return;
+    if(!user||internalEmail(email)||!await this.challengeBudget('reset-user:'+user.id,3,3600))return;
     const message=await this.transaction(async client=>{
       const {rows}=await client.query<UserRow>('SELECT * FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[user.id]);
       const locked=rows[0];
@@ -282,6 +287,91 @@ export class Accounts {
       // No automatic login and no change to email verification or rewards.
     });
   }
+  // Only the server's verified provider exchange calls this entry point.
+  async socialAuthenticate(identity:Identity,session:string|null,linkUserId:string|null){
+    const {provider,subject,displayName}=identity;
+    const email=identity.email&&!internalEmail(identity.email)&&!identity.email.endsWith('@deleted.invalid')?identity.email:null;
+    try{
+      return await this.transaction(async client=>{
+        // Serialize sign-in/first registration for the same provider subject.
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[provider+':'+subject]);
+        const existing=(await client.query<{user_id:string}>('SELECT user_id FROM social_identities WHERE provider=$1 AND subject=$2',[provider,subject])).rows[0];
+        let user:UserRow;
+        if(linkUserId){
+          user=await this.lockUser(client,linkUserId);
+          await this.requireLockedSession(client,user.id,session);
+          if(existing&&existing.user_id!==user.id)throw new ConflictException('This sign-in provider is linked to another account');
+          // A provider cannot replace a different connected identity.
+          const linked=(await client.query<{subject:string}>('SELECT subject FROM social_identities WHERE user_id=$1 AND provider=$2',[user.id,provider])).rows[0];
+          if(linked&&linked.subject!==subject)throw new ConflictException('A different identity is already connected');
+          if(!linked&&!(await client.query("SELECT 1 FROM sessions WHERE token_hash=$1 AND user_id=$2 AND created_at>now()-interval '15 minutes'",[digest(session!),user.id])).rowCount)throw new ConflictException('Sign in again before connecting a new provider');
+        }else if(existing){
+          user=await this.lockUser(client,existing.user_id);
+        }else{
+          // Never silently merge accounts by email, even if the provider
+          // verifies it. Sign in to the existing Arena account and link it.
+          if(email&&(await client.query('SELECT 1 FROM users WHERE email=$1',[email])).rowCount)throw new ConflictException('Sign in to your existing account and connect the provider');
+          const prefix=displayName.normalize('NFKD').replace(/[^A-Za-z0-9]/g,'').slice(0,10)||'Player';
+          const username=prefix+'_'+randomBytes(6).toString('hex');
+          const id=randomUUID(),address=email||'social_'+id+'@social.invalid';
+          user=(await client.query<UserRow>(`INSERT INTO users(id,username,username_normalized,email,password_hash,verified_at)
+            VALUES($1,$2::text,lower($2::text),$3,$4,CASE WHEN $5::boolean THEN statement_timestamp() ELSE NULL END) RETURNING *`,
+            [id,username,address,noPassword,!!email])).rows[0];
+        }
+        // Connecting an authoritative Google mailbox completes a social-only
+        // profile, or verifies an identical existing email. No account merge.
+        if(email&&(internalEmail(user.email)||(!user.verified_at&&user.email===email))){
+          user=(await client.query<UserRow>('UPDATE users SET email=$2,verified_at=statement_timestamp() WHERE id=$1 RETURNING *',[user.id,email])).rows[0];
+          await client.query('DELETE FROM account_challenges WHERE user_id=$1',[user.id]);
+        }
+        await client.query(`INSERT INTO social_identities(provider,subject,user_id,display_name)
+          VALUES($1,$2,$3,$4) ON CONFLICT(provider,subject) DO UPDATE SET display_name=excluded.display_name,last_login_at=now()`,
+          [provider,subject,user.id,displayName||null]);
+        if(provider==='facebook'){
+          // Explicit link/refresh may opt back in. Ordinary login respects
+          // an in-app opt-out. Never persist access or refresh tokens.
+          if(linkUserId)await client.query("UPDATE social_identities SET friends_enabled=true WHERE user_id=$1 AND provider='facebook'",[user.id]);
+          const enabled=(await client.query<{friends_enabled:boolean}>("SELECT friends_enabled FROM social_identities WHERE user_id=$1 AND provider='facebook'",[user.id])).rows[0].friends_enabled;
+          await client.query('DELETE FROM social_friends WHERE user_id=$1 OR expires_at<=now()',[user.id]);
+          const discover=enabled&&identity.friends!==null;
+          await client.query("UPDATE social_identities SET friends_expires_at=CASE WHEN $2::boolean THEN now()+interval '1 hour' ELSE NULL END WHERE user_id=$1 AND provider='facebook'",[user.id,discover]);
+          if(discover)await client.query(`INSERT INTO social_friends(user_id,friend_id,expires_at)
+            SELECT $1,i.user_id,now()+interval '1 hour' FROM social_identities i JOIN users u ON u.id=i.user_id
+            WHERE i.provider='facebook' AND i.subject=ANY($2::text[]) AND i.user_id<>$1 AND u.deleted_at IS NULL
+            ON CONFLICT(user_id,friend_id) DO UPDATE SET expires_at=excluded.expires_at`,[user.id,identity.friends]);
+        }
+        return {user:profile(user),token:await this.newSession(client,user.id,session)};
+      });
+    }catch(error){
+      if((error as {code?:string}).code==='23505')throw new ConflictException('Sign in to your existing account and connect the provider');
+      throw error;
+    }
+  }
+  async socialProfile(token:string|null){
+    const user=await this.me(token);
+    const identities=(await this.db.pool.query<{provider:Provider;display_name:string|null;friends_enabled:boolean;friends_ready:boolean}>(
+      "SELECT provider,display_name,friends_enabled,COALESCE(friends_expires_at>now(),false) AS friends_ready FROM social_identities WHERE user_id=$1 ORDER BY provider",[user.id])).rows;
+    const fb=identities.find(i=>i.provider==='facebook');
+    const friends=fb?.friends_enabled&&fb.friends_ready?(await this.db.pool.query<{id:string;username:string;display_name:string|null;avatar_jpeg:string|null}>(
+      `SELECT u.id,u.username,i.display_name,u.avatar_jpeg FROM social_friends f
+       JOIN users u ON u.id=f.friend_id AND u.deleted_at IS NULL
+       JOIN social_identities i ON i.user_id=u.id AND i.provider='facebook'
+       WHERE f.user_id=$1 AND f.expires_at>now() AND i.friends_enabled AND i.friends_expires_at>now()
+       ORDER BY u.username_normalized LIMIT 100`,[user.id])).rows:[];
+    const hasPassword=(await this.db.pool.query<{enabled:boolean}>('SELECT password_hash<>$2 AS enabled FROM users WHERE id=$1',[user.id,noPassword])).rows[0]?.enabled===true;
+    return {hasPassword,identities:identities.map(i=>({provider:i.provider,displayName:i.display_name})),
+      emailConnected:!internalEmail(user.email),
+      friendsStatus:!fb?'not-linked':!fb.friends_enabled?'hidden':fb.friends_ready?'ready':'refresh',
+      friends:friends.map(f=>({id:f.id,username:f.username,displayName:f.display_name,avatar:f.avatar_jpeg}))};
+  }
+  async hideSocialFriends(token:string|null){
+    const user=await this.me(token);
+    await this.transaction(async client=>{
+      await this.lockUser(client,user.id);await this.requireLockedSession(client,user.id,token);
+      await client.query("UPDATE social_identities SET friends_enabled=false,friends_expires_at=NULL WHERE user_id=$1 AND provider='facebook'",[user.id]);
+      await client.query('DELETE FROM social_friends WHERE user_id=$1 OR friend_id=$1',[user.id]);
+    });
+  }
   async me(token:string|null) {
     if(!token||!tokenPattern.test(token))throw new UnauthorizedException('Sign in first');
     const {rows}=await this.db.pool.query<UserRow>('SELECT u.id,u.email,u.username,u.created_at,u.verified_at,u.avatar_jpeg FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.deleted_at IS NULL',[digest(token)]);
@@ -294,6 +384,26 @@ export class Accounts {
       if(!rows[0])throw new UnauthorizedException('Sign in first');
       return profile(rows[0]);
     });
+  }
+  async changeUsername(input:unknown,token:string|null){
+    const data=fields(input);
+    const username=typeof data.username==='string'?data.username.trim():'';
+    if(Object.keys(data).length!==1||!Object.hasOwn(data,'username')||
+      !/^[A-Za-z0-9_]{3,24}$/.test(username)||/^deleted_[0-9a-f]{16}$/i.test(username))
+      throw new BadRequestException('Choose a username of 3–24 English letters, numbers or underscores.');
+    const user=await this.me(token);
+    if(!await this.challengeBudget('username:'+user.id,8,3600))throw new HttpException('Too many attempts. Try again later.',429);
+    try{
+      return await this.transaction(async client=>{
+        await this.lockUser(client,user.id);
+        await this.requireLockedSession(client,user.id,token);
+        const {rows}=await client.query<UserRow>('UPDATE users SET username=$2,username_normalized=$3 WHERE id=$1 RETURNING *',[user.id,username,username.toLowerCase()]);
+        return profile(rows[0]);
+      });
+    }catch(error){
+      if((error as {code?:string}).code==='23505')throw new ConflictException('Username is already taken.');
+      throw error;
+    }
   }
   async changeAvatar(input:unknown,token:string|null,nativeUser?:string){
     const data=fields(input);
@@ -320,20 +430,37 @@ export class Accounts {
     catch{throw new ServiceUnavailableException('Service temporarily unavailable');}
     if(!allowed)throw new HttpException('Too many attempts. Try again later.',429);
     const observed=(await this.db.pool.query<Pick<UserRow,'password_hash'>>('SELECT password_hash FROM users WHERE id=$1 AND deleted_at IS NULL',[userId])).rows[0]?.password_hash;
-    if(!observed||!await this.withHash(()=>argon2.verify(observed,password)))throw new UnauthorizedException('Current password is incorrect');
+    if(!observed||observed===noPassword||!await this.withHash(()=>argon2.verify(observed,password)))throw new UnauthorizedException('Current password is incorrect');
+    return this.eraseAccount(userId,closeGames,async(client,locked)=>{
+      if(locked.password_hash!==observed)throw new UnauthorizedException('Sign in first');
+      await requireMobileGameSession(client,userId,accessToken);
+    });
+  }
+  async deleteSocialAccount(userId:string,provider:Provider,subject:string,session:string|null,closeGames:(client:PoolClient,user:string)=>Promise<void>){
+    const user=await this.me(session);
+    if(user.id!==userId)throw new UnauthorizedException('Sign in first');
+    if(!await consume(this.db,'account-delete:'+userId,5,900))throw new HttpException('Too many attempts. Try again later.',429);
+    return this.eraseAccount(userId,closeGames,async(client,locked)=>{
+      await this.requireLockedSession(client,locked.id,session);
+      if(!(await client.query('SELECT 1 FROM social_identities WHERE user_id=$1 AND provider=$2 AND subject=$3',[locked.id,provider,subject])).rowCount)throw new UnauthorizedException('Sign in with the connected identity');
+    });
+  }
+  private async eraseAccount(userId:string,closeGames:(client:PoolClient,user:string)=>Promise<void>,authorize:(client:PoolClient,locked:UserRow)=>Promise<void>){
     try{
       await this.transaction(async client=>{
         // Follow existing game -> user settlement lock ordering. Recheck
         // for games created between the initial scan and the account lock.
         await closeGames(client,userId);
         const locked=await this.lockUser(client,userId);
-        if(locked.password_hash!==observed)throw new UnauthorizedException('Sign in first');
+        await authorize(client,locked);
         const open=await client.query("SELECT 1 FROM games WHERE (white_id=$1 OR black_id=$1) AND state<>'finished' LIMIT 1",[userId]);
         if(open.rowCount)throw new ConflictException('A game changed during deletion. Confirm again.');
-        await requireMobileGameSession(client,userId,accessToken);
         await this.revokeAccountSessions(client,userId);
         await client.query('DELETE FROM account_challenges WHERE user_id=$1',[userId]);
         await client.query('DELETE FROM matchmaking_tickets WHERE user_id=$1',[userId]);
+        await client.query('DELETE FROM social_friends WHERE user_id=$1 OR friend_id=$1',[userId]);
+        await client.query('DELETE FROM social_identities WHERE user_id=$1',[userId]);
+        await client.query('DELETE FROM social_login_attempts WHERE link_user_id=$1',[userId]);
         for(const table of ['ratings','rating_events','reward_events','cosmetic_xp_events','user_achievements','fair_play_signals']){
           await client.query('DELETE FROM '+table+' WHERE user_id=$1',[userId]);
         }
