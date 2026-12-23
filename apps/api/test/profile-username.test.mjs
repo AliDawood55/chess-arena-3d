@@ -9,7 +9,7 @@ const origin='http://127.0.0.1:5173';
 const suffix=randomUUID().slice(0,8);
 const req=(path,{method='GET',body,cookie,requestOrigin=origin}={})=>fetch(base+path,{method,headers:{...(method==='POST'?{Origin:requestOrigin,'Content-Type':'application/json'}:{}),...(cookie?{Cookie:cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});
 const rename=(cookie,username)=>req('/me/username',{method:'POST',cookie,body:{username}});
-before(async()=>{process.env.APP_ORIGIN=origin;scope=await isolatedNativeSchema();app=await startApp(0);base='http://127.0.0.1:'+app.getHttpServer().address().port+'/api/v1';});
+before(async()=>{process.env.NODE_ENV='test';process.env.APP_ORIGIN=origin;scope=await isolatedNativeSchema();app=await startApp(0);base='http://127.0.0.1:'+app.getHttpServer().address().port+'/api/v1';});
 after(async()=>{if(app)await app.close();if(scope)await scope.close();});
 async function register(prefix){
  const r=await req('/auth/register',{method:'POST',body:{username:prefix+suffix,email:prefix+suffix+'@example.test',password:'fixture-password-123456'}});

@@ -14,7 +14,7 @@ const jwk={...publicKey.export({format:'jwk'}),kid:'test-key',alg:'RS256',use:'s
 const codes=new Map(),fbTokens=new Map(),calls=[];
 let isolation,app,pool,base;
 const fixtures={GOOGLE_OAUTH_CLIENT_ID:googleId,GOOGLE_OAUTH_CLIENT_SECRET:'test-only-google',FACEBOOK_APP_ID:facebookId,FACEBOOK_APP_SECRET:'test-only-facebook',FACEBOOK_GRAPH_VERSION:'v27.0'};
-const oldEnv=Object.fromEntries(Object.keys(fixtures).concat('APP_ORIGIN').map(k=>[k,process.env[k]]));
+const oldEnv=Object.fromEntries(Object.keys(fixtures).concat('APP_ORIGIN','NODE_ENV').map(k=>[k,process.env[k]]));
 const now=()=>Math.floor(Date.now()/1000);
 function jwt(claims,algorithm='RS256'){
  const a=Buffer.from(JSON.stringify({alg:algorithm,kid:'test-key'})).toString('base64url');
@@ -63,7 +63,7 @@ function fakeProvider(input,options={}){
  throw Error('Unexpected external request: '+url.origin+url.pathname);
 }
 before(async()=>{
- Object.assign(process.env,fixtures,{APP_ORIGIN:origin});
+ Object.assign(process.env,fixtures,{APP_ORIGIN:origin,NODE_ENV:'test'});
  isolation=await isolatedNativeSchema();
  pool=new pg.Pool({connectionString:process.env.DATABASE_URL});
  app=await startApp(0);
