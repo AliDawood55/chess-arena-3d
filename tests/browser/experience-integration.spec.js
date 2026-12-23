@@ -9,9 +9,10 @@ for(const [width,height,language] of [[320,568,'ar'],[844,390,'en']]){
   await page.addInitScript(language=>localStorage.setItem('arena.preferences.v1',JSON.stringify({language,view:'2d',presentation:'competitive'})),language);
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('dir',language==='ar'?'rtl':'ltr');
+  await expect(page.locator('#public-time-hint')).toBeVisible();
   await expect(page.locator('#public-time-hint')).toContainText(language==='ar'?'نظام الوقت نفسيهما':'same match type and time control');
   await page.locator('#public-time-control').selectOption('15+10');
-  await expect(page.locator('#public-time-hint')).toContainText(language==='ar'?'15 دقائق':'15 minutes');
+  await expect(page.locator('#public-time-hint')).toContainText(language==='ar'?'15 دقيقة':'15 minutes');
   const ids=await page.locator('[id]').evaluateAll(nodes=>nodes.map(node=>node.id));
   expect(new Set(ids).size).toBe(ids.length);
   await page.locator('#sign-in').click();

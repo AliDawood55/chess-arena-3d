@@ -6,7 +6,11 @@ export function clearResult(){
  shown=false;currentResult=null;
  dialog.close();
 }
-function paintResult({title,reason,online,competition,ratingChange,victory}){
+function paintResult({title,reason,online,competition,ratingChange,victory,score,last,captures}){
+ document.getElementById('result-score').textContent=score==='1/2-1/2'?'½–½':score.replace('-','–');
+ document.getElementById('result-captures').textContent=String(captures);
+ document.getElementById('result-last').textContent=last
+   ?last.before.split(' ')[5]+(last.color==='w'?'. ':'... ')+last.san:'—';
  document.getElementById('result-title').textContent=t(title);
  document.getElementById('result-reason').textContent=t(reason);
  document.getElementById('again').textContent=online&&competition!=='casual'&&competition!=='ranked'?t('New private invitation'):t('Play again');

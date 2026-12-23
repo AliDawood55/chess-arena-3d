@@ -27,6 +27,33 @@ export function setupPreferences(changed){
     });
   }
   setupLanguage(preferences.language);
+  // The dashboard shortcuts use the same inputs, persistence and events as the dialog.
+  const languageButton=document.getElementById('language-switch');
+  const languageField=dialog.querySelector('[name=language]');
+  const viewField=dialog.querySelector('[name=view]');
+  const layoutField=dialog.querySelector('[name=presentation]');
+  const showHistory=document.getElementById('show-history');
+  const views=document.querySelectorAll('[data-view-choice]');
+  function syncShortcuts(){
+    showHistory.checked=layoutField.value==='competitive';
+    const next=languageField.value==='ar'?'en':'ar';
+    languageButton.lang=next;
+    languageButton.dir=next==='ar'?'rtl':'ltr';
+    languageButton.textContent=next==='ar'?'العربية':'English';
+    for(const button of views)button.setAttribute('aria-pressed',String(viewField.value===button.dataset.viewChoice));
+  }
+  function choose(field,value){
+    if(field.value===value)return;
+    field.value=value;
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  languageButton.addEventListener('click',()=>choose(languageField,languageButton.lang));
+  for(const button of views)button.addEventListener('click',()=>choose(viewField,button.dataset.viewChoice));
+  showHistory.addEventListener('change',()=>choose(layoutField,showHistory.checked?'competitive':'immersive'));
+  layoutField.addEventListener('input',syncShortcuts);
+  viewField.addEventListener('input',syncShortcuts);
+  languageField.addEventListener('input',syncShortcuts);
+  syncShortcuts();
   for(const button of document.querySelectorAll('[data-preferences]')){
     button.addEventListener('click',()=>dialog.showModal());
   }

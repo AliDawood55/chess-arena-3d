@@ -24,6 +24,7 @@
 #replay #analyse{background:#493923;color:white}
 #engine-report{font-size:.84rem}
 #engine-line{text-align:left;font:600 .85rem/1.5 monospace;color:#126254}
+#engine-line[dir=auto]{text-align:start;font-family:inherit;font-weight:500}
 #engine-line:empty{display:none}
 #evaluation-bar{height:10px;background:#372e25;border:1px solid #ab9068;border-radius:8px;overflow:hidden}
 #evaluation-bar div{height:100%;background:#fffaf0}

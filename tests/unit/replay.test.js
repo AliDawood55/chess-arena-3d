@@ -58,3 +58,25 @@ test('a cancelled worker terminates and a queued bestmove cannot settle a new se
   invalid.deliver({data:'info depth 8 seldepth 9 score cp 14 nodes 42 pv e2e4 c7c3\nbestmove e2e4'});
   await assert.rejects(invalid.result);
 });
+
+test('an unfinished final iteration can suggest a legal move without inheriting a different score',async()=>{
+  const record=timeline(createGame());
+  const exact='info depth 19 seldepth 31 score cp -64 nodes 475205 pv e2e4 d7d5';
+  const bound='info depth 20 seldepth 39 score cp -70 lowerbound nodes 732850 pv e2e3 d7d5';
+  function run(lines,best){
+    const worker={postMessage(){},terminate(){}};
+    const result=analyse(record,0,new AbortController().signal,()=>worker);
+    worker.onmessage({data:['id name Stockfish 19','uciok','readyok',...lines,'bestmove '+best].join('\n')});
+    return result;
+  }
+  const tip=await run([exact,bound],'e2e3');
+  assert.equal(tip.kind,'suggestion');
+  assert.equal(tip.best.san,'e3');
+  assert.equal(tip.depth,20);
+  assert.equal(tip.value,undefined);
+  assert.equal((await run([bound.replace('lowerbound','upperbound')],'e2e3')).kind,'suggestion');
+  assert.equal((await run([exact,bound],'e2e4')).value,-64);
+  await assert.rejects(run([exact,bound],'g1f3'),/Inconsistent/);
+  await assert.rejects(run([exact,bound.replace('depth 20','depth 18')],'e2e3'),/Inconsistent/);
+  await assert.rejects(run([bound.replace('e2e3','e2e6')],'e2e6'));
+});

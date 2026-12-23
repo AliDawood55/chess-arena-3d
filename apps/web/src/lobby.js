@@ -1,5 +1,5 @@
 import {apiFetch} from './api-client.js';
-import {t,isolate} from './i18n.js';
+import {t,isolate,timeControlDescription} from './i18n.js';
 import {paintAvatar} from './avatars.js';
 import {timeControls,prioritizeRecentGames} from './experience-journey.js';
 const $=id=>document.getElementById(id);
@@ -12,30 +12,46 @@ async function get(path){
 export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline,onRefreshOpen}){
  let signedIn=false,generation=0,player,records;
  const timeSelect=$('public-time-control'),competitionSelect=$('public-competition');
- const timeHint=document.createElement('p');timeHint.id='public-time-hint';timeHint.className='mode-meta';
- timeSelect.after(timeHint);
- for(const control of [timeSelect,competitionSelect]){
-  const described=(control.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean);
-  control.setAttribute('aria-describedby',[...new Set([...described,timeHint.id])].join(' '));
+ const timeHint=$('public-time-hint');
+ function describeLocal(){
+   const clock=$('local-mode').value;
+   const difficulty={easy:'Easy',medium:'Medium',hard:'Hard'}[$('lobby-difficulty').value];
+   const preset=$('local-preset').value;
+   const time=clock==='off'?t('No clock'):isolate(preset);
+   $('ai-summary').textContent=t(difficulty)+' · '+time;
+   $('local-summary').textContent=t('Two players')+' · '+time;
+   $('local-preset-wrap').hidden=clock==='off';
+   if(clock==='off'){
+     $('clock-help').textContent=t('Take your time. The clock is off for both players.');
+     return;
+   }
+   const [minutes,increment]=preset.split('+');
+   const summary=increment==='0'?t('{0} min each, no increment.',minutes):t('{0} min each, plus {1} sec per move.',minutes,increment);
+   $('clock-help').textContent=summary+' '+t(clock==='manual'?'Press your clock after moving. The computer presses automatically.':'The clock switches after each move.');
  }
+ for(const id of ['local-mode','local-preset','lobby-difficulty'])$(id).addEventListener('change',describeLocal);
+ describeLocal();
  function describeTime(){
+  const ranked=competitionSelect.value==='ranked';
+  $('ranked-access').hidden=!ranked;
+  competitionSelect.setAttribute('aria-describedby',ranked?'public-time-hint ranked-access':'public-time-hint');
   const time=timeControls[timeSelect.value];
-  timeHint.textContent=(time?t('Each player gets {0} minutes, plus {1} seconds after each move.',time.minutes,time.increment)+' ':'')+t('Opponents must select the same match type and time control.');
+  timeHint.textContent=(time?timeControlDescription(time)+' ':'')+t('Opponents must select the same match type and time control.');
  }
  timeSelect.addEventListener('change',describeTime);competitionSelect.addEventListener('change',describeTime);
  describeTime();
  function describePlayer(){
    const account=player;
    paintAvatar($('account-avatar'),account.username,account.avatar,t('G'));
-   $('hero-sign-in').hidden=signedIn;
+   $('online-action').textContent=signedIn?t('Find opponent'):t('Sign in to play online');
    $('lobby-profile').textContent=signedIn?t('View profile'):t('Sign in');
-   $('lobby-greeting').textContent=signedIn?t('Welcome back, {0}. Ready for another match?',isolate(account.username)):t('Play a quick game on this device or sign in to invite a friend and save your online matches.');
-   $('friend-access').textContent=signedIn?t('Private rooms · WhatsApp invitations'):t('Sign in or create an account to play online.');
+   $('lobby-greeting').textContent=signedIn?t('Welcome back, {0}. Ready for another match?',isolate(account.username)):t('Play here without an account or sign in for online matches.');
+   $('friend-access').textContent=signedIn?t('Private invitation'):t('Sign in to invite');
    $('play-friend').disabled=false;$('play-online').disabled=false;
-   if(!signedIn)$('ranked-access').textContent=t('Ranked requires a verified email and enabled service.');
+   if(!records||records[0].status!=='fulfilled')$('ranked-access').textContent=t('Ranked requires a verified email and enabled service.');
  }
  window.addEventListener('arena:language',()=>{
-   describeTime();
+   describeLocal();describeTime();
    if(!player)return;
    describePlayer();
    if(records)paint(...records);
@@ -43,6 +59,8 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline,onRefreshO
  });
  const stats=['level','wins','elo','coins'];
  function clear(){
+   $('lobby-stats').hidden=true;
+   $('ranked-access').textContent=t('Ranked requires a verified email and enabled service.');
    for(const key of stats)$('lobby-'+key).textContent='—';
    $('lobby-recent').replaceChildren();
  }
@@ -68,6 +86,7 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline,onRefreshO
  function paint(progress,matches){
    $('lobby-recent').replaceChildren();
    if(progress.status==='fulfilled'){
+     $('lobby-stats').hidden=false;
      const p=progress.value;
      $('lobby-level').textContent=String(p.rewards.level);$('lobby-wins').textContent=String(p.casual.wins);
      $('lobby-elo').textContent=String(p.ranked.rating);$('lobby-coins').textContent=String(p.rewards.coins);
@@ -88,12 +107,10 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline,onRefreshO
      }
    }else $('lobby-recent-message').textContent=t('Match history unavailable. Try again from the friend match screen.');
  }
- $('hero-play').addEventListener('click',()=>{$('mode-heading').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});$('mode-heading').focus({preventScroll:true});});
- $('hero-sign-in').addEventListener('click',onAuth);
- $('play-ai').addEventListener('click',()=>onPlay('bot'));
+ for(const id of ['play-ai','start-training'])$(id).addEventListener('click',()=>onPlay('bot'));
+ for(const id of ['play-local','start-together'])$(id).addEventListener('click',()=>onPlay('local'));
  $('play-friend').addEventListener('click',()=>onPlay('friend'));
  $('play-online').addEventListener('click',()=>onOnline($('public-time-control').value,$('public-competition').value));
- $('play-local').addEventListener('click',()=>onPlay('local'));
  $('invite-enter').addEventListener('click',onInvite);
  $('lobby-profile').addEventListener('click',()=>signedIn?$('profile').click():onAuth());
  return {

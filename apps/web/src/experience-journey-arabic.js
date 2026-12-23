@@ -1,6 +1,10 @@
 /* Dynamic journey messages; separate from Codex-owned static translations. */
 export const journeyArabic = {
-  "Each player gets {0} minutes, plus {1} seconds after each move.": "لكل لاعب {0} دقائق، مع إضافة {1} ثوانٍ بعد كل نقلة.",
+  "Each player gets {0} minutes, plus {1} seconds after each move.": "لكل لاعب {0}، وتُضاف {1} بعد كل نقلة.",
+  "{0} minutes": "{0} دقائق",
+  "{0} min": "{0} دقيقة",
+  "two seconds": "ثانيتان",
+  "{0} seconds": "{0} ثوانٍ",
   "Opponents must select the same match type and time control.": "يجب أن يختار الخصمان نوع المباراة ونظام الوقت نفسيهما.",
   "Waiting for the server to confirm your search.": "بانتظار تأكيد السيرفر لطلب البحث.",
   "Search time remaining: {0}": "الوقت المتبقي للبحث: {0}",
