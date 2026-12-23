@@ -69,6 +69,8 @@ class AccountController {
     this.origin(req);await this.accounts.confirmPasswordReset(body,this.clientIp(req));
   }
   @Get('me') me(@Req() req:Request){return this.accounts.me(this.token(req));}
+  @Post('me/username') @HttpCode(200)
+  async changeUsername(@Body() body:unknown,@Req() req:Request){this.origin(req);return this.accounts.changeUsername(body,this.token(req));}
   @Post('me/avatar') @HttpCode(200)
   async changeAvatar(@Body() body:unknown,@Req() req:Request){this.origin(req);return this.accounts.changeAvatar(body,this.token(req));}
   @Post('auth/logout-all') @HttpCode(204)

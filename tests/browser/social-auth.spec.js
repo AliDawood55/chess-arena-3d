@@ -52,7 +52,8 @@ test('profile displays only returned Facebook friends and hides them on request'
  await page.locator('#profile').click();
  await expect(page.locator('#social-identities')).toContainText('Facebook');
  await expect(page.locator('#social-friends li')).toHaveCount(1);
- await expect(page.locator('#social-friends li strong')).toHaveText('<script>not markup</script>');
+ await expect(page.locator('#social-friends li strong')).toHaveText('FriendPlayer');
+ await expect(page.locator('#social-friends li small')).toHaveText('<script>not markup</script>');
  await expect(page.locator('#social-friends script')).toHaveCount(0);
  await expect(page.locator('#social-link-facebook')).toHaveText('Refresh Facebook friends');
  await expect(page.locator('#account-change-password')).toBeHidden();

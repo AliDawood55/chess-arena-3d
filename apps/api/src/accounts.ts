@@ -385,6 +385,26 @@ export class Accounts {
       return profile(rows[0]);
     });
   }
+  async changeUsername(input:unknown,token:string|null){
+    const data=fields(input);
+    const username=typeof data.username==='string'?data.username.trim():'';
+    if(Object.keys(data).length!==1||!Object.hasOwn(data,'username')||
+      !/^[A-Za-z0-9_]{3,24}$/.test(username)||/^deleted_[0-9a-f]{16}$/i.test(username))
+      throw new BadRequestException('Choose a username of 3–24 English letters, numbers or underscores.');
+    const user=await this.me(token);
+    if(!await this.challengeBudget('username:'+user.id,8,3600))throw new HttpException('Too many attempts. Try again later.',429);
+    try{
+      return await this.transaction(async client=>{
+        await this.lockUser(client,user.id);
+        await this.requireLockedSession(client,user.id,token);
+        const {rows}=await client.query<UserRow>('UPDATE users SET username=$2,username_normalized=$3 WHERE id=$1 RETURNING *',[user.id,username,username.toLowerCase()]);
+        return profile(rows[0]);
+      });
+    }catch(error){
+      if((error as {code?:string}).code==='23505')throw new ConflictException('Username is already taken.');
+      throw error;
+    }
+  }
   async changeAvatar(input:unknown,token:string|null,nativeUser?:string){
     const data=fields(input);
     if(Object.keys(data).length!==1||!Object.hasOwn(data,'avatar'))throw new BadRequestException('Provide one profile photo');

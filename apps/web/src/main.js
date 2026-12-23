@@ -1,6 +1,7 @@
 import {t,isolate} from './i18n.js';
 import './style.css';
 import './experience-visual.css';
+import './account-experience.css';
 import {setupNavigation,setPresentation,paintHistory} from './experience-visual.js';
 import {localClock} from './local-clock.js';
 import {clearResult,presentResult} from './endgame.js';

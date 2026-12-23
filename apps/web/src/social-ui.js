@@ -27,8 +27,13 @@ export function createSocialUI({request,getUser,isBusy,setBusy,report}){
   for(const p of known){
    const identity=ids.find(i=>i.provider===p);
    const label=document.createElement('p');
-   label.className='muted';label.dir='auto';
-   label.textContent=identity?names[p]+' · '+t('Connected')+(identity.displayName?' · '+identity.displayName:''):names[p];
+   label.className='social-identity';
+   const copy=document.createElement('span'),brand=document.createElement('strong'),state=document.createElement('small');
+   brand.textContent=names[p];brand.dir='ltr';
+   copy.append(brand);
+   if(identity?.displayName){const name=document.createElement('small');name.dir='auto';name.textContent=identity.displayName;copy.append(name);}
+   state.className='social-identity-status';state.dataset.connected=String(!!identity);state.textContent=t(identity?'Connected':providers?.[p]?'Not connected':'Not available');
+   label.append(copy,state);
    const button=$('social-link-'+p);
    button.textContent=t(p==='facebook'&&identity?'Refresh Facebook friends':p==='google'?'Connect Google':'Connect Facebook');
    button.hidden=p==='google'&&!!identity;
@@ -37,6 +42,7 @@ export function createSocialUI({request,getUser,isBusy,setBusy,report}){
    $('social-delete-'+p).disabled=!providers?.[p]||loading||isBusy();
    list.append(label);
   }
+  $('social-deletion').hidden=!ids.length;
   const fb=ids.some(i=>i.provider==='facebook');
   $('social-friends-section').hidden=!fb;
   $('social-hide-friends').hidden=!fb||profile?.friendsStatus==='hidden';
@@ -49,8 +55,8 @@ export function createSocialUI({request,getUser,isBusy,setBusy,report}){
     const row=document.createElement('li'),avatar=document.createElement('span'),copy=document.createElement('div'),name=document.createElement('strong'),username=document.createElement('small');
     avatar.className='social-friend-avatar';avatar.setAttribute('aria-hidden','true');
     paintAvatar(avatar,friend.displayName||friend.username,friend.avatar);
-    name.dir='auto';name.textContent=friend.displayName||friend.username;
-    username.dir='ltr';username.textContent='@'+friend.username;
+    name.dir='auto';name.textContent=friend.username;
+    username.dir='auto';username.textContent=friend.displayName&&friend.displayName!==friend.username?friend.displayName:'@'+friend.username;
     copy.append(name,username);row.append(avatar,copy);friends.append(row);
    }
   }
