@@ -1,7 +1,8 @@
 import {BadRequestException,Body,ConflictException,Controller,ForbiddenException,Get,HttpCode,HttpException,Injectable,NotFoundException,Param,Post,Req} from '@nestjs/common';
 import {randomInt} from 'node:crypto';
 import type {Request} from 'express';
-import type {Pool,PoolClient} from 'pg';
+import type {PoolClient} from 'pg';
+import {inMonthlyTransaction,type MonthlyDb} from './monthly-transaction.js';
 import {Accounts} from './accounts.js';
 import {Database} from './database.js';
 import {config} from './config.js';
@@ -34,7 +35,7 @@ async function getMonth(db:Executor,month:string,lock=false){
  return row;
 }
 async function eligible(db:Executor,user:string){
- return !!(await db.query('SELECT 1 FROM users WHERE id=$1 AND deleted_at IS NULL AND verified_at IS NOT NULL AND COALESCE(ranked_restricted_until<=clock_timestamp(),true)',[user])).rowCount;
+ return !!(await db.query('SELECT 1 FROM users u WHERE id=$1 AND deleted_at IS NULL AND verified_at IS NOT NULL AND COALESCE(ranked_restricted_until<=clock_timestamp(),true) AND NOT EXISTS(SELECT 1 FROM monthly_staff s WHERE s.user_id=u.id AND s.revoked_at IS NULL)',[user])).rowCount;
 }
 function phase(row:MonthRow){
  if(row.state!=='registration')return row.state;
@@ -67,18 +68,17 @@ async function status(db:Executor,month:string,user?:string){
  return {...view,entry:entry?{registered:true,checkedIn:!!entry.checked_in_at,selected:entry.draw_number!==null,withdrawn:!!entry.withdrawn_at,group:entry.group_number,seat:entry.seat_number}:null,eligible:await eligible(db,user),fixtures:ownFixtures,rank:competitiveRank(rating.rating,rating.games_played)};
 }
 // Internal operator entrypoints: no HTTP route creates or freezes a tournament.
-export async function createMonthlyCompetition(pool:Pool,input:unknown){
+export async function createMonthlyCompetition(pool:MonthlyDb,input:unknown){
  const c=monthlyCalendar(input);
  await pool.query(`INSERT INTO monthly_competitions(month,rules_version,registration_opens_at,registration_closes_at,checkin_closes_at,first_round_at)
  VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(month) DO NOTHING`,[c.month,MONTHLY_FORMAT.version,c.registrationOpensAt,c.registrationClosesAt,c.checkinClosesAt,c.firstRoundAt]);
  return status(pool,c.month);
 }
-export async function freezeMonthlyCompetition(pool:Pool,input:unknown){
- const month=competitionMonth(input),client=await pool.connect();
- try{
-  await client.query('BEGIN');
+export async function freezeMonthlyCompetition(pool:MonthlyDb,input:unknown){
+ const month=competitionMonth(input);
+ return inMonthlyTransaction(pool,async client=>{
   const row=await getMonth(client,month,true);
-  if(row.state==='scheduled'){const s=await status(client,month);await client.query('COMMIT');return s;}
+  if(row.state==='scheduled')return status(client,month);
   if(row.state!=='registration'||row.now<row.checkin_closes_at||row.now>=row.first_round_at)throw new ConflictException('Schedule after check-in and before round one');
   // Entry locks serialize against account erasure. No new user locks
   // after the competition lock, preserving the existing user->month order.
@@ -86,6 +86,7 @@ export async function freezeMonthlyCompetition(pool:Pool,input:unknown){
   FROM monthly_competition_entries e JOIN users u ON u.id=e.user_id LEFT JOIN ratings r ON r.user_id=u.id
   WHERE e.month=$1 AND e.checked_in_at IS NOT NULL AND e.withdrawn_at IS NULL AND u.deleted_at IS NULL
   AND u.verified_at IS NOT NULL AND COALESCE(u.ranked_restricted_until<=clock_timestamp(),true)
+  AND NOT EXISTS(SELECT 1 FROM monthly_staff s WHERE s.user_id=u.id AND s.revoked_at IS NULL)
   ORDER BY e.joined_at,e.user_id LIMIT 100 FOR UPDATE OF e`,[month])).rows;
   if(chosen.length!==100)throw new ConflictException('Exactly 100 eligible checked-in players required; reschedule or cancel');
   // Secure lottery only for equal-rating seed placement. Persist each
@@ -104,8 +105,8 @@ export async function freezeMonthlyCompetition(pool:Pool,input:unknown){
    FROM jsonb_to_recordset($2::jsonb) AS f(id text,grp int,round int,board int,white uuid,black uuid)`,[month,JSON.stringify(fixtures),row.first_round_at]);
   if(inserted.rowCount!==450)throw Error('Incomplete group schedule');
   await client.query("UPDATE monthly_competitions SET state='scheduled',scheduled_at=clock_timestamp() WHERE month=$1",[month]);
-  const s=await status(client,month);await client.query('COMMIT');return s;
- }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  return status(client,month);
+ });
 }
 @Injectable()
 export class MonthlyCompetition {
@@ -159,6 +160,7 @@ export class MonthlyCompetition {
    }else{
     if(!await eligible(client,id))throw new ForbiddenException('Verified account without an active restriction required');
     if(value.action==='register'){
+     if((await client.query('SELECT 1 FROM monthly_staff WHERE user_id=$1 AND revoked_at IS NULL',[id])).rowCount)throw new ForbiddenException('Staff accounts cannot enter tournaments');
      if(stage!=='registration')throw new ConflictException('Registration closed');
      if(!current){
       const count=(await client.query<{n:number}>('SELECT count(*)::int AS n FROM monthly_competition_entries WHERE month=$1',[month])).rows[0].n;

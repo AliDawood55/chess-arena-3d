@@ -6,6 +6,8 @@ import './shop.css';
 import './friends.css';
 import './monthly-competition.css';
 import {setupMonthlyCompetition} from './monthly-competition.js';
+import {setupTournamentStaff} from './tournament-staff.js';
+import './tournament-staff.css';
 import {setupFriends} from './friends.js';
 import {setupNavigation,setPresentation,paintHistory} from './experience-visual.js';
 import {localClock} from './local-clock.js';
@@ -144,6 +146,7 @@ window.addEventListener('offline',network);
 window.addEventListener('online',network);
 const requestAuth=()=>window.dispatchEvent(new CustomEvent('arena:request-auth',{detail:{mode:'login'}}));
 const monthlyCompetition=setupMonthlyCompetition({onAuth:requestAuth,onJoin:id=>resumeGame(id,'tournament'),canShow:()=>!playing});
+const tournamentStaff=setupTournamentStaff({canShow:()=>!playing});
 const collection=setupBoardCollection({onAuth:requestAuth,onTheme:theme=>{
  currentTheme=theme;updateCosmetics();
 }});
@@ -556,7 +559,7 @@ function describeFullscreen(){
 $('account-dialog').addEventListener('close',()=>{if(!signedIn){pendingOnline=null;if(!friend.hasLink())pendingFriend=false;}});
 window.addEventListener('arena:account',e=>{
   const wasSignedIn=signedIn;accountReady=true;signedIn=e.detail.signedIn;
-  recovery.setAccount(e.detail);lobby.setAccount(e.detail);collection.setAccount(signedIn);shop.setAccount(e.detail);socialFriends.setAccount(e.detail);monthlyCompetition.setAccount(e.detail);
+  recovery.setAccount(e.detail);lobby.setAccount(e.detail);collection.setAccount(signedIn);shop.setAccount(e.detail);socialFriends.setAccount(e.detail);monthlyCompetition.setAccount(e.detail);tournamentStaff.setAccount(e.detail);
   const restored=publicSearch.setAccount(e.detail,!playing&&!friend.hasLink()&&!pendingFriend&&!pendingOnline);
   if(!signedIn&&wasSignedIn&&isFriend()){showLobby();return;}
   if(signedIn&&!playing&&!restored){

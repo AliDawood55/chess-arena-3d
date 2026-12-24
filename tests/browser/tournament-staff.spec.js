@@ -1,0 +1,71 @@
+import {test,expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+const month='2027-03',id='G1-R1-B1',root='/api/v1/staff/monthly';
+const user={id:randomUUID(),username:'TournamentStaff',email:'staff@example.test',emailVerified:true,avatar:null,createdAt:new Date().toISOString()};
+const reason='Reviewed according to tournament rules';
+const fixture={fixture_id:id,round_number:1,scheduled_at:'2027-03-11T17:00:00Z',time_control:'15+10',reviewed_at:null,reviewed_result:null,game_state:null,game_result:null,white:'<script>literal player</script>',black:'Black player',reports:0,appeals:0,analysis_state:null};
+const meta=(role,actions)=>({role,actions,months:[{month,state:'scheduled'}]});
+const overview=(role,actions,f=fixture)=>({role,actions,event:{month,state:'scheduled',first_round_at:'2027-03-11T17:00:00Z',published:false},counts:{registered:100,checked_in:100,selected:100,withdrawn:0},fixtures:[f],nextOffset:null});
+async function login(page){await page.route('**/api/v1/me',r=>r.fulfill({json:user}));}
+async function confirm(page){await page.locator('#staff-reason').fill(reason);await page.locator('#staff-confirm').check();await page.locator('#staff-submit').click();}
+test('ordinary accounts cannot discover staff dashboard',async({page})=>{
+ await login(page);await page.route('**'+root,r=>r.fulfill({status:403,json:{message:'Staff permission denied'}}));
+ const response=page.waitForResponse(r=>r.url().endsWith(root));await page.goto('/');await response;
+ await expect(page.locator('#staff-entry')).toBeHidden();await expect(page.locator('#staff-dialog')).not.toBeVisible();
+});
+test('admin schedules a fixture with explicit UTC confirmation and views bilingual audit',async({page})=>{
+ const actions=['create','freeze','advance','reschedule','cancel','publish'],writes=[];
+ await login(page);
+ await page.route('**'+root,r=>r.fulfill({json:meta('admin',actions)}));
+ await page.route('**'+root+'/'+month+'?offset=*',r=>r.fulfill({json:overview('admin',actions)}));
+ await page.route('**'+root+'/'+month+'/audit',r=>r.fulfill({json:{role:'admin',records:[{actor_id:user.id,actor_role:'admin',action:'reschedule',fixture_id:id,justification:reason,created_at:'2027-03-01T12:00:00Z'}]}}));
+ await page.route('**'+root+'/'+month+'/actions',r=>{writes.push(r.request().postDataJSON());return r.fulfill({json:{result:{rescheduled:true}}});});
+ await page.setViewportSize({width:390,height:844});await page.goto('/');
+ await page.locator('#staff-open').click();
+ const dialog=page.locator('#staff-dialog');await expect(dialog).toBeVisible();
+ await expect(page.locator('#staff-fixtures')).toContainText('<script>literal player</script>');
+ await expect(page.locator('#staff-fixtures script')).toHaveCount(0);
+ await expect(dialog.locator('[data-staff-action="inspect"]')).toHaveCount(0);
+ await dialog.locator('[data-staff-action="reschedule"]').click();
+ await page.locator('#staff-time').fill('2027-03-12T18:30');
+ await page.locator('#staff-reason').fill(reason);
+ await page.locator('#staff-submit').click();expect(writes).toHaveLength(0);
+ await page.locator('#staff-confirm').check();await page.locator('#staff-submit').click();
+ await expect(page.locator('#staff-status')).toHaveText('Decision saved.');
+ expect(writes).toEqual([{action:'reschedule',fixtureId:id,scheduledAt:'2027-03-12T18:30:00.000Z',reason}]);
+ await dialog.locator('[data-staff-action="audit"]').click();await expect(page.locator('#staff-audit')).toContainText(reason);
+ expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+ await dialog.press('Escape');await expect(page.locator('#staff-audit')).toHaveCount(0);
+ await page.locator('#language-switch').click();await page.locator('#staff-open').click();
+ await expect(page.locator('#staff-title')).toHaveText('إدارة البطولات');
+ await expect(dialog.locator('[data-staff-action="reschedule"]')).toHaveText('إعادة جدولة المواجهة');
+ expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+});
+test('arbiter appeal and access revocation clear evidence without mutation replay',async({page})=>{
+ const actions=['review','appeal'],writes=[];let revoked=false;
+ const appellant=randomUUID(),f={...fixture,reviewed_result:'1-0',reviewed_at:'2027-03-11T17:05:00Z',appeals:1};
+ await login(page);await page.route('**'+root,r=>r.fulfill(revoked?{status:403,json:{}}:{json:meta('arbiter',actions)}));
+ await page.route('**'+root+'/'+month+'?offset=*',r=>r.fulfill({json:overview('arbiter',actions,f)}));
+ await page.route('**'+root+'/'+month+'/fixtures/'+id,r=>r.fulfill({json:{role:'arbiter',fixture:f,game:null,moves:[],engine:null,reports:[],appeals:[{appellant_id:appellant,appellant_color:'black',decision:'pending',reason:'<img src=x onerror=alert(1)>',original_result:'1-0'}],canDecideAppeal:true}}));
+ await page.route('**'+root+'/'+month+'/actions',r=>{writes.push(r.request().postDataJSON());revoked=true;return r.fulfill({status:403,json:{message:'Staff permission denied'}});});
+ await page.goto('/');await page.locator('#staff-open').click();const dialog=page.locator('#staff-dialog');
+ await expect(dialog.locator('[data-staff-action="create"]')).toHaveCount(0);
+ await dialog.locator('[data-staff-action="inspect"]').click();
+ await expect(page.locator('#staff-evidence')).toContainText('<img src=x onerror=alert(1)>');await expect(page.locator('#staff-evidence img')).toHaveCount(0);
+ await dialog.locator('[data-staff-action="appeal"]').click();await page.locator('#staff-choice').selectOption('deny');await confirm(page);
+ await expect(dialog).not.toBeVisible();await expect(page.locator('#staff-entry')).toBeHidden();await expect(page.locator('#staff-evidence')).toHaveCount(0);
+ expect(writes).toEqual([{action:'appeal',fixtureId:id,appellantId:appellant,decision:'deny',reason}]);
+});
+test('reviewer can resolve report but cannot change result',async({page})=>{
+ const actions=['report'],reportId=randomUUID(),writes=[];let reviewed=false;
+ await login(page);await page.route('**'+root,r=>r.fulfill({json:meta('reviewer',actions)}));
+ await page.route('**'+root+'/'+month+'?offset=*',r=>r.fulfill({json:overview('reviewer',actions,{...fixture,reports:reviewed?0:1})}));
+ await page.route('**'+root+'/'+month+'/fixtures/'+id,r=>r.fulfill({json:{role:'reviewer',fixture,game:{state:'finished',result:'1-0'},moves:[],engine:null,reports:[{id:reportId,reason:'engine_assistance',status:reviewed?'reviewed':'pending',subject_color:'white'}],appeals:[],canDecideAppeal:false}}));
+ await page.route('**'+root+'/'+month+'/actions',r=>{writes.push(r.request().postDataJSON());reviewed=true;return r.fulfill({json:{result:{reviewed:true}}});});
+ await page.goto('/');await page.locator('#staff-open').click();const dialog=page.locator('#staff-dialog');
+ await dialog.locator('[data-staff-action="inspect"]').click();await expect(dialog.locator('[data-staff-action="report"]')).toBeVisible();
+ await expect(dialog.locator('[data-staff-action="review"]')).toHaveCount(0);
+ await dialog.locator('[data-staff-action="report"]').click();await page.locator('#staff-choice').selectOption('review');await confirm(page);
+ await expect(page.locator('#staff-status')).toHaveText('Decision saved.');
+ expect(writes).toEqual([{action:'report',fixtureId:id,reportId,decision:'review',reason}]);
+});

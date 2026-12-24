@@ -1,5 +1,5 @@
 import {BadRequestException,ConflictException} from '@nestjs/common';
-import type {Pool} from 'pg';
+import {inMonthlyTransaction,type MonthlyDb} from './monthly-transaction.js';
 import {monthTransaction,validReason,type Fixture} from './monthly-bracket.js';
 import {monthlyFixtureId} from './monthly-live.js';
 import {competitionMonth} from './monthly-competition.js';
@@ -8,7 +8,7 @@ function operatorCheck(operator:unknown,reason:unknown){
  if(typeof operator!=='string'||!/^[A-Za-z0-9_.-]{1,64}$/.test(operator)||!validReason(reason))throw new BadRequestException('Invalid operator justification');
  return {operator,reason:reason.trim()};
 }
-export async function rescheduleMonthlyFixture(pool:Pool,month:string,id:string,value:unknown,operator:unknown,reason:unknown){
+export async function rescheduleMonthlyFixture(pool:MonthlyDb,month:string,id:string,value:unknown,operator:unknown,reason:unknown){
  monthlyFixtureId(id);const audit=operatorCheck(operator,reason);
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)||!Number.isFinite(Date.parse(value)))throw new BadRequestException('Use an ISO UTC timestamp');
  const at=new Date(value);
@@ -24,16 +24,15 @@ export async function rescheduleMonthlyFixture(pool:Pool,month:string,id:string,
   return {rescheduled:true,fixtureId:id,scheduledAt:at};
  });
 }
-export async function cancelMonthlyCompetition(pool:Pool,input:unknown,operator:unknown,reason:unknown){
- const month=competitionMonth(input),audit=operatorCheck(operator,reason),client=await pool.connect();
- try{
-  await client.query('BEGIN');
+export async function cancelMonthlyCompetition(pool:MonthlyDb,input:unknown,operator:unknown,reason:unknown){
+ const month=competitionMonth(input),audit=operatorCheck(operator,reason);
+ return inMonthlyTransaction(pool,async client=>{
   const row=(await client.query<{state:string}>('SELECT state FROM monthly_competitions WHERE month=$1 FOR UPDATE',[month])).rows[0];
   if(!row)throw new ConflictException('Tournament unavailable');
-  if(row.state==='cancelled'){await client.query('COMMIT');return {cancelled:true};}
+  if(row.state==='cancelled')return {cancelled:true};
   if((await client.query("SELECT 1 FROM monthly_competition_publications WHERE month=$1 UNION ALL SELECT 1 FROM monthly_competition_fixtures f JOIN games g ON g.id=f.game_id WHERE f.month=$1 AND g.state='active' UNION ALL SELECT 1 FROM monthly_competition_appeals WHERE month=$1 AND decision='pending' LIMIT 1",[month])).rowCount)throw new ConflictException('Cannot cancel a published event, active match or unresolved appeal');
   await client.query("UPDATE monthly_competitions SET state='cancelled',scheduled_at=NULL WHERE month=$1",[month]);
   await client.query("INSERT INTO monthly_competition_operations(month,action,operator_name,justification) VALUES($1,'cancel',$2,$3)",[month,audit.operator,audit.reason]);
-  await client.query('COMMIT');return {cancelled:true};
- }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  return {cancelled:true};
+ });
 }

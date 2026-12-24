@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {Chess} from 'chess.js';
 import type {Pool,PoolClient} from 'pg';
 import {Database} from './database.js';
+import {inMonthlyTransaction,type MonthlyDb} from './monthly-transaction.js';
 import {presetSettings,parsePreset} from './clock.js';
 import {queueMonthlyAnalysis,runMonthlyAnalysis} from '../scripts/monthly-engine.mjs';
 import {bracketStandings,reconcileMonthlyBracket,unsettled,predecessor,type Fixture} from './monthly-bracket.js';
@@ -13,11 +14,7 @@ export const monthlyFixtureId=(value:unknown)=>{
  if(typeof value!=='string'||!fixturePattern.test(value))throw new BadRequestException('Invalid tournament fixture');
  return value;
 };
-async function transaction<T>(pool:Pool,fn:(client:PoolClient)=>Promise<T>){
- const client=await pool.connect();
- try{await client.query('BEGIN');const value=await fn(client);await client.query('COMMIT');return value;}
- catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
-}
+const transaction=inMonthlyTransaction;
 async function lockMonth(client:PoolClient,month:string){
  return (await client.query("SELECT 1 FROM monthly_competitions WHERE month=$1 AND state='scheduled' FOR UPDATE",[month])).rowCount===1;
 }
@@ -122,7 +119,7 @@ export class MonthlyLiveWorker implements OnModuleInit,OnModuleDestroy{
 // Trusted LOCAL operator only. There is no HTTP result-write endpoint.
 // First adjudication is immutable except for the audited independent appeal
 // workflow. Do not approve or sanction based on engine score alone.
-export async function reviewMonthlyFixture(pool:Pool,month:string,id:string,decision:unknown,operator:unknown,reason:unknown){
+export async function reviewMonthlyFixture(pool:MonthlyDb,month:string,id:string,decision:unknown,operator:unknown,reason:unknown){
  monthlyFixtureId(id);
  if(typeof operator!=='string'||!/^[A-Za-z0-9_.-]{1,64}$/.test(operator)||typeof reason!=='string'||reason.trim().length<12||reason.length>500||/[\u0000-\u001f\u007f]/.test(reason)||typeof decision!=='string'||!['accept','1-0','0-1','1/2-1/2','0-0'].includes(decision))throw new BadRequestException('Invalid review');
  return transaction(pool,async client=>{
