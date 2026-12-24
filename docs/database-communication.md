@@ -1,0 +1,9 @@
+# Database and communication optimization (Phase 7)
+
+The tournament participant read combines eligibility, rating and registration in one indexed query; the appeal lookup joins the existing unique primary key rather than performing two correlated lookups. Existing write authorization and transaction guards remain in place. Public web standings use a bounded per-process single-flight map (eight in-flight keys). Only overlapping requests share a result; success or failure is removed immediately. No private data, native session validation, mutation or completed value is cached. This does not remove cross-replica work or prove any production latency target.
+
+The tournament UI uses a completion-driven refresh loop, five seconds plus jitter on success and bounded exponential backoff on failure. Background, offline and native lifecycle events stop periodic requests; foreground recovery requests fresh data. Existing epoch checks remain, and no failed mutation is automatically retried. Game move synchronization, authoritative clocks and shared atomic rate limits are unchanged.
+
+Platform acceptance builds validate committed Royal GLB assets directly, instead of replacing tracked assets with a regenerated artifact and defeating the clean-tree gate. Browser art generation remains tested separately. CI must demonstrate that the actual Android and unsigned Apple application build succeeds; physical devices remain a separate release gate.
+
+No additional database indexes or larger pools are prescribed without measured query plans and pool pressure. Existing participant and appeal primary keys, fixture indexes and bounded PostgreSQL pools are retained. The 100-player pressure test and optional 1000-account profile are the performance baselines. No production capacity claim or release is made.
