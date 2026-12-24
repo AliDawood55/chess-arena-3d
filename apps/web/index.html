@@ -380,7 +380,8 @@
   </dialog>
     <dialog id="monthly-dialog" class="auth-dialog" aria-labelledby="monthly-title">
       <header class="monthly-header"><div><span class="eyebrow">ROYAL ARENA COMPETITIVE</span><h2 id="monthly-title">Monthly championship</h2></div><form method="dialog"><button type="submit" class="subtle" aria-label="Close tournament">×</button></form></header>
-      <section class="monthly-hero"><span id="monthly-phase" class="eyebrow"></span><h3 id="monthly-month"></h3><p>100 players · 10 groups · 16 qualifiers</p>
+      <nav id="monthly-navigation" aria-label="Tournament sections" hidden></nav>
+      <section class="monthly-hero" id="monthly-overview" tabindex="-1"><span id="monthly-phase" class="eyebrow"></span><h3 id="monthly-month"></h3><p>100 players · 10 groups · 16 qualifiers</p>
        <div class="monthly-stats" id="monthly-body" hidden>
         <div><strong id="monthly-registered">0</strong><span>Registered</span></div>
         <div><strong id="monthly-checked">0</strong><span>Checked in</span></div>
@@ -389,23 +390,32 @@
        </div>
        <p id="monthly-registration-date"></p><p id="monthly-first-date"></p><div id="monthly-champion" class="monthly-champion" hidden><span class="eyebrow">Reigning champion</span><strong id="monthly-champion-name" dir="auto"></strong><span id="monthly-champion-month"></span></div>
       </section>
+      <section class="monthly-section monthly-journey" id="monthly-journey" hidden>
+       <h3>Tournament journey</h3><ol id="monthly-stages"></ol>
+       <div id="monthly-progress-wrap" hidden><label id="monthly-progress-label" for="monthly-progress"></label><progress id="monthly-progress" value="0" max="1"></progress></div>
+      </section>
+      <section id="monthly-publication" class="monthly-publication" hidden>
+       <span class="monthly-trophy" aria-hidden="true">♔</span><div><span class="eyebrow">Official championship winner</span><h3 id="monthly-publication-name" dir="auto"></h3><p>Result published after review</p></div>
+      </section>
       <p id="monthly-status" role="status" aria-live="polite"></p>
       <section id="monthly-fixture" class="monthly-section" hidden>
        <div class="eyebrow">Your next match</div><h3 id="monthly-round"></h3><strong id="monthly-opponent" dir="auto"></strong><p id="monthly-time" dir="auto"></p><p id="monthly-fixture-status" aria-live="polite"></p>
       </section>
+      <div id="monthly-countdown" class="monthly-countdown" hidden><span id="monthly-countdown-label"></span><strong id="monthly-countdown-value" dir="auto" aria-live="off"></strong><small>Approximate server countdown</small></div>
       <details class="monthly-section monthly-rules"><summary>Tournament rules</summary><p>Nine group rounds, then knockout. Wins earn one point and draws half a point. Both players must confirm readiness. No engine assistance, outside advice or result manipulation. Results require fair-play review.</p><p>Verified accounts only. The first 100 eligible, checked-in applicants are selected in registration order.</p><p>Group games: 15+10. Confirm readiness from ten minutes before the scheduled time until five minutes after. If a match cannot start, an organizer must review it. The clock runs during disconnections.</p><p>Ten group winners and the six best runners-up qualify. Ranking uses points, Sonneborn-Berger and wins. Qualification ties require a reviewed playoff. Knockout series start with two 15+10 games, then 5+3 and 3+2 pairs if tied.</p><p>Appeals must be filed within five minutes of a reviewed result. An independent reviewer resolves them before dependent games. Champion publication requires a 24-hour final review hold.</p><p>For version 2 events: reviewed scores remain after group withdrawal. An independent arbiter must resolve all fixtures and appeals before excluding a withdrawn player from qualification. Late withdrawals hold the bracket for review.</p><p>Experimental preview: public competition release is not yet enabled.</p></details>
       <label id="monthly-consent-wrap" hidden><input type="checkbox" id="monthly-consent"/>I accept the tournament rules</label>
       <div class="monthly-actions"><button id="monthly-primary" type="button" hidden></button><button id="monthly-withdraw" type="button" class="subtle" hidden>Withdraw registration</button></div>
-      <section class="monthly-section" id="monthly-standings" hidden>
+      <section class="monthly-section" id="monthly-schedule" tabindex="-1" hidden><div class="monthly-table-head"><h3>My matches</h3><p id="monthly-schedule-summary" class="muted"></p></div><ol id="monthly-schedule-list"></ol></section>
+      <section class="monthly-section" id="monthly-standings" tabindex="-1" hidden>
        <div class="monthly-table-head"><div><h3>Group standings</h3><p class="muted" id="monthly-reviewed"></p></div><label><span class="sr-only">Group</span><select id="monthly-group" aria-label="Group"></select></label></div>
        <div class="monthly-table-scroll"><table class="monthly-table"><thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Played</th><th scope="col">Points</th><th scope="col">SB</th></tr></thead><tbody id="monthly-table-body"></tbody></table></div>
       </section>
       <section class="monthly-section" id="monthly-qualifiers" hidden><h3>Qualified players</h3><ol id="monthly-qualified-list"></ol></section>
       <section class="monthly-section" id="monthly-playoffs" hidden><h3>Qualification playoffs</h3><ul id="monthly-playoffs-list"></ul></section>
-      <section class="monthly-section" id="monthly-bracket" hidden><h3>Knockout bracket</h3><p id="monthly-bracket-status" class="muted"></p><div id="monthly-bracket-rounds"></div></section>
-      <details class="monthly-section" id="monthly-appeal" hidden><summary>Appeal a reviewed result</summary><p id="monthly-appeal-fixture"></p><label for="monthly-appeal-reason">Explain the reason</label><textarea id="monthly-appeal-reason" rows="3" minlength="12" maxlength="500"></textarea><button id="monthly-appeal-submit" type="button" class="subtle">Submit appeal</button></details>
+      <section class="monthly-section" id="monthly-bracket" tabindex="-1" hidden><h3>Knockout bracket</h3><p id="monthly-bracket-status" class="muted"></p><div id="monthly-bracket-rounds"></div></section>
+      <details class="monthly-section" id="monthly-appeal" hidden><summary>Appeal a reviewed result</summary><p id="monthly-appeal-fixture"></p><label id="monthly-appeal-select-label" for="monthly-appeal-select" hidden>Choose a reviewed match</label><select id="monthly-appeal-select" hidden></select><label for="monthly-appeal-reason">Explain the reason</label><textarea id="monthly-appeal-reason" rows="3" minlength="12" maxlength="500"></textarea><button id="monthly-appeal-submit" type="button" class="subtle">Submit appeal</button></details>
       <details class="monthly-section" id="monthly-season" hidden><summary>Season standings</summary><p id="monthly-season-id" dir="ltr"></p><ol id="monthly-season-list"></ol></details>
-      <details class="monthly-section" id="monthly-history" hidden><summary>Hall of Champions</summary><ol id="monthly-history-list"></ol></details>
+      <details class="monthly-section" id="monthly-history" tabindex="-1" hidden><summary>Hall of Champions</summary><ol id="monthly-history-list"></ol></details>
     </dialog>
     <dialog id="friends-dialog" class="auth-dialog" aria-labelledby="friends-title">
       <header class="friends-head"><h2 id="friends-title">Friends</h2><form method="dialog"><button class="subtle" aria-label="Close">×</button></form></header>

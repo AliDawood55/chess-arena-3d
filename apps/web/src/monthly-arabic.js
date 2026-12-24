@@ -1,4 +1,9 @@
 export const monthlyArabic={
+ 'Tournament sections':'أقسام البطولة','Overview':'نظرة عامة','My matches':'مبارياتي','Tournament journey':'رحلة البطولة',
+ 'Registration':'التسجيل','Attendance':'تأكيد الحضور','Qualification':'التأهل','Champion':'البطل','Official championship winner':'بطل البطولة الرسمي','Result published after review':'نُشرت النتيجة بعد المراجعة',
+ 'Registration opens in':'يفتح التسجيل بعد','Registration closes in':'يغلق التسجيل بعد','Check-in closes in':'ينتهي تأكيد الحضور بعد','Scheduled start in':'الموعد المقرر بعد','Readiness window closes in':'تنتهي مهلة الجاهزية بعد','Awaiting server confirmation':'بانتظار تأكيد السيرفر','Approximate server countdown':'عد تنازلي تقريبي وفق وقت السيرفر','{0} days':'{0} يوم',
+ 'Reviewed result':'نتيجة معتمدة','Appeal upheld':'تم قبول الاعتراض','Appeal denied':'تم رفض الاعتراض','Both players ready':'اللاعبان جاهزان','Match in progress':'المباراة جارية',
+ 'Choose a reviewed match':'اختر مباراة تمت مراجعتها','{0} of {1} series decided':'حُسمت {0} من {1} مواجهات','Awaiting qualifiers':'بانتظار المتأهلين','Series {0}':'المواجهة {0}','Series winner':'الفائز بالمواجهة','Series decided':'حُسمت المواجهة','Series in progress':'المواجهة جارية',
  'Qualification playoffs':'مباريات التأهل الفاصلة','Qualification playoffs in progress':'تجري مباريات التأهل الفاصلة','Playoff decided':'حُسمت المواجهة الفاصلة','Playoff in progress':'المواجهة الفاصلة مستمرة',
  'Qualification playoff':'مباراة فاصلة للتأهل',
  'Result reviewed; use the tournament appeal window':'رُوجعت النتيجة؛ استخدم مهلة الاعتراض في البطولة.','Appeal pending review':'الاعتراض قيد المراجعة',

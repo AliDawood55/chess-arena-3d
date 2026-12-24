@@ -37,7 +37,9 @@ after(async()=>{delete process.env.ARENA_MONTHLY_ENABLED;if(app)await app.close(
 test('UTC calendar, authenticated registration and versioned consent, freeze exactly 100 into 450 persistent fixtures',{timeout:30000},async()=>{
  const cal=monthlyCalendar(month);assert.equal(cal.firstRoundAt.toISOString(),'2027-01-11T17:00:00.000Z');
  await createMonthlyCompetition(pool,month);await phase('registration');
- let r=await req(publicPath);assert.equal(r.status,200);assert.equal((await r.json()).capacity,100);
+ let r=await req(publicPath);assert.equal(r.status,200);const firstView=await r.json();assert.equal(firstView.capacity,100);
+ const observed=Date.parse(firstView.serverNow),dbNow=Number((await pool.query('SELECT extract(epoch FROM clock_timestamp())*1000 AS at')).rows[0].at);
+ assert.ok(Number.isFinite(observed)&&observed<=dbNow&&dbNow-observed<30000,'Countdown anchor comes from database time');
  process.env.ARENA_MONTHLY_ENABLED='0';assert.equal((await req(publicPath)).status,404);process.env.ARENA_MONTHLY_ENABLED='1';
  assert.equal((await req(privatePath)).status,401);
  const a=await account(),b=await account();

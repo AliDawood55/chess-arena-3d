@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {STAGES,stageIndex,nextFixture,fixtureStatus,fixtureTitle,deadline,countdownText,serverClock} from '../../apps/web/src/monthly-experience.js';
+const at=Date.parse('2030-01-11T17:00:00Z'),iso=ms=>new Date(ms).toISOString();
+const view=(phase,extra={})=>({phase,entry:{selected:true},fixtures:[],...extra});
+test('journey uses server phases and publication, not predicted winners',()=>{
+ assert.equal(STAGES.length,6);
+ for(const [phase,index] of [['upcoming',0],['registration',0],['check-in',1],['awaiting-schedule',1],['scheduled',2],['cancelled',-1]])assert.equal(stageIndex(view(phase)),index);
+ assert.equal(stageIndex(view('scheduled'),{complete:true,qualification:{status:'review'}}),3);
+ assert.equal(stageIndex(view('scheduled'),{bracket:{status:'final-review',champion:'Provisional',rounds:[{}]}}),4);
+ assert.equal(stageIndex(view('scheduled'),{bracket:{status:'published',champion:'Official',rounds:[{}]}}),5);
+ assert.notEqual(stageIndex(view('scheduled',{champion:{name:'Last month'}}),{bracket:{status:'published',champion:null,rounds:[{}]}}),5);
+});
+test('next fixture prioritizes active games, excludes reviewed and withdrawn accounts',()=>{
+ const fixtures=[{id:'reviewed',reviewedResult:'1-0'},{id:'pending',gameState:'finished'},{id:'active',gameState:'active'},{id:'future'}];
+ assert.equal(nextFixture(view('scheduled',{fixtures})).id,'active');
+ assert.equal(nextFixture(view('scheduled',{fixtures:fixtures.filter(f=>f.id!=='active')})).id,'pending');
+ assert.equal(nextFixture(view('scheduled',{fixtures,entry:{selected:true,withdrawn:true}})),null);
+ assert.equal(nextFixture(view('scheduled',{fixtures,entry:{selected:false}})),null);
+ assert.equal(fixtureStatus({gameState:'finished',gameResult:'1-0'}),'Result pending review');
+ assert.equal(fixtureStatus({reviewedResult:'1-0',appealStatus:'pending'}),'Appeal pending review');
+ assert.equal(fixtureStatus({reviewedResult:'0-1',appealStatus:'upheld'}),'Appeal upheld');
+ assert.equal(fixtureStatus({myReady:true,opponentReady:true}),'Both players ready');
+ assert.deepEqual(fixtureTitle({round:13,seriesIndex:2}),['Final','Game {0}',3]);
+ assert.deepEqual(fixtureTitle({round:10,tieKey:'group-1-first',tieWave:2}),['Qualification playoff','Round {0}',2]);
+});
+test('countdown is a bounded monotonic estimate, never local wall time or permission',()=>{
+ const clock=serverClock(iso(at),123);
+ assert.equal(clock(1123),at+1000);assert.equal(clock(20123),at+20000);assert.equal(clock(20124),null);assert.equal(clock(122),null);
+ assert.equal(serverClock('invalid',0),null);assert.equal(serverClock(undefined,0),null);
+ assert.deepEqual(countdownText(90061000),{days:1,time:'01:01:01'});
+ assert.deepEqual(countdownText(-10),{days:0,time:'00:00:00'});
+ assert.deepEqual(deadline(view('registration',{registrationClosesAt:iso(at+1000)}),null,at),{label:'Registration closes in',target:at+1000});
+ const fixture={scheduledAt:iso(at),readyAllowed:true,myReady:false};
+ assert.deepEqual(deadline(view('scheduled'),fixture,at+1000),{label:'Readiness window closes in',target:at+300000});
+ assert.deepEqual(deadline(view('scheduled'),{...fixture,readyAllowed:false},at+1000),{label:'Scheduled start in',target:at});
+ assert.equal(deadline(view('scheduled'),{...fixture,gameState:'active'},at),null);
+ assert.equal(deadline(view('scheduled'),fixture,null),null);
+ assert.equal(deadline(view('cancelled'),fixture,at),null);
+});

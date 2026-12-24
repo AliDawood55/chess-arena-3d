@@ -32,3 +32,58 @@
 #monthly-season-list,#monthly-history-list{max-height:220px;overflow:auto;padding-inline-start:20px;font-size:.85rem}
 #monthly-appeal textarea{width:100%;margin:8px 0;resize:vertical;max-height:130px}
 @media(max-width:500px){#monthly-dialog{padding:12px}.monthly-hero{padding:12px}.monthly-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.monthly-section{padding:10px}.monthly-table{font-size:.78rem}.monthly-table th,.monthly-table td{padding:7px 4px}.monthly-table th[scope=row]{max-width:120px}#monthly-qualified-list{columns:1}.monthly-actions button{min-width:100%}}
+
+/* Tournament center: ivory, sage and antique gold; no external assets. */
+#monthly-dialog{width:min(960px,calc(100% - 24px));max-width:960px;overscroll-behavior:contain;scroll-padding-block-start:16px}
+#monthly-dialog .monthly-header h2{font-size:clamp(1.2rem,3vw,1.65rem)}
+#monthly-dialog .monthly-header button{min-width:44px;min-height:44px}
+#monthly-navigation{display:flex;gap:8px;overflow-x:auto;scrollbar-width:thin;padding:4px 0 12px}
+#monthly-dialog .monthly-nav-button{flex:none;min-height:44px;padding:7px 13px;border:1px solid #b6c8bc;background:#f4f8f3;color:#214a3b;border-radius:999px;font-size:.8rem;white-space:nowrap}
+#monthly-dialog :focus-visible{outline:2px solid #8b6828;outline-offset:3px}
+#monthly-dialog [tabindex="-1"]{scroll-margin-block-start:12px}
+#monthly-dialog .monthly-hero{position:relative;padding:clamp(14px,3vw,24px);background:linear-gradient(125deg,#fcf4dc,#edf5eb);border:1px solid #d2c5a1;box-shadow:inset 0 0 0 3px #ffffff70}
+#monthly-dialog .monthly-hero h3{font-size:clamp(1.35rem,4vw,2rem);font-weight:750}
+.monthly-journey{background:#fbfaf5}
+#monthly-stages{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;list-style:none;padding:0;margin:10px 0 0}
+#monthly-stages li{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;font-size:.76rem;color:#56625b;overflow-wrap:anywhere}
+.monthly-stage-number{display:grid;place-items:center;width:30px;height:30px;border:1px solid #c2cdc4;border-radius:50%;font-weight:700;background:#fff;color:#526158}
+#monthly-stages .is-complete .monthly-stage-number{background:#d9e9db;color:#20513b;border-color:#aac9ad}
+#monthly-stages .is-current{font-weight:750;color:#674918}
+#monthly-stages .is-current .monthly-stage-number{background:#f3e1ab;color:#674918;border:2px solid #ad8539}
+#monthly-progress-wrap{margin-block-start:14px;display:grid;gap:5px;font-size:.8rem;color:#40594c}
+#monthly-progress{width:100%;height:9px;accent-color:#356c4b;border:0;border-radius:999px;overflow:hidden}
+.monthly-countdown{margin-top:12px;padding:13px 16px;display:grid;gap:5px;border-radius:13px;border:1px solid #d1c094;background:#fffaeb;color:#59431c}
+.monthly-countdown strong{font-variant-numeric:tabular-nums;font-size:clamp(1.25rem,4vw,1.8rem);overflow-wrap:anywhere}
+.monthly-countdown small{font-size:.75rem;color:#71613f}
+#monthly-schedule-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px;max-height:520px;overflow:auto;overscroll-behavior:contain}
+.monthly-schedule-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,35%);gap:10px;align-items:center;padding:12px;border:1px solid #d5dfd5;border-radius:10px;background:#fff}
+.monthly-schedule-item.monthly-next{border-inline-start:4px solid #a78337;background:#fdf9ed}
+.monthly-schedule-info,.monthly-schedule-outcome{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.monthly-schedule-round,.monthly-schedule-time{font-size:.76rem;color:#57675b}
+.monthly-schedule-info strong{color:#234536}
+.monthly-schedule-outcome{justify-items:end;text-align:end}
+.monthly-match-state{color:#5a584e;font-size:.75rem}
+.monthly-match-state.is-live{color:#21653c;font-weight:750}
+.monthly-match-state.is-reviewed{color:#3b6347}
+.monthly-result-score{font-size:1.15rem;color:#2c4e3a;font-variant-numeric:tabular-nums}
+.monthly-publication{display:flex;gap:18px;align-items:center;margin-top:14px;padding:18px;border-radius:14px;background:linear-gradient(120deg,#fff4d4,#f3f7eb);border:1px solid #cfb977;color:#62471b;overflow-wrap:anywhere}
+.monthly-publication h3{font-size:1.4rem;margin:4px 0;color:#284b35}
+.monthly-publication p{font-size:.8rem;margin:0}
+.monthly-trophy{flex:none;display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:#f3dfa4;font-size:2.5rem;box-shadow:0 0 0 4px #fff6df}
+.monthly-celebrate .monthly-trophy{animation:monthly-victory .8s ease-out both}
+@keyframes monthly-victory{from{opacity:0;transform:scale(.75) rotate(-12deg)}to{opacity:1;transform:scale(1) rotate(0)}}
+#monthly-bracket-rounds{grid-template-columns:repeat(4,minmax(180px,1fr));gap:12px;align-items:start;padding:10px 0 14px;scroll-snap-type:x proximity}
+.monthly-bracket-column{scroll-snap-align:start}
+.monthly-bracket-column h4{font-size:.92rem;color:#2b4c38}
+.monthly-series-count,.monthly-pair-label,.monthly-pair-status{font-size:.72rem;color:#56645a;margin:0}
+.monthly-pair-label,.monthly-pair-status{padding:6px 9px;background:#f7f8f3}
+.monthly-pair-seat{align-items:center;padding:10px 9px;min-height:38px}
+.monthly-pair-seat span:first-child{flex:1;overflow-wrap:anywhere}
+.monthly-pair-seat strong{font-variant-numeric:tabular-nums}
+.monthly-winner-mark{flex:none;color:#22623d}
+.monthly-bracket-placeholder{border:1px dashed #c5cfc4;border-radius:9px;padding:15px 10px;color:#657469;font-size:.8rem;text-align:center}
+#monthly-appeal-select{display:block;width:100%;min-height:44px;margin:6px 0 12px}
+#monthly-dialog .monthly-actions button,#monthly-appeal-submit{min-height:44px}
+@media(max-width:600px){#monthly-dialog{padding:12px;width:calc(100% - 16px);max-height:calc(100dvh - 16px)}#monthly-stages{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:12px}.monthly-schedule-item{padding:10px}.monthly-publication{padding:12px;gap:12px}.monthly-trophy{width:52px;height:52px;font-size:2rem}}
+@media(max-height:500px) and (orientation:landscape){#monthly-dialog{max-height:calc(100dvh - 12px);padding:12px}.monthly-schedule-item{padding:8px}.monthly-table-scroll,#monthly-schedule-list{max-height:55dvh}}
+@media(prefers-reduced-motion:reduce){.monthly-celebrate .monthly-trophy{animation:none}#monthly-dialog *{scroll-behavior:auto!important}}
