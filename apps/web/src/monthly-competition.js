@@ -1,7 +1,7 @@
-import {apiFetch} from './api-client.js';
+import {apiFetch,nativeTransportSelected} from './api-client.js';
 import {t,language} from './i18n.js';
 const $=id=>document.getElementById(id);
-const enabled=!['native-bundled','native-test','native-bridge-test'].includes(import.meta.env.MODE);
+const enabled=import.meta.env.MODE!=='native-bundled';
 const monthPattern=/^\d{4}-(0[1-9]|1[0-2])$/;
 const gamePattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const phaseTitles={upcoming:'Registration opens soon',registration:'Registration open','check-in':'Check-in open','awaiting-schedule':'Preparing the draw',scheduled:'Group stage',cancelled:'Tournament cancelled'};
@@ -110,12 +110,13 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
   secondary.disabled=busy||loading||!!error;
  }
  async function discover(){
+  if(nativeTransportSelected&&!user){trigger.hidden=true;month=null;return;}
   const captured=epoch;
   try{const data=await request('/competitions/monthly');if(captured!==epoch)return;month=monthPattern.test(data.month||'')?data.month:null;trigger.hidden=false;}
   catch{if(captured===epoch){trigger.hidden=true;month=null;}}
  }
  async function refresh(){
-  if(loading||busy||!dialog.open)return;
+  if(loading||busy||!dialog.open||(nativeTransportSelected&&!user))return;
   const captured=epoch;loading=true;paint();
   try{
    if(!month){const data=await request('/competitions/monthly');if(captured!==epoch)return;month=monthPattern.test(data.month||'')?data.month:null;}
@@ -140,16 +141,16 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
   }catch(e){if(captured===epoch)error=e.status===409?'Tournament state changed. Refreshing...':'Tournament unavailable. Try again.';}
   finally{if(captured===epoch){busy=false;paint();void refresh();}}
  }
- function open(){if(!canShow()||trigger.hidden||dialog.open)return;dialog.showModal();paint();void refresh();}
+ function open(){if(!canShow()||trigger.hidden||dialog.open||(nativeTransportSelected&&!user))return;dialog.showModal();paint();void refresh();}
  trigger.onclick=open;
  secondary.onclick=()=>{if(confirm(t('Withdraw your registration?')))void change('withdraw');};
  $('monthly-appeal-submit').onclick=()=>{const reason=$('monthly-appeal-reason');if(!appealId)return;if(reason.value.trim().length<12||reason.value.length>500){reason.reportValidity();reason.focus();return;}void change('appeal',appealId,reason.value.trim());};
  $('monthly-consent').onchange=e=>{agreed=e.target.checked;paint();};
  $('monthly-group').onchange=e=>{group=Number(e.target.value);paint();};
- dialog.addEventListener('close',()=>{epoch++;loading=false;busy=false;view=null;standings=null;error='';group=null;agreed=false;});
+ dialog.addEventListener('close',()=>{epoch++;loading=false;busy=false;view=null;standings=null;error='';group=null;agreed=false;appealId=null;$('monthly-appeal-reason').value='';paint();if(trigger.hidden)void discover();});
  window.addEventListener('arena:language',paint);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(dialog.open)void refresh();else if(trigger.hidden&&user)void discover();}});
  setInterval(()=>{if(dialog.open&&!document.hidden)void refresh();},5000);
  void discover();
- return {open,setAccount(account){const next=account?.signedIn?account.id:null;if(next===user)return;epoch++;user=next;view=null;standings=null;loading=false;busy=false;error='';agreed=false;group=null;if(dialog.open)dialog.close();void discover();}};
+ return {open,setAccount(account){const next=account?.signedIn?account.id:null;if(next===user)return;epoch++;user=next;month=null;view=null;standings=null;loading=false;busy=false;error='';agreed=false;group=null;appealId=null;trigger.hidden=true;$('monthly-appeal-reason').value='';paint();if(dialog.open)dialog.close();else void discover();}};
 }

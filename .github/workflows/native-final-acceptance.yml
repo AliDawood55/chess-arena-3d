@@ -1,7 +1,20 @@
 name: Final native platform acceptance
 on:
   push:
-    branches: [feature/mobile-final-acceptance]
+    branches: [feature/mobile-final-acceptance, feature/native-tournament, feature/database-communication]
+  pull_request:
+    paths:
+      - 'mobile/android/**'
+      - 'mobile/ios/**'
+      - 'apps/api/src/mobile-*.ts'
+      - 'apps/api/test/mobile-monthly-http.test.mjs'
+      - 'apps/web/src/native-*.js'
+      - 'apps/web/src/monthly-competition.js'
+      - 'apps/web/src/monthly-experience.js'
+      - 'apps/web/src/monthly-polling.js'
+      - 'apps/api/src/monthly-competition.ts'
+      - 'mobile/scripts/**'
+      - '.github/workflows/native-final-acceptance.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -48,6 +61,8 @@ jobs:
       - run: npm run build --workspace=@arena/api
       - run: npm run db:migrate
       - run: node --test tests/integration/native-contract.test.mjs
+      - name: Verify isolated native tournament HTTP and web interoperability
+        run: node --test apps/api/test/mobile-monthly-http.test.mjs
       - run: npm run build:native --workspace=@arena/web
       - run: npm run build:native-test --workspace=@arena/web
       - run: npm run build:native-bridge-test --workspace=@arena/web
@@ -103,10 +118,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v7
-        with:
-          name: acceptance-royal-models
-          path: apps/web/public/models/royal/
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -158,6 +169,10 @@ jobs:
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
       - run: npm ci --prefix mobile
       - run: npm run check --prefix mobile
+      - name: Validate checked-in Royal art and reviewed source
+        run: |
+          npm run art:validate
+          git diff --exit-code HEAD -- apps/web apps/api packages assets package.json package-lock.json mobile/bridge mobile/scripts
       - name: Sync debug bridge-test bundle
         working-directory: mobile
         run: node scripts/sync.mjs bundled android native-bridge-test
@@ -223,10 +238,6 @@ jobs:
           fi
           echo "DEVELOPER_DIR=$selected" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$selected" xcodebuild -version
-      - uses: actions/download-artifact@v7
-        with:
-          name: acceptance-royal-models
-          path: apps/web/public/models/royal/
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -236,6 +247,10 @@ jobs:
           node-version: '24'
       - run: npm ci --prefix mobile
       - run: npm run check --prefix mobile
+      - name: Validate checked-in Royal art and reviewed source
+        run: |
+          npm run art:validate
+          git diff --exit-code HEAD -- apps/web apps/api packages assets package.json package-lock.json mobile/bridge mobile/scripts
       - name: Sync unsigned iOS debug bundle
         working-directory: mobile
         run: node scripts/sync.mjs bundled ios native-bridge-test

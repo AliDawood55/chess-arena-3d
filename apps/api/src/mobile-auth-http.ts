@@ -14,15 +14,18 @@ import type {Progression} from './progression.js';
 import {nativeMatchmakingHandler} from './mobile-matchmaking-http.js';
 import {admitNativeRequest} from './mobile-request-envelope.js';
 import type {Matchmaking} from './matchmaking.js';
+import type {MonthlyCompetition} from './monthly-competition.js';
+import {nativeMonthlyHandler} from './mobile-monthly-http.js';
 
 // Test-only native HTTP contract. Native networking, not WebView fetch.
 // Origin absence is not authentication; credentials are always required.
 const paths=new Set(['/api/v1/mobile/auth/login','/api/v1/mobile/auth/register','/api/v1/mobile/auth/refresh','/api/v1/mobile/auth/logout','/api/v1/mobile/auth/password/reset/request','/api/v1/mobile/auth/password/reset/confirm']);
 const parse=json({limit:'16kb',inflate:false,strict:true});
-export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileSessions,events:GameEvents,games:Games,matchmaking:Matchmaking,progression:Progression,fairPlay:FairPlay){
+export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileSessions,events:GameEvents,games:Games,matchmaking:Matchmaking,progression:Progression,fairPlay:FairPlay,monthly:MonthlyCompetition){
  const gameHandler=nativeGameHandler(db,sessions,games,fairPlay);
  const queueHandler=nativeMatchmakingHandler(db,sessions,matchmaking);
  const accountHandler=nativeAccountHandler(db,accounts,sessions,progression,games);
+ const monthlyHandler=nativeMonthlyHandler(db,sessions,monthly);
  return async(req:Request,res:Response)=>{
   if(!admitNativeRequest(req,res))return;
   const stream=/^\/api\/v1\/mobile\/games\/([a-f0-9-]{36})\/events$/.exec(req.path);
@@ -35,6 +38,7 @@ export function nativeAuthHandler(db:Database,accounts:Accounts,sessions:MobileS
    }catch(error){if(!res.headersSent&&!res.destroyed&&!res.writableEnded){const status=error instanceof HttpException?error.getStatus():503;res.status(status).json({message:status===401?'Sign in again':status===404?'Game not found':'Live updates unavailable'});}}
    return;
   }
+  if(await monthlyHandler(req,res))return;
   if(await accountHandler(req,res))return;
   if(await queueHandler(req,res))return;
   if(await gameHandler(req,res))return;

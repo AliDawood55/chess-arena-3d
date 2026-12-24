@@ -79,6 +79,22 @@ public class ContractTest {
         }));
         assertTrue(expired.access().isCompletedExceptionally());
     }
+    @Test public void monthlyParticipantRoutesAreStrictlyBounded() throws Exception {
+        String month="2030-01";
+        assertEquals("/api/v1/mobile/competitions/monthly",new Request(Op.MONTHLY_CURRENT,null,TOKEN,null).path);
+        assertEquals("/api/v1/mobile/competitions/monthly/"+month+"/standings",new Request(Op.MONTHLY_STANDINGS,month,TOKEN,null).path);
+        assertEquals("/api/v1/mobile/me/competitions/monthly/"+month+"/ready",new Request(Op.MONTHLY_READY,month,TOKEN,object("fixtureId","G10-R9-B5")).path);
+        new Request(Op.MONTHLY_ACT,month,TOKEN,object("action","register","rulesVersion","royal-monthly-v2"));
+        new Request(Op.MONTHLY_APPEAL,month,TOKEN,object("fixtureId","Tgroup-10-first-G3","reason","Please review this result."));
+        assertThrows(IOException.class,()->new Request(Op.MONTHLY_VIEW,"../me",TOKEN,null));
+        assertThrows(IOException.class,()->new Request(Op.MONTHLY_VIEW,"2030-13",TOKEN,null));
+        assertThrows(IOException.class,()->new Request(Op.MONTHLY_VIEW,"2025-01",TOKEN,null));
+        assertThrows(IOException.class,()->new Request(Op.MONTHLY_READY,month,TOKEN,object("fixtureId","../games")));
+        assertThrows(IOException.class,()->new Request(Op.MONTHLY_ACT,month,TOKEN,object("action","publish","rulesVersion","royal-monthly-v2")));
+        assertThrows(IOException.class,()->new Request(Op.MONTHLY_APPEAL,month,TOKEN,object("fixtureId","G1-R1-B1","reason","short")));
+        assertThrows(IOException.class,()->Op.named("staff.monthly"));
+        assertThrows(IOException.class,()->new Request(Op.MONTHLY_OWN,month,null,null));
+    }
     @Test public void strictTransportBoundary() throws Exception {
         assertThrows(IllegalStateException.class,NativeHttps::new);
         assertThrows(IOException.class,()->new Request(Op.EVENTS,ID+"?x",TOKEN,null));

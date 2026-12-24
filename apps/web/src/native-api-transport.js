@@ -4,7 +4,10 @@
 // same operation allowlist and redact credential-bearing auth responses.
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const gameRoute=/^\/games\/([a-f0-9-]{36})(?:\/(players|moves|clock\/press|resign|report))?$/i;
+const monthPattern=/^(?:202[6-9]|20[3-9][0-9])-(?:0[1-9]|1[0-2])$/;
+const fixturePattern=/^(?:G(?:[1-9]|10)-R[1-9]-B[1-5]|K[1-4]-[1-8]-G(?:[1-9][0-9]{0,2}|1000)|T(?:group-(?:[1-9]|10)-(?:first|second)|best-runners-up)-G[1-9][0-9]{0,2})$/;
 const staticRoutes=new Map([
+ ['GET /competitions/monthly','monthly.current'],
  ['POST /auth/login','auth.login'],['POST /auth/register','auth.register'],
  ['POST /auth/logout','auth.logout'],['POST /auth/logout-all','auth.logoutAll'],
  ['POST /auth/password/change','auth.changePassword'],
@@ -46,6 +49,13 @@ function operationFor(path,method){
   if(limit<1||limit>50||offset<0||offset>10000)throw new TypeError('Invalid leaderboard pagination');
   return {operation:'account.leaderboard',params:{limit,offset}};
  }
+ const monthly=/^\/(me\/)?competitions\/monthly\/([^/]+)(?:\/(standings|ready|appeal))?$/.exec(path);
+ if(monthly&&monthPattern.test(monthly[2])){
+  const [,own,month,action]=monthly;
+  const op=own?(method==='GET'&&!action?'monthly.own':method==='POST'?(!action?'monthly.act':action==='ready'?'monthly.ready':action==='appeal'?'monthly.appeal':null):null):
+   method==='GET'?(!action?'monthly.view':action==='standings'?'monthly.standings':null):null;
+  if(op)return {operation:op,params:{month}};
+ }
  const game=gameRoute.exec(path);
  if(game&&uuid.test(game[1])){
   const action=game[2],op=method==='GET'&&!action?'games.snapshot':method==='GET'&&action==='players'?'games.players':method==='POST'?({'moves':'games.move','clock/press':'games.pressClock','resign':'games.resign','report':'games.report'})[action]:undefined;
@@ -84,6 +94,14 @@ function prepare(path,{method='GET',headers,body,timeoutMs=10000}={}){
    if(!object(payload))throw new TypeError('JSON object required');
   }
   if(emptyBodies.has(mapping.operation)&&Object.keys(payload).length!==0)throw new TypeError('Expected empty JSON object');
+  if(mapping.operation.startsWith('monthly.')){
+   const keys=Object.keys(payload).sort().join(',');
+   const validFixture=typeof payload.fixtureId==='string'&&fixturePattern.test(payload.fixtureId);
+   const valid=mapping.operation==='monthly.act'?keys==='action,rulesVersion'&&['register','check-in','withdraw'].includes(payload.action)&&['royal-monthly-v1','royal-monthly-v2'].includes(payload.rulesVersion):
+    mapping.operation==='monthly.ready'?keys==='fixtureId'&&validFixture:
+    mapping.operation==='monthly.appeal'&&keys==='fixtureId,reason'&&validFixture&&typeof payload.reason==='string'&&payload.reason.trim().length>=12&&payload.reason.length<=500;
+   if(!valid)throw new TypeError('Invalid tournament operation');
+  }
  }
  return {...mapping,body:payload,deadlineMs:Math.ceil(timeoutMs)};
 }
