@@ -40,11 +40,10 @@ export function deadline(view,fixture,now){
   const target=Date.parse(view[phase[1]]);
   return Number.isFinite(target)?{label:phase[0],target}:null;
  }
- if(view.phase!=='scheduled'||!fixture||fixture.gameState||fixture.reviewedResult)return null;
+ if(view.phase!=='scheduled'||!fixture||['active','finished'].includes(fixture.gameState)||fixture.reviewedResult)return null;
  const scheduled=Date.parse(fixture.scheduledAt);
  if(!Number.isFinite(scheduled))return null;
  if(now>=scheduled&&fixture.readyAllowed&&!fixture.myReady)return {label:'Readiness window closes in',target:scheduled+300000};
- if(now>scheduled)return null;
  return {label:'Scheduled start in',target:scheduled};
 }
 export function countdownText(ms){
@@ -81,14 +80,15 @@ export function createMonthlyExperience({t,language,time}){
   $('monthly-countdown-value').textContent='';$('monthly-countdown-label').textContent='';
   $('monthly-schedule-summary').textContent='';$('monthly-progress-label').textContent='';
  }
- function sync(view){clock=serverClock(view?.serverNow,performance.now());}
+ function sync(view,receivedAt=performance.now()){clock=serverClock(view?.serverNow,receivedAt);}
+ function now(){return clock?.(performance.now())??null;}
  function tick(){
-  const now=clock?.(performance.now());
-  const d=current&&now!=null?deadline(current.view,current.next,now):null;
+  const currentTime=now();
+  const d=current&&currentTime!=null?deadline(current.view,current.next,currentTime):null;
   countdown.hidden=!d;if(!d)return;
-  const remaining=countdownText(d.target-now);
+  const remaining=countdownText(d.target-currentTime);
   $('monthly-countdown-label').textContent=t(d.label);
-  $('monthly-countdown-value').textContent=d.target<=now?t('Awaiting server confirmation'):(remaining.days?t('{0} days',remaining.days)+' · ':'')+remaining.time;
+  $('monthly-countdown-value').textContent=d.target<=currentTime?t('Awaiting server confirmation'):(remaining.days?t('{0} days',remaining.days)+' · ':'')+remaining.time;
  }
  function render(view,standings){
   if(!view){clear();return;}
@@ -150,5 +150,5 @@ export function createMonthlyExperience({t,language,time}){
   }
   tick();
  }
- return {render,sync,tick,clear};
+ return {render,sync,tick,clear,now};
 }

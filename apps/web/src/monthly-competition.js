@@ -20,6 +20,7 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
  if(!enabled)return {setAccount(){},open(){}};
  const dialog=$('monthly-dialog'),trigger=$('monthly-open'),primary=$('monthly-primary'),secondary=$('monthly-withdraw');
  let user=null,month=null,view=null,standings=null,epoch=0,loading=false,busy=false,agreed=false,error='',group=null,appealId=null;
+ let bracketKey='',tableKey='';
  const experience=createMonthlyExperience({t,language:()=>language,time});
  const path=()=>'/competitions/monthly/'+month;
  const own=()=>'/me'+path();
@@ -32,7 +33,14 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
   primary.hidden=true;secondary.hidden=true;$('monthly-consent-wrap').hidden=true;
   $('monthly-fixture').hidden=true;$('monthly-standings').hidden=true;$('monthly-qualifiers').hidden=true;
   for(const id of ['monthly-champion','monthly-bracket','monthly-appeal','monthly-season','monthly-history','monthly-playoffs'])$(id).hidden=true;
-  if(!view){$('monthly-registration-date').textContent='';$('monthly-first-date').textContent='';experience.clear();return;}
+  if(!view){
+   // Hidden DOM is not an account cache. Drop the previous player's data
+   // when a dialog closes or an account changes.
+   for(const id of ['monthly-registration-date','monthly-first-date','monthly-opponent','monthly-round','monthly-time','monthly-fixture-status','monthly-appeal-fixture','monthly-champion-name','monthly-champion-month','monthly-reviewed','monthly-bracket-status','monthly-season-id','monthly-registered','monthly-checked','monthly-rank'])$(id).textContent='';
+   for(const id of ['monthly-table-body','monthly-group','monthly-bracket-rounds','monthly-qualified-list','monthly-playoffs-list','monthly-history-list','monthly-season-list','monthly-appeal-select'])$(id).replaceChildren();
+   $('monthly-appeal').open=false;$('monthly-appeal-reason').value='';appealId=null;
+   bracketKey=tableKey='';experience.clear();return;
+  }
   if(view.champion){$('monthly-champion').hidden=false;$('monthly-champion-name').textContent=view.champion.name;$('monthly-champion-month').textContent=monthTitle(view.champion.month);}
   if(view.history?.length){$('monthly-history').hidden=false;$('monthly-history-list').replaceChildren(...view.history.map(p=>node('li',monthTitle(p.month)+' · '+p.name)));}
   if(view.leaderboard?.length){$('monthly-season').hidden=false;$('monthly-season-id').textContent=view.season;$('monthly-season-list').replaceChildren(...view.leaderboard.slice(0,25).map(p=>node('li',p.rank+'. '+p.name+' — '+p.points)));}
@@ -53,6 +61,9 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
   if(standings?.bracket?.rounds?.length){
    const bracket=standings.bracket;$('monthly-bracket').hidden=false;$('monthly-phase').textContent=t(bracket.status==='published'?'Championship complete':'Knockout stage');
    $('monthly-bracket-status').textContent=t(bracket.status==='published'?'Champion: {0}':bracket.status==='final-review'?'Final result under review':'Knockout bracket',bracket.champion||'');
+   const key=JSON.stringify([language,bracket.rounds]);
+   if(key!==bracketKey){
+   bracketKey=key;
    const columns=[];for(let round=1;round<=4;round++){
     const matches=bracket.rounds.filter(p=>p.round===round).sort((a,b)=>a.slot-b.slot);
     const column=node('section','','monthly-bracket-column');column.append(node('h4',t(stageNames[round-1])),node('p',t('{0} of {1} series decided',matches.filter(p=>p.winnerSeat).length,2**(4-round)),'monthly-series-count'));
@@ -70,7 +81,8 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
     }columns.push(column);
    }
    $('monthly-bracket-rounds').replaceChildren(...columns);
-  }
+   }
+  }else{bracketKey='';$('monthly-bracket-rounds').replaceChildren();}
   $('monthly-registered').textContent=String(view.registered);
   $('monthly-checked').textContent=String(view.checkedIn);
   $('monthly-capacity').textContent=String(view.capacity);
@@ -108,7 +120,7 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
      else if(next.readyAllowed){
       if(!next.myReady){note='Confirm readiness before the match';button('Ready to play',()=>void change('ready',next.id));}
       else note=next.opponentReady?'Both players ready. Waiting for server start.':'Waiting for opponent readiness';
-     }else if(Date.now()>Date.parse(next.scheduledAt)+300000)note='Awaiting organizer review';
+     }else if(experience.now()!==null&&experience.now()>Date.parse(next.scheduledAt)+300000)note='Awaiting organizer review';
      $('monthly-fixture-status').textContent=t(note);
     }else if(entry.withdrawn)$('monthly-status').textContent=t(error||'Withdrawn from the championship');
     else $('monthly-status').textContent=t(error||(standings?.bracket?.status==='published'?'Championship complete':standings?.bracket?.status==='final-review'?'Final result under review':'Group matches reviewed. Await qualification.'));
@@ -117,14 +129,21 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
     $('monthly-standings').hidden=false;
     $('monthly-reviewed').textContent=t('{0} of {1} matches reviewed',standings.settled,standings.total);
     const select=$('monthly-group');
-    if(!select.options.length)for(const g of standings.groups){const option=node('option',t('Group {0}',g.id));option.value=String(g.id);select.append(option);}
-    for(const opt of select.options)opt.textContent=t('Group {0}',opt.value);
-    const selected=group??entry?.group??standings.groups[0]?.id;select.value=String(selected);
-    const body=$('monthly-table-body');body.replaceChildren();
-    for(const p of standings.groups.find(g=>g.id===Number(select.value))?.players||[]){
-     const row=document.createElement('tr');
-     for(const [i,v] of [p.rank,p.name,p.played,p.points,p.sonnebornBerger].entries()){const cell=node(i===1?'th':'td',String(v));if(i===1){cell.scope='row';cell.dir='auto';}row.append(cell);}
-     body.append(row);
+    const groups=standings.groups.map(g=>String(g.id));
+    if(JSON.stringify([...select.options].map(o=>o.value))!==JSON.stringify(groups)){
+     select.replaceChildren(...groups.map(id=>{const option=node('option',t('Group {0}',id));option.value=id;return option;}));
+    }
+    for(const opt of select.options){const label=t('Group {0}',opt.value);if(opt.textContent!==label)opt.textContent=label;}
+    const preferred=String(group??entry?.group??groups[0]);select.value=groups.includes(preferred)?preferred:groups[0]??'';
+    const players=standings.groups.find(g=>g.id===Number(select.value))?.players||[];
+    const key=JSON.stringify([select.value,players]);
+    if(key!==tableKey){
+     tableKey=key;const body=$('monthly-table-body');
+     body.replaceChildren(...players.map(p=>{
+      const row=document.createElement('tr');
+      for(const [i,v] of [p.rank,p.name,p.played,p.points,p.sonnebornBerger].entries()){const cell=node(i===1?'th':'td',String(v));if(i===1){cell.scope='row';cell.dir='auto';}row.append(cell);}
+      return row;
+     }));
     }
     if(standings.qualification?.status==='qualified'&&!standings.bracket?.rounds?.length){
      $('monthly-qualifiers').hidden=false;
@@ -144,22 +163,23 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
  }
  async function refresh(){
   if(loading||busy||!dialog.open||(nativeTransportSelected&&!user))return;
-  const captured=epoch;loading=true;paint();
+  const captured=epoch;loading=true;
+  if(view){primary.disabled=true;secondary.disabled=true;$('monthly-appeal-submit').disabled=true;}else paint();
   try{
    if(!month){const data=await request('/competitions/monthly');if(captured!==epoch)return;month=monthPattern.test(data.month||'')?data.month:null;}
    if(!month){view=null;standings=null;error='';return;}
-   const next=await request(user?own():path());
+   const next=await request(user?own():path()),receivedAt=performance.now();
    if(captured!==epoch||!dialog.open)return;
-   view=next;experience.sync(next);error='';
-   if(next.phase==='scheduled'){
-    const table=await request(path()+'/standings');
-    if(captured===epoch&&dialog.open)standings=table;
-   }else standings=null;
+   // Publish a coherent pair of view/standings; if a read fails retain
+   // the previous snapshot with an explicit error and disabled mutations.
+   const table=next.phase==='scheduled'?await request(path()+'/standings'):null;
+   if(captured!==epoch||!dialog.open)return;
+   view=next;standings=table;experience.sync(next,receivedAt);error='';
   }catch{if(captured===epoch)error='Tournament unavailable. Try again.';}
   finally{if(captured===epoch){loading=false;paint();}}
  }
  async function change(action,id,reason){
-  if(!user||!month||busy||loading||!dialog.open)return;
+  if(!user||!month||!view||busy||loading||error||!dialog.open)return;
   const captured=epoch;busy=true;error='';paint();
   try{
    const next=await (action==='ready'?request(own()+'/ready',{fixtureId:id}):action==='appeal'?request(own()+'/appeal',{fixtureId:id,reason}):request(own(),{action,rulesVersion:view.rulesVersion}));
@@ -176,7 +196,7 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
  $('monthly-consent').onchange=e=>{agreed=e.target.checked;paint();};
  $('monthly-group').onchange=e=>{group=Number(e.target.value);paint();};
  dialog.addEventListener('close',()=>{epoch++;loading=false;busy=false;view=null;standings=null;error='';group=null;agreed=false;appealId=null;$('monthly-appeal-reason').value='';paint();if(trigger.hidden)void discover();});
- window.addEventListener('arena:language',paint);
+ window.addEventListener('arena:language',()=>{if(dialog.open)paint();});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(dialog.open)void refresh();else if(trigger.hidden&&user)void discover();}});
  setInterval(()=>{if(dialog.open&&!document.hidden)void refresh();},5000);
  setInterval(()=>{if(dialog.open&&!document.hidden)experience.tick();},1000);

@@ -99,3 +99,60 @@ test('knockout bracket, reigning champion, season and appeal are responsive and 
  await expect(page.locator('#monthly-bracket h3')).toHaveText('جدول الأدوار الإقصائية');
  expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
 });
+
+test('tournament journey, match schedule, selectable appeals and published champion remain stable on mobile',async({page})=>{
+ const month='2030-01',pub='/api/v1/competitions/monthly/'+month,ownPath='/api/v1/me/competitions/monthly/'+month;
+ const me={id:randomUUID(),username:'JourneyPlayer',email:'journey@example.test',emailVerified:true,avatar:null,createdAt:new Date().toISOString()};
+ // Deliberately keep local wall time different from the server sample.
+ const at=Date.parse('2030-01-11T17:00:00Z'),scheduledAt=new Date(at+180000).toISOString();
+ let reads=0,published=false,submitted=null,appealed=false;
+ const reviewed=(id,round,opponent)=>({id,round,scheduledAt,timeControl:'15+10',color:'white',opponent,gameState:'finished',gameResult:'1-0',reviewedResult:'1-0',appealAllowed:!appealed||round===1,appealStatus:appealed&&round===2?'pending':null});
+ const own=()=>({month,serverNow:new Date(at).toISOString(),rulesVersion:'royal-monthly-v2',phase:'scheduled',season:'2030-Q1',capacity:100,registered:100,checkedIn:100,selected:100,rank:'gold',eligible:true,registrationClosesAt:new Date(at-3600000).toISOString(),firstRoundAt:scheduledAt,
+ entry:{registered:true,checkedIn:true,selected:true,group:1},
+ champion:{name:'Previous champion',month:'2029-12'},history:[{name:'Previous champion',month:'2029-12'}],
+ fixtures:[reviewed('G1-R1-B1',1,'First opponent'),reviewed('G1-R2-B1',2,'Second <b>opponent</b>'),{id:'G1-R3-B1',round:3,scheduledAt,timeControl:'15+10',color:'black',opponent:'Next opponent',readyAllowed:false,myReady:false,opponentReady:false,gameState:null,reviewedResult:null}]});
+ await page.route('**/api/v1/me',r=>r.fulfill({json:me}));
+ await page.route('**/api/v1/competitions/monthly',r=>r.fulfill({json:{month}}));
+ await page.route('**'+ownPath,r=>{reads++;return r.fulfill({json:own()});});
+ await page.route('**'+ownPath+'/appeal',r=>{submitted=r.request().postDataJSON();appealed=true;return r.fulfill({json:own()});});
+ await page.route('**/api/v1/games/open',r=>r.fulfill({json:[]}));
+ await page.route('**'+pub+'/standings',r=>r.fulfill({json:{settled:450,total:450,complete:true,groups:[{id:1,players:[{name:'JourneyPlayer',rank:1,played:9,points:9,sonnebornBerger:30}]}],qualification:{status:'qualified',players:[]},bracket:{status:published?'published':'final-review',champion:published?'Official <b>champion</b>':null,rounds:[{id:'K4-1',round:4,slot:1,first:'JourneyPlayer',second:'Other player',firstScore:2,secondScore:0,winnerSeat:'first',status:'decided'}]}}}));
+ await page.setViewportSize({width:390,height:844});
+ await page.goto('/');await page.locator('#monthly-open').click();
+ const dialog=page.locator('#monthly-dialog');
+ await expect(page.locator('#monthly-stages li')).toHaveCount(6);
+ await expect(page.locator('#monthly-stages [aria-current=step]')).toContainText('Knockout stage');
+ await expect(page.locator('#monthly-publication')).toBeHidden();
+ await expect(page.locator('#monthly-countdown')).toBeVisible();
+ await expect(page.locator('#monthly-countdown-value')).toHaveText(/^00:0[23]:[0-5][0-9]$/);
+ await expect(page.locator('#monthly-primary')).toBeHidden(); // Countdown cannot open readiness.
+ await expect(page.locator('#monthly-progress')).toHaveJSProperty('value',450);
+ await dialog.getByRole('button',{name:'My matches',exact:true}).click();
+ await expect(page.locator('#monthly-schedule')).toBeFocused();
+ await expect(page.locator('#monthly-schedule-list li')).toHaveCount(3);
+ await expect(page.locator('#monthly-schedule-list .monthly-next')).toContainText('Next opponent');
+ await expect(page.locator('#monthly-schedule-list b')).toHaveCount(0);
+ await page.locator('#monthly-appeal > summary').click();
+ await page.locator('#monthly-appeal-select').selectOption('G1-R2-B1');
+ await page.locator('#monthly-appeal-reason').fill('Keep my appeal draft during refresh.');
+ const before=reads;await expect.poll(()=>reads,{timeout:12000}).toBeGreaterThan(before);
+ await expect(page.locator('#monthly-appeal-select')).toHaveValue('G1-R2-B1');
+ await expect(page.locator('#monthly-appeal-reason')).toHaveValue('Keep my appeal draft during refresh.');
+ await page.locator('#monthly-appeal-submit').click();
+ await expect.poll(()=>submitted).toEqual({fixtureId:'G1-R2-B1',reason:'Keep my appeal draft during refresh.'});
+ await expect(page.locator('#monthly-schedule-list')).toContainText('Appeal pending review');
+ published=true;
+ await expect(page.locator('#monthly-publication-name')).toHaveText('Official <b>champion</b>',{timeout:15000});
+ await expect(page.locator('#monthly-publication-name b')).toHaveCount(0);
+ await expect(page.locator('#monthly-stages [aria-current=step]')).toContainText('Champion');
+ await page.emulateMedia({reducedMotion:'reduce'});
+ expect(await page.locator('.monthly-trophy').evaluate(el=>getComputedStyle(el).animationName)).toBe('none');
+ await dialog.press('Escape');await page.locator('#language-switch').click();
+ await page.setViewportSize({width:844,height:390});await page.locator('#monthly-open').click();
+ await expect(page.locator('#monthly-schedule h3')).toHaveText('مبارياتي');
+ await expect(page.locator('#monthly-stages [aria-current=step]')).toContainText('البطل');
+ expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().height<=innerHeight)).toBe(true);
+ await dialog.press('Escape');
+ await expect(page.locator('#monthly-schedule-list li')).toHaveCount(0);
+ await expect(page.locator('#monthly-publication-name')).toHaveText('');
+});
