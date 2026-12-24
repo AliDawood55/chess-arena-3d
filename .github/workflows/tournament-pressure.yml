@@ -1,0 +1,60 @@
+name: Tournament and multiplayer pressure profile
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      players:
+        description: Synthetic players (100 tournament participants; 1000 also adds 450 private rooms)
+        required: true
+        default: '100'
+        type: choice
+        options: ['100', '1000']
+permissions:
+  contents: read
+jobs:
+  pressure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: arena
+          POSTGRES_PASSWORD: arena_pressure_ci_only
+          POSTGRES_DB: arena
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arena -d arena"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://arena:arena_pressure_ci_only@127.0.0.1:5432/arena
+      APP_ORIGIN: http://127.0.0.1:5173
+      NODE_ENV: test
+      ARENA_DISPOSABLE_LOAD: '1'
+      ARENA_LOAD_PLAYERS: ${{ inputs.players || '100' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run db:migrate
+      - run: npm run build --workspace=@arena/api
+      - name: Exercise real tournament and private rooms across replicas
+        run: |
+          export ARENA_LOAD_REPORT="$RUNNER_TEMP/tournament-pressure.json"
+          node tests/load/tournament-pressure.mjs
+          {
+            echo '### Tournament pressure profile'
+            echo '~~~json'
+            cat "$ARENA_LOAD_REPORT"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tournament-pressure-${{ env.ARENA_LOAD_PLAYERS }}
+          path: ${{ runner.temp }}/tournament-pressure.json
+          if-no-files-found: error
+          retention-days: 14

@@ -107,6 +107,8 @@ test('three independent replicas share authoritative state, admission budgets an
   for(const response of writes){assert.equal(response.status,200);assert.equal((await response.json()).moves.length,1);}
   assert.deepEqual(await events.next(),{event:'changed',data:{version:2}});
   const notifyElapsedMs=Number((performance.now()-notificationStarted).toFixed(2));
+  // A spurious wake-up is not an authoritative game version.
+  await pool.query("SELECT pg_notify('arena_game_version_v1',$1)",[game.id+':10001']);
   const competing=await Promise.all(['e5','e6'].map((to,i)=>request(replicas[i],path+'/moves',{cookie:b.cookie,body:{from:'e7',to,expectedVersion:2,clientMoveId:randomUUID()}})));
   assert.deepEqual(competing.map(r=>r.status).sort(),[200,409]);
   const state=await (await request(replicas[2],path,{cookie:a.cookie})).json();
@@ -150,6 +152,36 @@ test('three independent replicas share authoritative state, admission budgets an
   assert.deepEqual(await recoveredEvents.next(),{event:'changed',data:{version:4}});await recoveredEvents.close();
   const progress=await (await request(replicas[1],'/me/progression',{cookie:a.cookie})).json();
   assert.equal(progress.casual.wins,1);assert.equal(progress.rewards.xp,0);
+  // Repetition depends on the complete move history, even when a warm
+  // replay cache alternates between replicas and one response is lost.
+  const repeat=await (await request(replicas[1],'/games',{cookie:a.cookie,body:{timeControl:'untimed'}})).json();
+  const repeatPath='/games/'+repeat.game.id;
+  assert.equal((await request(replicas[2],'/invitations/redeem',{cookie:b.cookie,body:{token:repeat.invitation.token}})).status,200);
+  const cycle=[['g1','f3'],['g8','f6'],['f3','g1'],['f6','g8']];
+  const moves=[...cycle,...cycle];let repeatVersion=1;
+  const disconnected=await subscribe(replicas[1],repeatPath,a.cookie);await disconnected.close();
+  for(let i=0;i<moves.length;i++){
+   const [from,to]=moves[i],cookie=i%2?b.cookie:a.cookie;
+   const payload={from,to,expectedVersion:repeatVersion,clientMoveId:randomUUID()};
+   const response=await request(replicas[1+i%2],repeatPath+'/moves',{cookie,body:payload});
+   assert.equal(response.status,200);const next=await response.json();repeatVersion++;
+   assert.equal(next.version,repeatVersion);assert.equal(next.moves.length,i+1);
+   if(i===2){
+    // Treat the first result as lost. Repeat the identical mutation against
+    // the other replica and prove that the committed move is not duplicated.
+    const retry=await request(replicas[2],repeatPath+'/moves',{cookie,body:payload});
+    assert.equal(retry.status,200);const same=await retry.json();
+    assert.equal(same.version,repeatVersion);assert.equal(same.moves.length,i+1);
+   }
+   if(i===3){
+    const back=await subscribe(replicas[2],repeatPath,a.cookie);
+    const recovered=await (await request(replicas[2],repeatPath,{cookie:a.cookie,version:1})).json();
+    assert.equal(recovered.version,repeatVersion);assert.equal(recovered.moves.length,4);await back.close();
+   }
+   if(i<moves.length-1)assert.equal(next.state,'active');
+   else{assert.equal(next.state,'finished');assert.equal(next.result,'1/2-1/2');assert.equal(next.reason,'draw');}
+  }
+  assert.equal(Number((await pool.query('SELECT count(*) FROM game_moves WHERE game_id=$1',[repeat.game.id])).rows[0].count),8);
   // The handoff state is shared across surviving replicas as well.
   const manual=await (await request(replicas[1],'/games',{cookie:a.cookie,body:{timeControl:'5+0',clockMode:'manual'}})).json();
   const manualPath='/games/'+manual.game.id;

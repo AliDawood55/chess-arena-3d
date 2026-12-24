@@ -30,15 +30,15 @@ export class GameEvents implements OnModuleDestroy {
  private async authorize(hash:string,id:string,native=false){
   // Same hashed, unexpired session contract as Accounts.me. A single read
   // also rechecks membership, without touching presence or game clocks.
-  const {rows}=await this.db.pool.query<{user_id:string;member:boolean}>(`
-    SELECT s.user_id, EXISTS(
-      SELECT 1 FROM games g WHERE g.id=$2 AND (g.white_id=s.user_id OR g.black_id=s.user_id) ${native?"AND g.competition<>'tournament'":''}
-    ) AS member FROM ${native?'mobile_sessions':'sessions'} s WHERE ${native?'s.access_hash=$1 AND s.access_expires_at>clock_timestamp() AND s.idle_expires_at>clock_timestamp() AND s.absolute_expires_at>clock_timestamp()':'s.token_hash=$1 AND s.expires_at>now()'}
+  const {rows}=await this.db.pool.query<{user_id:string;version:number|null}>(`
+    SELECT s.user_id, (
+      SELECT g.version FROM games g WHERE g.id=$2 AND (g.white_id=s.user_id OR g.black_id=s.user_id) ${native?"AND g.competition<>'tournament'":''}
+     ) AS version FROM ${native?'mobile_sessions':'sessions'} s WHERE ${native?'s.access_hash=$1 AND s.access_expires_at>clock_timestamp() AND s.idle_expires_at>clock_timestamp() AND s.absolute_expires_at>clock_timestamp()':'s.token_hash=$1 AND s.expires_at>now()'}
   `,[hash,id]);
   const row=rows[0];
   if(!row)throw new UnauthorizedException('Sign in first');
-  if(!row.member)throw new NotFoundException('Game not found');
-  return row.user_id;
+  if(row.version===null)throw new NotFoundException('Game not found');
+  return {userId:row.user_id,version:row.version};
  }
 
  private lost(client:Client){
@@ -96,7 +96,7 @@ export class GameEvents implements OnModuleDestroy {
   if(native?(req.headers.cookie!==undefined||req.headers.origin!==undefined||req.headers['sec-fetch-site']!==undefined||!proof):!proof||!/^[a-f0-9]{64}$/.test(proof))throw new UnauthorizedException('Sign in first');
   const hash=createHash('sha256').update(proof!).digest('hex');
   if(this.stopping||this.subscriptions.size>=this.limit)throw new ServiceUnavailableException('Live updates busy');
-  const userId=await this.authorize(hash,id,native);
+  const {userId}=await this.authorize(hash,id,native);
   if(this.settings.sharedLimits&&!await consume(this.db,'game-events:'+userId,24,60))throw new HttpException('Live updates rate limit',429);
   if(res.destroyed||res.writableEnded)return;
   // Check again after asynchronous authorization. Reservations include
@@ -104,7 +104,7 @@ export class GameEvents implements OnModuleDestroy {
   if(this.stopping||this.subscriptions.size>=this.limit)throw new ServiceUnavailableException('Live updates busy');
   if([...this.subscriptions].filter(sub=>sub.userId===userId).length>=2)throw new HttpException('Too many live streams',429);
 
-  let closed=false,started=false,checking=false,heartbeat=false,pendingVersion:number|null=null;
+  let closed=false,started=false,checking=false,heartbeat=false,pendingVersion:number|null=null,lastSentVersion=-1;
   let timer:ReturnType<typeof setInterval>|undefined;
   const close=()=>{
    if(closed)return;closed=true;
@@ -124,19 +124,27 @@ export class GameEvents implements OnModuleDestroy {
    checking=true;
    try{
     while(!closed&&(pendingVersion!==null||heartbeat)){
-     const version=pendingVersion;pendingVersion=null;heartbeat=false;
-     // A revoked/expired session or removed membership must not receive
-     // the next notification. Revalidate on heartbeats even while idle.
-     if(await this.authorize(hash,id,native)!==userId){close();return;}
+     const wasHeartbeat=heartbeat;pendingVersion=null;heartbeat=false;
+     // NOTIFY is an advisory wake-up, not an authoritative version.
+     // The existing authorization query also reads the committed version.
+     // Heartbeats therefore repair a missing hint without another query.
+     const current=await this.authorize(hash,id,native);
+     if(current.userId!==userId){close();return;}
      if(closed)return;
-     if(version!==null){if(send('event: changed\ndata: '+JSON.stringify({version})+'\n\n'))this.sentCount++;}
-     else send(': heartbeat\n\n');
+     if(current.version>lastSentVersion){
+      if(send('event: changed\ndata: '+JSON.stringify({version:current.version})+'\n\n')){
+       lastSentVersion=current.version;this.sentCount++;
+      }
+     }else if(current.version<lastSentVersion){
+      // Database history must never regress within a subscription.
+      close();return;
+     }else if(wasHeartbeat)send(': heartbeat\n\n');
     }
    }catch{close();}
    finally{checking=false;}
   };
   const sub:Subscription={gameId:id,userId,notify:version=>{
-   if(closed)return;
+   if(closed||version<=lastSentVersion)return;
    pendingVersion=Math.max(pendingVersion??-1,version);
    void drain();
   },close};
@@ -147,7 +155,9 @@ export class GameEvents implements OnModuleDestroy {
    if(res.destroyed||res.writableEnded){close();return;}
    if(closed||this.stopping||!this.listener)throw new ServiceUnavailableException('Live updates unavailable');
    // Recheck authorization after possibly waiting for a shared listener.
-   if(await this.authorize(hash,id,native)!==userId)throw new UnauthorizedException('Sign in first');
+   const baseline=await this.authorize(hash,id,native);
+   if(baseline.userId!==userId)throw new UnauthorizedException('Sign in first');
+   lastSentVersion=baseline.version;
    if(res.destroyed||res.writableEnded){close();return;}
    if(closed||this.stopping||!this.listener)throw new ServiceUnavailableException('Live updates unavailable');
    res.status(200).set({'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'});
