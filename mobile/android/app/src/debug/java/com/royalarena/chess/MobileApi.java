@@ -180,7 +180,7 @@ final class MobileApi implements NativeSession.Exchange {
             case SELECT -> {keys(o,"boardId");check(text(o,"boardId").matches("[a-z-]{1,64}"));}
             case MONTHLY_ACT -> {keys(o,"action","rulesVersion");check(text(o,"action").matches("register|check-in|withdraw") && text(o,"rulesVersion").matches("royal-monthly-v[12]"));}
             case MONTHLY_READY -> {keys(o,"fixtureId");check(fixture(text(o,"fixtureId")));}
-            case MONTHLY_APPEAL -> {keys(o,"fixtureId","reason");String reason=text(o,"reason");check(fixture(text(o,"fixtureId")) && reason.strip().length()>=12 && reason.length()<=500);}
+            case MONTHLY_APPEAL -> {keys(o,"fixtureId","reason");String reason=text(o,"reason");check(fixture(text(o,"fixtureId")) && reason.trim().length()>=12 && reason.length()<=500);}
             case REPORT -> {keys(o,"reason");check(text(o,"reason").matches("engine_assistance|rating_manipulation|other_fair_play"));}
             case AVATAR -> {
                 keys(o,"avatar");

@@ -159,3 +159,25 @@ test('credential values under unrelated keys, in arrays and error text are rejec
  const error=fixture(()=>json({message:'Game changed; refresh snapshot',extra:'internal'},409));
  assert.deepEqual(await (await error.transport.request('/games/'+gameId+'/moves',post({}))).json(),{message:'Game changed; refresh snapshot'});
 });
+
+test('monthly participant operations are bounded and no staff action reaches the native bridge',async()=>{
+ const x=fixture(),month='2030-01',pub='/competitions/monthly/'+month,own='/me'+pub,fixtureId='G10-R9-B5';
+ const allowed=[
+  ['/competitions/monthly',{},'monthly.current'],[pub,{},'monthly.view'],[pub+'/standings',{},'monthly.standings'],
+  [own,{},'monthly.own'],[own,post({action:'register',rulesVersion:'royal-monthly-v2'}),'monthly.act'],
+  [own+'/ready',post({fixtureId}),'monthly.ready'],[own+'/appeal',post({fixtureId:'Tgroup-10-first-G3',reason:'Please review this result.'}),'monthly.appeal']
+ ];
+ for(const [path,options,operation] of allowed){
+  assert.ok((await x.transport.request(path,options)).ok);
+  assert.equal(x.requests.at(-1).operation,operation);
+  assert.deepEqual(x.requests.at(-1).params,operation==='monthly.current'?{}:{month});
+ }
+ for(const path of ['/staff/monthly',pub+'/ready',own+'/standings',own+'/ready?x=1','/competitions/monthly/2025-01','/competitions/monthly/2030-13','/competitions/monthly/../me']){
+  assert.equal((await x.transport.request(path)).status,503);
+ }
+ for(const [path,body] of [[own,{action:'publish',rulesVersion:'royal-monthly-v2'}],[own,{action:'register',rulesVersion:'invalid'}],[own+'/ready',{fixtureId:'../games'}],[own+'/ready',{fixtureId,userId:gameId}],[own+'/appeal',{fixtureId,reason:'short'}]]){
+  assert.throws(()=>x.transport.request(path,post(body)),TypeError);
+ }
+ assert.throws(()=>x.transport.request(pub,{headers:{'X-Game-Version':'1'}}),TypeError);
+ assert.equal(x.requests.length,7);x.transport.close();
+});

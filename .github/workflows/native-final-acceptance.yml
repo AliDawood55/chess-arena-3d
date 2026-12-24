@@ -1,7 +1,16 @@
 name: Final native platform acceptance
 on:
   push:
-    branches: [feature/mobile-final-acceptance]
+    branches: [feature/mobile-final-acceptance, feature/native-tournament]
+  pull_request:
+    paths:
+      - 'mobile/android/**'
+      - 'mobile/ios/**'
+      - 'apps/api/src/mobile-*.ts'
+      - 'apps/api/test/mobile-monthly-http.test.mjs'
+      - 'apps/web/src/native-*.js'
+      - 'apps/web/src/monthly-competition.js'
+      - '.github/workflows/native-final-acceptance.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -48,6 +57,8 @@ jobs:
       - run: npm run build --workspace=@arena/api
       - run: npm run db:migrate
       - run: node --test tests/integration/native-contract.test.mjs
+      - name: Verify isolated native tournament HTTP and web interoperability
+        run: node --test apps/api/test/mobile-monthly-http.test.mjs
       - run: npm run build:native --workspace=@arena/web
       - run: npm run build:native-test --workspace=@arena/web
       - run: npm run build:native-bridge-test --workspace=@arena/web

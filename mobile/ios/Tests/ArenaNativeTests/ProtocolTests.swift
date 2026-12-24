@@ -61,7 +61,7 @@ private actor Fixture: WireTransport {
 final class ProtocolTests: XCTestCase {
     func testBridgeContract() throws {
         let names=Route.allCases.compactMap { $0.operation }
-        XCTAssertEqual(Set(names).count,30)
+        XCTAssertEqual(Set(names).count,37)
         XCTAssertNil(Route.refresh.operation)
         XCTAssertEqual(Route.deleteAccount.success,204)
         XCTAssertEqual(Route.report.success,202)
@@ -74,6 +74,23 @@ final class ProtocolTests: XCTestCase {
         XCTAssertThrowsError(try WireRequest(.deleteAccount,bearer:access,fields:["confirm":"DELETE"]))
         let known=try WireRequest(.snapshot,id:sampleID,bearer:access,params:["knownVersion":0])
         XCTAssertEqual(known.knownVersion,0)
+    }
+
+    func testMonthlyParticipantRoutes() throws {
+        let access="ma_"+part, month="2030-01"
+        XCTAssertEqual(try WireRequest(.monthlyCurrent,bearer:access).path,"/api/v1/mobile/competitions/monthly")
+        XCTAssertEqual(try WireRequest(.monthlyStandings,id:month,bearer:access).path,"/api/v1/mobile/competitions/monthly/"+month+"/standings")
+        XCTAssertEqual(try WireRequest(.monthlyReady,id:month,bearer:access,fields:["fixtureId":"G10-R9-B5"]).path,"/api/v1/mobile/me/competitions/monthly/"+month+"/ready")
+        _ = try WireRequest(.monthlyAct,id:month,bearer:access,fields:["action":"register","rulesVersion":"royal-monthly-v2"])
+        _ = try WireRequest(.monthlyAppeal,id:month,bearer:access,fields:["fixtureId":"Tgroup-10-first-G3","reason":"Please review this result."])
+        for invalid in ["../me","2030-13","2025-01"] {
+            XCTAssertThrowsError(try WireRequest(.monthlyView,id:invalid,bearer:access))
+        }
+        XCTAssertThrowsError(try WireRequest(.monthlyReady,id:month,bearer:access,fields:["fixtureId":"../games"]))
+        XCTAssertThrowsError(try WireRequest(.monthlyAct,id:month,bearer:access,fields:["action":"publish","rulesVersion":"royal-monthly-v2"]))
+        XCTAssertThrowsError(try WireRequest(.monthlyAppeal,id:month,bearer:access,fields:["fixtureId":"G1-R1-B1","reason":"short"]))
+        XCTAssertThrowsError(try WireRequest(.monthlyOwn,id:month))
+        XCTAssertFalse(Route.allCases.contains(where:{$0.operation=="staff.monthly"}))
     }
 
     func testAllowlistAndDisabledOrigin() async throws {
