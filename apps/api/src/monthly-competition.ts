@@ -49,10 +49,10 @@ async function status(db:Executor,month:string,user?:string){
  const counts=(await db.query<{registered:number;checkedIn:number;selected:number}>(`SELECT count(*) FILTER(WHERE withdrawn_at IS NULL)::int AS registered,
  count(*) FILTER(WHERE checked_in_at IS NOT NULL AND withdrawn_at IS NULL)::int AS "checkedIn",
  count(*) FILTER(WHERE draw_number IS NOT NULL)::int AS selected FROM monthly_competition_entries WHERE month=$1`,[month])).rows[0];
- const view={month,rulesVersion:row.rules_version,phase:phase(row),capacity:100,registrationLimit:maxApplications,...counts,registrationOpensAt:row.registration_opens_at,registrationClosesAt:row.registration_closes_at,checkinClosesAt:row.checkin_closes_at,firstRoundAt:row.first_round_at,format:MONTHLY_FORMAT,...await publishedChampionships(db,month)};
+ const view={month,rulesVersion:row.rules_version,phase:phase(row),capacity:100,registrationLimit:maxApplications,...counts,registrationOpensAt:row.registration_opens_at,registrationClosesAt:row.registration_closes_at,checkinClosesAt:row.checkin_closes_at,firstRoundAt:row.first_round_at,format:{...MONTHLY_FORMAT,version:row.rules_version},...await publishedChampionships(db,month)};
  if(!user)return view;
  const entry=(await db.query<Entry>('SELECT joined_at,checked_in_at,draw_number,withdrawn_at,group_number,seat_number FROM monthly_competition_entries WHERE month=$1 AND user_id=$2',[month,user])).rows[0];
- const ownFixtures=entry?.draw_number&&!entry.withdrawn_at?(await db.query(`SELECT f.fixture_id AS id,f.round_number AS round,f.board_number AS board,f.scheduled_at AS "scheduledAt",f.time_control AS "timeControl",
+ const ownFixtures=entry?.draw_number?(await db.query(`SELECT f.fixture_id AS id,f.round_number AS round,f.board_number AS board,f.scheduled_at AS "scheduledAt",f.time_control AS "timeControl",
  CASE WHEN f.white_id=$2 THEN 'white' ELSE 'black' END AS color,
  CASE WHEN f.white_id=$2 THEN f.white_ready_at IS NOT NULL ELSE f.black_ready_at IS NOT NULL END AS "myReady",
  CASE WHEN f.white_id=$2 THEN f.black_ready_at IS NOT NULL ELSE f.white_ready_at IS NOT NULL END AS "opponentReady",
@@ -60,7 +60,7 @@ async function status(db:Executor,month:string,user?:string){
  f.game_id AS "gameId",g.state AS "gameState",g.result AS "gameResult",f.reviewed_result AS "reviewedResult",f.series_index AS "seriesIndex",f.tie_key AS "tieKey",f.tie_wave AS "tieWave",
  (f.reviewed_at>clock_timestamp()-interval '5 minutes' AND NOT EXISTS(SELECT 1 FROM monthly_competition_appeals a WHERE a.month=f.month AND a.fixture_id=f.fixture_id AND a.appellant_id=$2)) AS "appealAllowed",
  (SELECT decision FROM monthly_competition_appeals a WHERE a.month=f.month AND a.fixture_id=f.fixture_id AND a.appellant_id=$2) AS "appealStatus",
- (f.game_id IS NULL AND f.reviewed_at IS NULL AND clock_timestamp()>=f.scheduled_at-interval '10 minutes'
+ (f.game_id IS NULL AND f.reviewed_at IS NULL AND NOT EXISTS(SELECT 1 FROM monthly_competition_entries e WHERE e.month=f.month AND e.user_id IN (f.white_id,f.black_id) AND e.withdrawn_at IS NOT NULL) AND clock_timestamp()>=f.scheduled_at-interval '10 minutes'
  AND clock_timestamp()<f.scheduled_at+interval '5 minutes' AND NOT EXISTS(SELECT 1 FROM monthly_competition_fixtures p WHERE p.month=f.month AND ${predecessor('p','f')} AND ${unsettled('p')})) AS "readyAllowed"
  FROM monthly_competition_fixtures f JOIN users opponent ON opponent.id=CASE WHEN f.white_id=$2 THEN f.black_id ELSE f.white_id END
  LEFT JOIN games g ON g.id=f.game_id WHERE f.month=$1 AND (f.white_id=$2 OR f.black_id=$2) ORDER BY f.round_number,CASE WHEN f.group_number IS NOT NULL THEN 0 ELSE 1 END,f.tie_wave,f.series_index`,[month,user])).rows:[];
@@ -146,7 +146,7 @@ export class MonthlyCompetition {
  async act(token:string|null,input:unknown,data:unknown){
   this.enabled();const month=competitionMonth(input);
   const value=data as {action?:unknown;rulesVersion?:unknown};
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==2||typeof value.action!=='string'||!['register','check-in','withdraw'].includes(value.action)||value.rulesVersion!==MONTHLY_FORMAT.version)throw new BadRequestException('Accept the current competition rules');
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==2||typeof value.action!=='string'||!['register','check-in','withdraw'].includes(value.action)||typeof value.rulesVersion!=='string'||!['royal-monthly-v1',MONTHLY_FORMAT.version].includes(value.rulesVersion))throw new BadRequestException('Accept the current competition rules');
   const user=await this.accounts.me(token);
   if(!await consume(this.db,'monthly:'+user.id,20,60))throw new HttpException('Try again later',429);
   return this.accounts.withShopAccount(token,async(client,id)=>{

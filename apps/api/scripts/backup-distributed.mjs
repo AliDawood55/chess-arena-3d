@@ -158,6 +158,8 @@ export async function verifyBackup(directory,verify=async()=>{}){
   if(staffVersion!=='1')throw Error('Expected monthly staff migration 027 not found');
   const contextVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='028_fair_play_context.sql'");
   if(contextVersion!=='1')throw Error('Expected fair-play context migration 028 not found');
+  const rulesVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='029_monthly_rules.sql'");
+  if(rulesVersion!=='1')throw Error('Expected tournament rules migration 029 not found');
   const contextIndexes=await sql(id,'arena_restore',"SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexname IN ('fair_play_history_white','fair_play_history_black')");
   if(contextIndexes!=='2')throw Error('Fair-play history indexes missing');
   const nativeIndex=await sql(id,'arena_restore',"SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE i.indrelid='public.mobile_refresh_tokens'::regclass AND c.relname='mobile_refresh_current_idx' AND i.indisunique AND i.indisvalid AND i.indisready");

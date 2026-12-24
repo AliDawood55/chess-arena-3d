@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {Chess} from 'chess.js';
 import type {Pool,PoolClient} from 'pg';
 import {Database} from './database.js';
+import {tournamentRuleEvidence} from './monthly-rules.js';
 import {inMonthlyTransaction,type MonthlyDb} from './monthly-transaction.js';
 import {presetSettings,parsePreset} from './clock.js';
 import {queueMonthlyAnalysis,runMonthlyAnalysis} from '../scripts/monthly-engine.mjs';
@@ -25,7 +26,7 @@ async function fixture(client:Executor,month:string,id:string,lock=false){
  return (await client.query<Fixture>('SELECT * FROM monthly_competition_fixtures WHERE month=$1 AND fixture_id=$2'+(lock?' FOR UPDATE':''),[month,id])).rows[0];
 }
 async function stageAvailable(client:Executor,f:Fixture){
- return f.group_number!==null||!(await client.query('SELECT 1 FROM monthly_competition_entries WHERE month=$1 AND draw_number IS NOT NULL AND withdrawn_at IS NOT NULL LIMIT 1',[f.month])).rowCount;
+ return f.group_number!==null||!(await client.query('SELECT 1 FROM monthly_competition_entries WHERE month=$1 AND draw_number IS NOT NULL AND withdrawn_at IS NOT NULL AND withdrawal_resolved_at IS NULL LIMIT 1',[f.month])).rowCount;
 }
 async function isEligible(client:Executor,users:string[]){
  const result=await client.query('SELECT id FROM users WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL AND verified_at IS NOT NULL AND COALESCE(ranked_restricted_until<=clock_timestamp(),true)',[users]);
@@ -44,7 +45,7 @@ export async function markMonthlyReady(client:PoolClient,month:string,id:string,
  if(!f||![f.white_id,f.black_id].includes(user))throw new ConflictException('Round unavailable');
  if(f.game_id||f.reviewed_at)return;
  if(!await stageAvailable(client,f)||!await previousComplete(client,f)||!await readyWindow(client,f,false)||!await isEligible(client,[user])||
-   (await client.query('SELECT 1 FROM monthly_competition_entries WHERE month=$1 AND user_id=$2 AND withdrawn_at IS NULL',[month,user])).rowCount!==1)
+   (await client.query('SELECT 1 FROM monthly_competition_entries WHERE month=$1 AND user_id=ANY($2::uuid[]) AND withdrawn_at IS NULL',[month,[f.white_id,f.black_id]])).rowCount!==2)
   throw new ConflictException('Round not ready');
  if(await occupied(client,[user]))throw new ConflictException('Finish other matches first');
  const col=user===f.white_id?'white_ready_at':'black_ready_at';
@@ -82,6 +83,7 @@ export async function drainMonthlyFixtures(pool:Pool){
  WHERE t.state='scheduled' AND f.game_id IS NULL AND f.reviewed_at IS NULL
  AND f.white_ready_at IS NOT NULL AND f.black_ready_at IS NOT NULL
  AND f.scheduled_at<=clock_timestamp() AND f.scheduled_at>clock_timestamp()-interval '5 minutes'
+ AND NOT EXISTS(SELECT 1 FROM monthly_competition_entries e WHERE e.month=f.month AND e.user_id IN (f.white_id,f.black_id) AND e.withdrawn_at IS NOT NULL)
  AND NOT EXISTS(SELECT 1 FROM monthly_competition_fixtures p WHERE p.month=f.month AND ${predecessor('p','f')} AND ${unsettled('p')})
  ORDER BY f.scheduled_at,f.month,f.fixture_id LIMIT 100`);
  let started=0,failed=0;
@@ -129,10 +131,11 @@ export async function reviewMonthlyFixture(pool:MonthlyDb,month:string,id:string
   if(!await previousComplete(client,f))throw new ConflictException('Previous rounds not reviewed');
   let result:string,kind:'played'|'forfeit';
   if(f.game_id){
-   const g=(await client.query<{state:string;result:string|null;competition:string;white_id:string;black_id:string}>('SELECT state,result,competition,white_id,black_id FROM games WHERE id=$1',[f.game_id])).rows[0];
+   const g=(await client.query<{state:string;result:string|null;competition:string;white_id:string;black_id:string;current_fen:string;reason:string|null}>('SELECT state,result,competition,white_id,black_id,current_fen,reason FROM games WHERE id=$1',[f.game_id])).rows[0];
    if(!g||g.state!=='finished'||g.competition!=='tournament'||g.white_id!==f.white_id||g.black_id!==f.black_id||!g.result)throw new ConflictException('Game is not finished');
    if((await client.query("SELECT 1 FROM fair_play_reports WHERE game_id=$1 AND status='pending' LIMIT 1",[f.game_id])).rowCount)throw new ConflictException('Resolve pending fair-play reports first');
    if((await client.query("SELECT 1 FROM game_moves WHERE game_id=$1 OFFSET 11 LIMIT 1",[f.game_id])).rowCount&&!(await client.query("SELECT 1 FROM monthly_competition_analysis WHERE game_id=$1 AND state='complete'",[f.game_id])).rowCount)throw new ConflictException('Completed engine evidence required before review');
+   if(decision==='accept'&&(g.reason==='timeout'||g.reason==='resign')&&tournamentRuleEvidence(g.current_fen,g.result,g.reason).requiresExplicitReview)throw new ConflictException('Explicit arbiter decision required for uncertain mate possibility');
    result=decision==='accept'?g.result:decision;
    kind=result==='0-0'?'forfeit':'played';
   }else{

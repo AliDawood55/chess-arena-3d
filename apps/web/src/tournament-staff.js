@@ -2,8 +2,10 @@ import {apiFetch} from './api-client.js';
 import {language} from './i18n.js';
 const root='/staff/monthly';
 const enabled=!['native-bundled','native-test','native-bridge-test'].includes(import.meta.env.MODE);
-const roles={admin:['create','freeze','advance','reschedule','cancel','publish'],arbiter:['review','appeal'],reviewer:['report']};
+const roles={admin:['create','freeze','advance','reschedule','cancel','publish','withdraw'],arbiter:['review','appeal','resolve-withdrawal'],reviewer:['report']};
 const words={
+ withdraw:['Record withdrawal','تسجيل الانسحاب'],'resolve-withdrawal':['Approve group withdrawal','اعتماد انسحاب المجموعات'],roster:['Frozen roster','القائمة المعتمدة'],withdrawPending:['Withdrawal pending adjudication','انسحاب بانتظار قرار الحكم'],withdrawResolved:['Withdrawal adjudicated','تم اعتماد الانسحاب'],ruleEvidence:['Chess-rule evidence','أدلة قوانين الشطرنج'],finalPosition:['Final FEN','الوضعية النهائية (FEN)'],mateReview:['An explicit arbiter decision about legal mate possibility is required.','يلزم قرار صريح من الحكم حول إمكانية كش مات قانونية.'],
+ 'unresolved-mate-possibility':['Unresolved mate possibility','إمكانية كش مات غير محسومة'],'provisional-material-rule':['Provisional material rule','قاعدة القطع المؤقتة'],'bare-king':['Bare king','ملك منفرد'],'insufficient-material':['Insufficient material','قطع غير كافية'],'fifty-move':['Fifty-move rule','قاعدة الخمسين نقلة'],checkmate:['Checkmate','كش مات'],stalemate:['Stalemate','ردب'],other:['Other','أخرى'],
  graph:['Ranked player network','شبكة اللاعبين في المباريات المصنفة'],graphNote:['Experimental patterns, not a cheating verdict. Arrows show short-resignation wins with recorded rating changes, not conserved point transfers.','أنماط تجريبية وليست إثباتًا للغش. الأسهم تمثل انتصارات باستسلام مبكر مع تغيّر تقييم مسجل، وليست انتقالًا محفوظًا للنقاط.'],
  graphPartial:['Limited or incomplete sample; group indicators suppressed.','العينة محدودة أو ناقصة؛ لم تُحتسب مؤشرات المجموعات.'],graphNone:['No group pattern flagged in this sample.','لم يُرصد نمط جماعي في هذه العينة.'],graphObserved:['Observed ranked games','المباريات المصنفة المرصودة'],graphLost:['Rating lost','التقييم المفقود'],graphGained:['Rating gained','التقييم المكتسب'],graphOther:['Other player','لاعب آخر'],graphFrom:['From','من'],graphTo:['To','إلى'],graphEdges:['Observed directed links','الروابط الموجّهة المرصودة'],graphPatterns:['Group review indicators','مؤشرات مراجعة المجموعات'],graphMore:['Additional patterns omitted from display','مؤشرات إضافية غير معروضة'],graphMissing:['Games with missing rating evidence','مباريات بأدلة تقييم ناقصة'],
  'converging-rating-gains':['Rating gains from several opponents','اكتساب التقييم من عدة خصوم'],'three-player-cycle':['Three-player rating cycle','دورة تقييم بين ثلاثة لاعبين'],
@@ -70,6 +72,17 @@ export function setupTournamentStaff({canShow}){
    const counts=node('div','','staff-counts');for(const [key,value] of [['registered',view.counts.registered],['checked',view.counts.checked_in],['selected',view.counts.selected],['withdrawn',view.counts.withdrawn]]){const card=node('div');card.append(node('strong',value),node('span',t(key)));counts.append(card);}info.append(counts);
    const bar=node('div','','staff-actions');for(const a of ['freeze','advance','cancel','publish'])if(allowed(a)&&!event.published&&event.state!=='cancelled'&&(a!=='freeze'||event.state==='registration')&&(!['advance','publish'].includes(a)||event.state==='scheduled'))bar.append(actButton(a,()=>start(a)));
    if(role==='admin')bar.append(actButton('audit',()=>void run(async current=>{clearDetail();const data=await request('/'+month+'/audit');if(current()){if(data.role!==role){revoke();return;}history=data;}})));info.append(bar);dialog.append(info);
+   if(event.rules_version==='royal-monthly-v2'&&Array.isArray(view.roster)&&view.roster.length){
+    const pane=section(t('roster')),list=node('div','','staff-table-scroll');
+    for(const player of view.roster){
+     const item=node('div','','staff-evidence-item');item.append(node('strong',player.name+' · '+player.group_number));
+     if(player.withdrawn_at)item.append(node('p',t(player.withdrawal_resolved_at?'withdrawResolved':'withdrawPending')));
+     if(event.state==='scheduled'&&!event.published){
+      if(allowed('withdraw')&&!player.withdrawn_at)item.append(actButton('withdraw',()=>start('withdraw',null,player.id)));
+      if(allowed('resolve-withdrawal')&&player.withdrawn_at&&!player.withdrawal_resolved_at)item.append(actButton('resolve-withdrawal',()=>start('resolve-withdrawal',null,player.id)));
+     }list.append(item);
+    }pane.append(list);dialog.append(pane);
+   }
    const pane=section(t('fixtures')+' · '+t('page')+' '+(offset/100+1)),scroll=node('div','','staff-table-scroll'),table=node('table','','staff-table'),head=node('thead'),hr=node('tr');
    for(const k of ['fixture','players','utc','result','reports','appeals','actions']){const th=node('th',t(k));th.scope='col';hr.append(th);}head.append(hr);table.append(head);const body=node('tbody');body.id='staff-fixtures';
    for(const f of view.fixtures){const row=node('tr');for(const v of [f.fixture_id,f.white+' / '+f.black,date(f.scheduled_at)+' · '+f.time_control,(f.reviewed_result||f.game_result||'—')+' · '+t(f.reviewed_at?'reviewed':f.game_state),f.reports,f.appeals])row.append(node('td',v));const controls=node('td');
@@ -80,6 +93,8 @@ export function setupTournamentStaff({canShow}){
   }
   if(evidence){
    const {fixture:f,game,moves,engine,reports,appeals}=evidence,id=f.fixture_id,pane=section(t('private')+' · '+id);pane.id='staff-evidence';pane.append(node('p',t('warning'),'staff-note'),node('p',t('recorded')+': '+val(game?.result)),node('p',t('final')+': '+val(f.reviewed_result)));
+   if(game?.current_fen)pane.append(node('p',t('finalPosition')+': '+game.current_fen));
+   if(evidence.rules){pane.append(node('p',t('ruleEvidence')+': '+t(evidence.rules.basis)));if(evidence.rules.requiresExplicitReview)pane.append(node('p',t('mateReview'),'staff-note'));}
    pane.append(node('h3',t('moves')),node('p',moves.map(m=>m.ply+'. '+m.san).join(' ')||t('none'),'staff-moves'));if(evidence.movesTruncated)pane.append(node('p',t('truncated')));
    pane.append(node('h3',t('engine')),node('p',engine?t(engine.state):t('none')));
    for(const color of ['w','b']){const player=engine?.evidence?.players?.[color];if(!player)continue;const details=node('details');details.append(node('summary',t(color==='w'?'white':'black')));for(const [key,value] of [['samples',player.samples],['matches',player.topMoveMatches],['loss',player.meanCentipawnLoss],['interval',player.medianServerMoveIntervalMs]])details.append(node('p',t(key)+': '+val(value)));const ul=node('ul');for(const pos of (player.positions||[]).slice(0,12))ul.append(node('li',pos.ply+' · '+val(pos.played)+' / '+val(pos.best)+' · '+val(pos.cpLoss)));details.append(ul);pane.append(details);}
@@ -117,7 +132,7 @@ export function setupTournamentStaff({canShow}){
    for(const r of reports){const box=node('div','','staff-evidence-item');box.append(node('p',t(r.reason)+' · '+t(r.status)+' · '+t(r.subject_color)));if(r.status==='pending'&&allowed('report'))box.append(actButton('report',()=>start('report',id,r.id,['dismiss','review'])));pane.append(box);}
    if(role==='arbiter'){pane.append(node('h3',t('appeals')));if(!appeals.length)pane.append(node('p',t('none')));
     for(const a of appeals){const box=node('div','','staff-evidence-item');box.append(node('p',t(a.appellant_color)+' · '+t(a.decision)),node('p',a.reason));if(a.decision==='pending'){if(evidence.canDecideAppeal&&allowed('appeal'))box.append(actButton('appeal',()=>start('appeal',id,a.appellant_id,['deny',...results.filter(x=>game||x!=='1/2-1/2')])));else box.append(node('p',t('independent')));}pane.append(box);}
-    if(!f.reviewed_at&&allowed('review')&&(!game||game.state==='finished')){if(reports.some(r=>r.status==='pending')||moves.length>=12&&engine?.state!=='complete')pane.append(node('p',t('gate')));else pane.append(actButton('review',()=>start('review',id,null,game?['accept',...results]:results.filter(x=>x!=='1/2-1/2'))));}
+    if(!f.reviewed_at&&allowed('review')&&(!game||game.state==='finished')){if(reports.some(r=>r.status==='pending')||moves.length>=12&&engine?.state!=='complete')pane.append(node('p',t('gate')));else pane.append(actButton('review',()=>start('review',id,null,game?(evidence.rules?.requiresExplicitReview?results:['accept',...results]):results.filter(x=>x!=='1/2-1/2'))));}
    }dialog.append(pane);
   }
   if(history){const pane=section(t('audit'));pane.id='staff-audit';for(const r of history.records){const box=node('div','','staff-evidence-item');box.append(node('strong',t(r.action)+' · '+date(r.created_at)),node('p',t('actor')+': '+val(r.actor_id)),node('p',[r.fixture_id,r.target_id].filter(Boolean).join(' · ')),node('p',r.justification));pane.append(box);}dialog.append(pane);}
@@ -147,6 +162,7 @@ export function setupTournamentStaff({canShow}){
   if(reason.length<12||reason.length>500||/[\u0000-\u001f\u007f]/.test(reason)){message='invalid';paint();return;}
   if(selected.fixture)body.fixtureId=selected.fixture;
   if(selected.choices){if(!selected.choices.includes(draft.choice))return;body.decision=draft.choice;}
+  if(selected.action==='withdraw'||selected.action==='resolve-withdrawal')body.playerId=selected.target;
   if(selected.action==='appeal')body.appellantId=selected.target;if(selected.action==='report')body.reportId=selected.target;
   if(selected.action==='reschedule'){const d=new Date(draft.time+'Z');if(!draft.time||!Number.isFinite(d.getTime()))return;body.scheduledAt=d.toISOString();}
   return run(async current=>{await request('/'+selected.month+'/actions',body);if(!current())return;clearDetail();view=null;message='saved';try{const data=await request('');if(!current())return;if(data.role!==role){revoke();return;}meta(data);month=selected.month;await read(current,0);if(current())message='saved';}catch(e){if(current()){if([401,403,404].includes(e?.status))revoke();else message='savedRefresh';}}},true);

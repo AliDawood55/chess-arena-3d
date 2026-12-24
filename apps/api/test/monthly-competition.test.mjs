@@ -5,7 +5,7 @@ import pg from 'pg';
 import {startApp} from '../dist/app.js';
 import {createMonthlyCompetition,freezeMonthlyCompetition,monthlyCalendar} from '../dist/monthly-competition.js';
 import {isolatedNativeSchema} from './isolated-native-schema.mjs';
-const origin='http://127.0.0.1:5173',month='2027-01',rulesVersion='royal-monthly-v1';
+const origin='http://127.0.0.1:5173',month='2027-01',rulesVersion='royal-monthly-v2';
 let app,pool,scope,base;
 const req=(path,{cookie,body,requestOrigin=origin}={})=>fetch(base+path,{method:body===undefined?'GET':'POST',headers:{...(cookie?{Cookie:cookie}:{}),...(body===undefined?{}:{Origin:requestOrigin,'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
 const publicPath='/competitions/monthly/'+month,privatePath='/me'+publicPath;

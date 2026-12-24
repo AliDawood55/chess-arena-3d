@@ -5,7 +5,7 @@ import {monthlySchedule,monthlyQualification,groupStandings,startKnockout,knocko
 
 type Executor=Pick<PoolClient,'query'>;
 export type Fixture={month:string;fixture_id:string;group_number:number|null;round_number:number;board_number:number;series_index:number|null;tie_key:string|null;tie_index:number|null;tie_wave:number|null;white_id:string;black_id:string;scheduled_at:Date;white_ready_at:Date|null;black_ready_at:Date|null;game_id:string|null;reviewed_at:Date|null;reviewed_kind:'played'|'forfeit'|null;reviewed_result:GroupResult['result']|null;time_control:string;mature:boolean};
-type Entrant={id:string;rating:number;drawNumber:number;name:string;withdrawn:boolean};
+type Entrant={id:string;rating:number;drawNumber:number;name:string;withdrawn:boolean;withdrawalResolved:boolean};
 export const appealMinutes=5;
 // Only database-owned aliases are supplied to these SQL fragments.
 export const unsettled=(p:string)=>`(${p}.reviewed_at IS NULL OR ${p}.reviewed_at>clock_timestamp()-interval '5 minutes' OR EXISTS(SELECT 1 FROM monthly_competition_appeals a WHERE a.month=${p}.month AND a.fixture_id=${p}.fixture_id AND a.decision='pending'))`;
@@ -19,7 +19,7 @@ export async function monthTransaction<T>(pool:MonthlyDb,month:string,fn:(client
 }
 export async function loadEvidence(db:Executor,month:string,lock=false){
  const entrants=(await db.query<Entrant>(`SELECT e.user_id AS id,e.seed_rating AS rating,e.draw_number AS "drawNumber",
- CASE WHEN u.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(u.display_name,u.username) END AS name,e.withdrawn_at IS NOT NULL AS withdrawn
+ CASE WHEN u.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(u.display_name,u.username) END AS name,e.withdrawn_at IS NOT NULL AS withdrawn,e.withdrawal_resolved_at IS NOT NULL AS "withdrawalResolved"
  FROM monthly_competition_entries e JOIN users u ON u.id=e.user_id WHERE e.month=$1 AND e.draw_number IS NOT NULL ${lock?'FOR UPDATE OF e':''}`,[month])).rows;
  if(entrants.length!==100)throw Error('Frozen tournament roster unavailable');
  const schedule=monthlySchedule(entrants);
@@ -28,7 +28,7 @@ export async function loadEvidence(db:Executor,month:string,lock=false){
  const byId=new Map(groups.map(f=>[f.fixture_id,f]));
  if(groups.length!==450||schedule.rounds.some(r=>r.matches.some(m=>{const f=byId.get(m.id);return !f||m.whiteId!==f.white_id||m.blackId!==f.black_id;})))throw Error('Frozen tournament schedule mismatch');
  const results:GroupResult[]=groups.filter(f=>f.reviewed_at).map(f=>({matchId:f.fixture_id,kind:f.reviewed_kind!,result:f.reviewed_result!,review:'adjudicated'}));
- const options:QualificationOptions={withdrawn:entrants.filter(p=>p.withdrawn).map(p=>p.id)};
+ const options:QualificationOptions={withdrawn:entrants.filter(p=>p.withdrawn&&!p.withdrawalResolved).map(p=>p.id),resolvedWithdrawals:entrants.filter(p=>p.withdrawalResolved).map(p=>p.id)};
  return {entrants,schedule,groups,ties,ko,results,options};
 }
 type Evidence=Awaited<ReturnType<typeof loadEvidence>>;
