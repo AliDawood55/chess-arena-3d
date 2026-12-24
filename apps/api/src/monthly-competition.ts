@@ -51,7 +51,7 @@ async function status(db:Executor,month:string,user?:string){
  const counts=(await db.query<{registered:number;checkedIn:number;selected:number}>(`SELECT count(*) FILTER(WHERE withdrawn_at IS NULL)::int AS registered,
  count(*) FILTER(WHERE checked_in_at IS NOT NULL AND withdrawn_at IS NULL)::int AS "checkedIn",
  count(*) FILTER(WHERE draw_number IS NOT NULL)::int AS selected FROM monthly_competition_entries WHERE month=$1`,[month])).rows[0];
- const view={month,rulesVersion:row.rules_version,phase:phase(row),capacity:100,registrationLimit:maxApplications,...counts,registrationOpensAt:row.registration_opens_at,registrationClosesAt:row.registration_closes_at,checkinClosesAt:row.checkin_closes_at,firstRoundAt:row.first_round_at,format:{...MONTHLY_FORMAT,version:row.rules_version},...await publishedChampionships(db,month)};
+ const view={month,serverNow:row.now,rulesVersion:row.rules_version,phase:phase(row),capacity:100,registrationLimit:maxApplications,...counts,registrationOpensAt:row.registration_opens_at,registrationClosesAt:row.registration_closes_at,checkinClosesAt:row.checkin_closes_at,firstRoundAt:row.first_round_at,format:{...MONTHLY_FORMAT,version:row.rules_version},...await publishedChampionships(db,month)};
  if(!user)return view;
  const entry=(await db.query<Entry>('SELECT joined_at,checked_in_at,draw_number,withdrawn_at,group_number,seat_number FROM monthly_competition_entries WHERE month=$1 AND user_id=$2',[month,user])).rows[0];
  const ownFixtures=entry?.draw_number?(await db.query(`SELECT f.fixture_id AS id,f.round_number AS round,f.board_number AS board,f.scheduled_at AS "scheduledAt",f.time_control AS "timeControl",
