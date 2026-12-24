@@ -8,6 +8,7 @@ import {Database} from './database.js';
 import {config,nativeMonthlyEnabled} from './config.js';
 import {withNativeSession} from './mobile-sessions.js';
 import {consume} from './http.js';
+import {InflightReads} from './inflight-reads.js';
 import {monthlyEnabled,monthlyFixtureId,markMonthlyReady,monthlyStandings} from './monthly-live.js';
 import {predecessor,unsettled,publishedChampionships} from './monthly-bracket.js';
 import {submitMonthlyAppeal} from './monthly-appeals.js';
@@ -36,8 +37,10 @@ async function getMonth(db:Executor,month:string,lock=false){
  if(lock)row.now=(await db.query<{at:Date}>('SELECT clock_timestamp() AS at')).rows[0].at;
  return row;
 }
+// Shared eligibility predicate, used by both the read model and registration.
+const eligibleAccount="u.deleted_at IS NULL AND u.verified_at IS NOT NULL AND COALESCE(u.ranked_restricted_until<=clock_timestamp(),true) AND NOT EXISTS(SELECT 1 FROM monthly_staff s WHERE s.user_id=u.id AND s.revoked_at IS NULL)";
 async function eligible(db:Executor,user:string){
- return !!(await db.query('SELECT 1 FROM users u WHERE id=$1 AND deleted_at IS NULL AND verified_at IS NOT NULL AND COALESCE(ranked_restricted_until<=clock_timestamp(),true) AND NOT EXISTS(SELECT 1 FROM monthly_staff s WHERE s.user_id=u.id AND s.revoked_at IS NULL)',[user])).rowCount;
+ return !!(await db.query('SELECT 1 FROM users u WHERE u.id=$1 AND '+eligibleAccount,[user])).rowCount;
 }
 function phase(row:MonthRow){
  if(row.state!=='registration')return row.state;
@@ -53,21 +56,31 @@ async function status(db:Executor,month:string,user?:string){
  count(*) FILTER(WHERE draw_number IS NOT NULL)::int AS selected FROM monthly_competition_entries WHERE month=$1`,[month])).rows[0];
  const view={month,serverNow:row.now,rulesVersion:row.rules_version,phase:phase(row),capacity:100,registrationLimit:maxApplications,...counts,registrationOpensAt:row.registration_opens_at,registrationClosesAt:row.registration_closes_at,checkinClosesAt:row.checkin_closes_at,firstRoundAt:row.first_round_at,format:{...MONTHLY_FORMAT,version:row.rules_version},...await publishedChampionships(db,month)};
  if(!user)return view;
- const entry=(await db.query<Entry>('SELECT joined_at,checked_in_at,draw_number,withdrawn_at,group_number,seat_number FROM monthly_competition_entries WHERE month=$1 AND user_id=$2',[month,user])).rows[0];
+ // Read registration, eligibility and rating in one indexed lookup rather
+ // than holding an authenticated transaction across three round trips.
+ const account=(await db.query<Entry&{registered:boolean;eligible:boolean;rating:number;games_played:number}>(`
+  SELECT e.joined_at,e.checked_in_at,e.draw_number,e.withdrawn_at,e.group_number,e.seat_number,
+   e.user_id IS NOT NULL AS registered,(${eligibleAccount}) AS eligible,
+   COALESCE(r.rating,1200)::int AS rating,COALESCE(r.games_played,0)::int AS games_played
+  FROM users u
+  LEFT JOIN monthly_competition_entries e ON e.month=$1 AND e.user_id=u.id
+  LEFT JOIN ratings r ON r.user_id=u.id WHERE u.id=$2`,[month,user])).rows[0];
+ const entry=account?.registered?account:null;
  const ownFixtures=entry?.draw_number?(await db.query(`SELECT f.fixture_id AS id,f.round_number AS round,f.board_number AS board,f.scheduled_at AS "scheduledAt",f.time_control AS "timeControl",
  CASE WHEN f.white_id=$2 THEN 'white' ELSE 'black' END AS color,
  CASE WHEN f.white_id=$2 THEN f.white_ready_at IS NOT NULL ELSE f.black_ready_at IS NOT NULL END AS "myReady",
  CASE WHEN f.white_id=$2 THEN f.black_ready_at IS NOT NULL ELSE f.white_ready_at IS NOT NULL END AS "opponentReady",
  CASE WHEN opponent.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(opponent.display_name,opponent.username) END AS opponent,
  f.game_id AS "gameId",g.state AS "gameState",g.result AS "gameResult",f.reviewed_result AS "reviewedResult",f.series_index AS "seriesIndex",f.tie_key AS "tieKey",f.tie_wave AS "tieWave",
- (f.reviewed_at>clock_timestamp()-interval '5 minutes' AND NOT EXISTS(SELECT 1 FROM monthly_competition_appeals a WHERE a.month=f.month AND a.fixture_id=f.fixture_id AND a.appellant_id=$2)) AS "appealAllowed",
- (SELECT decision FROM monthly_competition_appeals a WHERE a.month=f.month AND a.fixture_id=f.fixture_id AND a.appellant_id=$2) AS "appealStatus",
+ (f.reviewed_at>clock_timestamp()-interval '5 minutes' AND a.appellant_id IS NULL) AS "appealAllowed",
+ a.decision AS "appealStatus",
  (f.game_id IS NULL AND f.reviewed_at IS NULL AND NOT EXISTS(SELECT 1 FROM monthly_competition_entries e WHERE e.month=f.month AND e.user_id IN (f.white_id,f.black_id) AND e.withdrawn_at IS NOT NULL) AND clock_timestamp()>=f.scheduled_at-interval '10 minutes'
  AND clock_timestamp()<f.scheduled_at+interval '5 minutes' AND NOT EXISTS(SELECT 1 FROM monthly_competition_fixtures p WHERE p.month=f.month AND ${predecessor('p','f')} AND ${unsettled('p')})) AS "readyAllowed"
  FROM monthly_competition_fixtures f JOIN users opponent ON opponent.id=CASE WHEN f.white_id=$2 THEN f.black_id ELSE f.white_id END
- LEFT JOIN games g ON g.id=f.game_id WHERE f.month=$1 AND (f.white_id=$2 OR f.black_id=$2) ORDER BY f.round_number,CASE WHEN f.group_number IS NOT NULL THEN 0 ELSE 1 END,f.tie_wave,f.series_index`,[month,user])).rows:[];
- const rating=(await db.query<{rating:number;games_played:number}>('SELECT rating,games_played FROM ratings WHERE user_id=$1',[user])).rows[0]??{rating:1200,games_played:0};
- return {...view,entry:entry?{registered:true,checkedIn:!!entry.checked_in_at,selected:entry.draw_number!==null,withdrawn:!!entry.withdrawn_at,group:entry.group_number,seat:entry.seat_number}:null,eligible:await eligible(db,user),fixtures:ownFixtures,rank:competitiveRank(rating.rating,rating.games_played)};
+ LEFT JOIN games g ON g.id=f.game_id
+ LEFT JOIN monthly_competition_appeals a ON a.month=f.month AND a.fixture_id=f.fixture_id AND a.appellant_id=$2
+ WHERE f.month=$1 AND (f.white_id=$2 OR f.black_id=$2) ORDER BY f.round_number,CASE WHEN f.group_number IS NOT NULL THEN 0 ELSE 1 END,f.tie_wave,f.series_index`,[month,user])).rows:[];
+ return {...view,entry:entry?{registered:true,checkedIn:!!entry.checked_in_at,selected:entry.draw_number!==null,withdrawn:!!entry.withdrawn_at,group:entry.group_number,seat:entry.seat_number}:null,eligible:account?.eligible??false,fixtures:ownFixtures,rank:competitiveRank(account?.rating??1200,account?.games_played??0)};
 }
 // Internal operator entrypoints: no HTTP route creates or freezes a tournament.
 export async function createMonthlyCompetition(pool:MonthlyDb,input:unknown){
@@ -112,6 +125,7 @@ export async function freezeMonthlyCompetition(pool:MonthlyDb,input:unknown){
 }
 @Injectable()
 export class MonthlyCompetition {
+ private readonly publicStandings=new InflightReads<string,Awaited<ReturnType<typeof monthlyStandings>>>(8);
  constructor(private readonly db:Database,private readonly accounts:Accounts){}
  private enabled(){
   // No production registration until the live-game, withdrawal,
@@ -126,12 +140,18 @@ export class MonthlyCompetition {
   return monthlyStandings(client,month);
  }
  async standings(input:unknown){
-  this.enabled();const month=competitionMonth(input),client=await this.db.pool.connect();
-  try{
-   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-   const standings=await this.standingsIn(client,month);
-   await client.query('COMMIT');return standings;
-  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  this.enabled();const month=competitionMonth(input);
+  // Public web standings only. Each overlapping read of the same month
+  // shares one repeatable-read transaction. No finished result is cached.
+  // Native reads remain independently authenticated and commit-guarded.
+  return this.publicStandings.run(month,async()=>{
+   const client=await this.db.pool.connect();
+   try{
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const standings=await this.standingsIn(client,month);
+    await client.query('COMMIT');return standings;
+   }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  });
  }
  private nativeEnabled(){if(!nativeMonthlyEnabled())throw new NotFoundException('Monthly competition unavailable');}
  async nativePublic(proof:NativeProof,operation:'current'|'view'|'standings',input?:unknown){
