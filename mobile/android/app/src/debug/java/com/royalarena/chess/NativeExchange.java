@@ -110,6 +110,7 @@ final class NativeExchange {
         String id=null;
         if(op==Op.LEADERBOARD)keys(params,"limit","offset");
         else if(op==Op.STATUS){keys(params,"requestId");id=text(params,"requestId");}
+        else if(op.monthlyMonth()){keys(params,"month");id=text(params,"month");check(month(id));}
         else if(op.route.contains("#")){
             if(op==Op.SNAPSHOT&&params.has("knownVersion"))keys(params,"gameId","knownVersion");
             else keys(params,"gameId");
@@ -161,6 +162,12 @@ final class NativeExchange {
                     case LEADERBOARD -> check(o.get("players").isJsonArray()&&version(o,"limit")==version(params,"limit")&&version(o,"offset")==version(params,"offset"));
                     case PLAYERS -> {keys(o,"white","black");text(o.getAsJsonObject("white"),"username");}
                     case PREVIEW -> {text(o,"username");text(o,"timeControl");}
+                    case MONTHLY_CURRENT -> {keys(o,"month");check(o.get("month").isJsonNull()||month(text(o,"month")));}
+                    case MONTHLY_VIEW,MONTHLY_OWN,MONTHLY_ACT,MONTHLY_READY,MONTHLY_APPEAL -> {
+                        check(id.equals(text(o,"month")));text(o,"phase");text(o,"rulesVersion");
+                        if(op!=Op.MONTHLY_VIEW)check(o.get("fixtures").isJsonArray()&&o.has("entry"));
+                    }
+                    case MONTHLY_STANDINGS -> {check(o.get("groups").isJsonArray());}
                     default -> {}
                 }
             }

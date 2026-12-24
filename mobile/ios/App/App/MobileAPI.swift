@@ -34,6 +34,13 @@ enum Route: CaseIterable, Sendable {
     case join
     case cancel
     case status
+    case monthlyCurrent
+    case monthlyView
+    case monthlyStandings
+    case monthlyOwn
+    case monthlyAct
+    case monthlyReady
+    case monthlyAppeal
     case refresh
     case events
     var rawValue: String {
@@ -68,6 +75,12 @@ enum Route: CaseIterable, Sendable {
         case .join: return "matchmaking/join"
         case .cancel: return "matchmaking/cancel"
         case .status: return "matchmaking/#"
+        case .monthlyCurrent: return "competitions/monthly"
+        case .monthlyView: return "competitions/monthly/#"
+        case .monthlyStandings: return "competitions/monthly/#/standings"
+        case .monthlyOwn,.monthlyAct: return "me/competitions/monthly/#"
+        case .monthlyReady: return "me/competitions/monthly/#/ready"
+        case .monthlyAppeal: return "me/competitions/monthly/#/appeal"
         case .refresh: return "auth/refresh"
         case .events: return "games/#/events"
         }
@@ -104,11 +117,19 @@ enum Route: CaseIterable, Sendable {
         case .join: return "queue.join"
         case .cancel: return "queue.cancel"
         case .status: return "queue.status"
+        case .monthlyCurrent: return "monthly.current"
+        case .monthlyView: return "monthly.view"
+        case .monthlyStandings: return "monthly.standings"
+        case .monthlyOwn: return "monthly.own"
+        case .monthlyAct: return "monthly.act"
+        case .monthlyReady: return "monthly.ready"
+        case .monthlyAppeal: return "monthly.appeal"
         case .events,.refresh: return nil
         }
     }
     var auth: Bool { [.login,.register,.refresh,.logout,.resetRequest,.resetConfirm].contains(self) }
-    var read: Bool { [.me,.progression,.boards,.leaderboard,.open,.list,.snapshot,.players,.status,.events].contains(self) }
+    var read: Bool { [.me,.progression,.boards,.leaderboard,.open,.list,.snapshot,.players,.status,.events,.monthlyCurrent,.monthlyView,.monthlyStandings,.monthlyOwn].contains(self) }
+    var monthlyMonth: Bool { [.monthlyView,.monthlyStandings,.monthlyOwn,.monthlyAct,.monthlyReady,.monthlyAppeal].contains(self) }
     var success: Int {
         switch self {
         case .register,.create: return 201
@@ -164,6 +185,12 @@ private func valid(_ value: String?, _ pattern: String) -> Bool {
     guard let value else { return false }
     return value.range(of: "\\A(?:" + pattern + ")\\z", options: .regularExpression) != nil
 }
+private func month(_ value: String?) -> Bool {
+    valid(value,"(?:202[6-9]|20[3-9][0-9])-(?:0[1-9]|1[0-2])")
+}
+private func fixture(_ value: String?) -> Bool {
+    valid(value,"(?:G(?:[1-9]|10)-R[1-9]-B[1-5]|K[1-4]-[1-8]-G(?:[1-9][0-9]{0,2}|1000)|T(?:group-(?:[1-9]|10)-(?:first|second)|best-runners-up)-G[1-9][0-9]{0,2})")
+}
 private func uuid(_ value: String?) -> Bool {
     valid(value,"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
 }
@@ -186,7 +213,7 @@ struct WireRequest: Sendable {
     let body: Data?
     let knownVersion: Int?
     init(_ route: Route, id: String? = nil, bearer: String? = nil, fields: [String:Any]? = nil, params: [String:Any] = [:]) throws {
-        guard (route.rawValue.contains("#") ? uuid(id) : id == nil),
+        guard (route.monthlyMonth ? month(id) : route.rawValue.contains("#") ? uuid(id) : id == nil),
               (route.auth ? bearer == nil : valid(bearer,"ma_[a-f0-9]{64}")),
               route.read == (fields == nil) else { throw WireError.invalid }
         self.route = route
@@ -230,6 +257,13 @@ struct WireRequest: Sendable {
                 guard keys == ["currentPassword","confirm"],field("confirm") == "DELETE",field("currentPassword")?.isEmpty == false else { throw WireError.invalid }
             case .avatar:
                 guard keys == ["avatar"],fields["avatar"] is NSNull || valid(field("avatar"),"data:image/jpeg;base64,[a-zA-Z0-9+/]{1,10975}={0,2}") else { throw WireError.invalid }
+            case .monthlyAct:
+                guard keys == ["action","rulesVersion"],valid(field("action"),"register|check-in|withdraw"),valid(field("rulesVersion"),"royal-monthly-v[12]") else { throw WireError.invalid }
+            case .monthlyReady:
+                guard keys == ["fixtureId"],fixture(field("fixtureId")) else { throw WireError.invalid }
+            case .monthlyAppeal:
+                guard keys == ["fixtureId","reason"],fixture(field("fixtureId")),let reason=field("reason"),
+                      reason.trimmingCharacters(in:.whitespacesAndNewlines).utf16.count >= 12,reason.utf16.count <= 500 else { throw WireError.invalid }
             case .report:
                 guard keys == ["reason"],valid(field("reason"),"engine_assistance|rating_manipulation|other_fair_play") else { throw WireError.invalid }
             case .selectBoard:
@@ -459,8 +493,8 @@ actor RendererExchange {
         guard (op.read ? input["body"] is NSNull : fields != nil) else { throw WireError.invalid }
         var id: String?
         if op.rawValue.contains("#") {
-            id=params.removeValue(forKey:op == .status ? "requestId" : "gameId") as? String
-            guard uuid(id) else { throw WireError.invalid }
+            id=params.removeValue(forKey:op.monthlyMonth ? "month" : op == .status ? "requestId" : "gameId") as? String
+            guard op.monthlyMonth ? month(id) : uuid(id) else { throw WireError.invalid }
         }
         guard params.isEmpty || [.snapshot,.leaderboard].contains(op) else { throw WireError.invalid }
         let exclusive = op == .login || op == .register || op.success == 204
@@ -550,6 +584,15 @@ actor RendererExchange {
             guard result["white"] is [String:Any],result["black"] != nil else { throw WireError.invalid }
         case .previewInvite:
             guard result["username"] is String,result["timeControl"] is String else { throw WireError.invalid }
+        case .monthlyCurrent:
+            guard Set(result.keys)==["month"],result["month"] is NSNull || month(result["month"] as? String) else { throw WireError.invalid }
+        case .monthlyView,.monthlyOwn,.monthlyAct,.monthlyReady,.monthlyAppeal:
+            guard result["month"] as? String == id,result["phase"] is String,result["rulesVersion"] is String else { throw WireError.invalid }
+            if op != .monthlyView {
+                guard result["fixtures"] is [Any],result["entry"] != nil else { throw WireError.invalid }
+            }
+        case .monthlyStandings:
+            guard result["groups"] is [Any] else { throw WireError.invalid }
         default: break
         }
         return (op.success,result)

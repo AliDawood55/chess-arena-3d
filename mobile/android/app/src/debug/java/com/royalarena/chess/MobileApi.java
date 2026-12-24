@@ -41,6 +41,13 @@ final class MobileApi implements NativeSession.Exchange {
         JOIN("matchmaking/join","queue.join"),
         CANCEL("matchmaking/cancel","queue.cancel"),
         STATUS("matchmaking/#","queue.status"),
+        MONTHLY_CURRENT("competitions/monthly","monthly.current"),
+        MONTHLY_VIEW("competitions/monthly/#","monthly.view"),
+        MONTHLY_STANDINGS("competitions/monthly/#/standings","monthly.standings"),
+        MONTHLY_OWN("me/competitions/monthly/#","monthly.own"),
+        MONTHLY_ACT("me/competitions/monthly/#","monthly.act"),
+        MONTHLY_READY("me/competitions/monthly/#/ready","monthly.ready"),
+        MONTHLY_APPEAL("me/competitions/monthly/#/appeal","monthly.appeal"),
         REFRESH("auth/refresh",""),
         EVENTS("games/#/events","");
         final String route,name;
@@ -50,7 +57,11 @@ final class MobileApi implements NativeSession.Exchange {
             throw new IOException("Unsupported operation");
         }
         boolean read(){return switch(this){
-            case ME,PROGRESSION,BOARDS,LEADERBOARD,LIST,OPEN,PLAYERS,SNAPSHOT,STATUS,EVENTS -> true;
+            case ME,PROGRESSION,BOARDS,LEADERBOARD,LIST,OPEN,PLAYERS,SNAPSHOT,STATUS,EVENTS,MONTHLY_CURRENT,MONTHLY_VIEW,MONTHLY_STANDINGS,MONTHLY_OWN -> true;
+            default -> false;
+        };}
+        boolean monthlyMonth(){return switch(this){
+            case MONTHLY_VIEW,MONTHLY_STANDINGS,MONTHLY_OWN,MONTHLY_ACT,MONTHLY_READY,MONTHLY_APPEAL -> true;
             default -> false;
         };}
         boolean auth(){return switch(this){
@@ -87,7 +98,7 @@ final class MobileApi implements NativeSession.Exchange {
                 suffix="?limit="+limit+"&offset="+offset;
             }
             knownVersion=op==Op.SNAPSHOT && params.has("knownVersion")?version(params,"knownVersion"):null;
-            check(op.route.contains("#") ? uuid(id) : id==null);
+            check(op.monthlyMonth()?month(id):op.route.contains("#")?uuid(id):id==null);
             check(op.auth() ? access==null : access!=null && access.matches("ma_[a-f0-9]{64}"));
             check(op.read()==(data==null));
             this.op=op;
@@ -118,6 +129,12 @@ final class MobileApi implements NativeSession.Exchange {
     }
     private final Transport transport;
     MobileApi(Transport transport) { this.transport=transport; }
+    static boolean month(String s) {
+        return s!=null && s.matches("(?:202[6-9]|20[3-9][0-9])-(?:0[1-9]|1[0-2])");
+    }
+    static boolean fixture(String s) {
+        return s!=null && s.matches("(?:G(?:[1-9]|10)-R[1-9]-B[1-5]|K[1-4]-[1-8]-G(?:[1-9][0-9]{0,2}|1000)|T(?:group-(?:[1-9]|10)-(?:first|second)|best-runners-up)-G[1-9][0-9]{0,2})");
+    }
     static boolean uuid(String s) {
         return s!=null && s.matches("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}");
     }
@@ -161,6 +178,9 @@ final class MobileApi implements NativeSession.Exchange {
             case RESET -> {keys(o,"email");text(o,"email");}
             case CONFIRM -> {keys(o,"token","newPassword");text(o,"newPassword");check(text(o,"token").matches("[a-f0-9]{64}"));}
             case SELECT -> {keys(o,"boardId");check(text(o,"boardId").matches("[a-z-]{1,64}"));}
+            case MONTHLY_ACT -> {keys(o,"action","rulesVersion");check(text(o,"action").matches("register|check-in|withdraw") && text(o,"rulesVersion").matches("royal-monthly-v[12]"));}
+            case MONTHLY_READY -> {keys(o,"fixtureId");check(fixture(text(o,"fixtureId")));}
+            case MONTHLY_APPEAL -> {keys(o,"fixtureId","reason");String reason=text(o,"reason");check(fixture(text(o,"fixtureId")) && reason.strip().length()>=12 && reason.length()<=500);}
             case REPORT -> {keys(o,"reason");check(text(o,"reason").matches("engine_assistance|rating_manipulation|other_fair_play"));}
             case AVATAR -> {
                 keys(o,"avatar");
