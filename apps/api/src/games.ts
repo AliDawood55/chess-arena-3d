@@ -5,7 +5,7 @@ import type { PoolClient } from 'pg';
 import { Chess } from 'chess.js';
 import { Accounts } from './accounts.js';
 import { Database } from './database.js';
-import { config } from './config.js';
+import { config,nativeMonthlyEnabled } from './config.js';
 import { Progression } from './progression.js';
 import {requireMobileGameSession} from './mobile-sessions.js';
 type NativeProof={userId:string;accessToken:string};
@@ -132,7 +132,7 @@ export class Games {
     return {white:{username:row.white_name,avatar:row.white_avatar,...(nativeAccess===undefined?{id:row.white_id}:{})},black:row.black_name?{username:row.black_name,avatar:row.black_avatar,...(nativeAccess===undefined?{id:row.black_id}:{})}:null};
   }
   async list(user:string,nativeAccess?:string){
-    const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<GameRow>(`SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE (g.white_id=$1 OR g.black_id=$1) ${nativeAccess===undefined?'':"AND g.competition<>'tournament'"} ORDER BY g.created_at DESC LIMIT 20`,[user]));
+    const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<GameRow>(`SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE (g.white_id=$1 OR g.black_id=$1) ${nativeAccess===undefined||nativeMonthlyEnabled()?'':"AND g.competition<>'tournament'"} ORDER BY g.created_at DESC LIMIT 20`,[user]));
     return rows.map(g=>summary(g,user));
   }
   // A separate bounded list of actionable games, independent of the
@@ -143,7 +143,7 @@ export class Games {
       SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name,statement_timestamp() AS observed_at
       FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id
       WHERE (g.white_id=$1 OR g.black_id=$1)
-        ${nativeAccess===undefined?'':"AND g.competition<>'tournament'"}
+        ${nativeAccess===undefined||nativeMonthlyEnabled()?'':"AND g.competition<>'tournament'"}
         AND (g.state='active' OR (g.state='waiting' AND g.created_at>statement_timestamp()-interval '30 minutes'))
       ORDER BY CASE WHEN g.state='active' AND g.competition IN ('casual','ranked','tournament') THEN 0
                     WHEN g.state='active' THEN 1 ELSE 2 END,g.created_at DESC,g.id

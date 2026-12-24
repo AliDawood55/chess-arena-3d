@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import pg from 'pg';
 import type {Client} from 'pg';
 import type {Request,Response} from 'express';
-import {config} from './config.js';
+import {config,nativeMonthlyEnabled} from './config.js';
 import {Database} from './database.js';
 import {consume} from './http.js';
 
@@ -32,7 +32,7 @@ export class GameEvents implements OnModuleDestroy {
   // also rechecks membership, without touching presence or game clocks.
   const {rows}=await this.db.pool.query<{user_id:string;version:number|null}>(`
     SELECT s.user_id, (
-      SELECT g.version FROM games g WHERE g.id=$2 AND (g.white_id=s.user_id OR g.black_id=s.user_id) ${native?"AND g.competition<>'tournament'":''}
+      SELECT g.version FROM games g WHERE g.id=$2 AND (g.white_id=s.user_id OR g.black_id=s.user_id) ${native&&!nativeMonthlyEnabled()?"AND g.competition<>'tournament'":''}
      ) AS version FROM ${native?'mobile_sessions':'sessions'} s WHERE ${native?'s.access_hash=$1 AND s.access_expires_at>clock_timestamp() AND s.idle_expires_at>clock_timestamp() AND s.absolute_expires_at>clock_timestamp()':'s.token_hash=$1 AND s.expires_at>now()'}
   `,[hash,id]);
   const row=rows[0];

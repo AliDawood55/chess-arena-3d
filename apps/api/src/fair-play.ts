@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import type {Request} from 'express';
 import {Accounts} from './accounts.js';
 import {Database} from './database.js';
-import {config} from './config.js';
+import {config,nativeMonthlyEnabled} from './config.js';
 import {requireMobileGameSession} from './mobile-sessions.js';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,7 +35,7 @@ export class FairPlay{
    }
    if(g.state!=='finished'||!g.recent)throw new ConflictException('Report a completed match within 30 days.');
    if(g.competition==='tournament'){
-    if(nativeAccess!==undefined)throw new NotFoundException('Game not found');
+    if(nativeAccess!==undefined&&!nativeMonthlyEnabled())throw new NotFoundException('Game not found');
     const fixture=(await client.query<{month:string}>('SELECT month FROM monthly_competition_fixtures WHERE game_id=$1',[id])).rows[0];
     if(!fixture)throw new ConflictException('Tournament fixture unavailable');
     await client.query('SELECT 1 FROM monthly_competitions WHERE month=$1 FOR UPDATE',[fixture.month]);

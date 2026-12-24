@@ -1,11 +1,12 @@
-import {BadRequestException,Body,ConflictException,Controller,ForbiddenException,Get,HttpCode,HttpException,Injectable,NotFoundException,Param,Post,Req} from '@nestjs/common';
+import {BadRequestException,Body,ConflictException,Controller,ForbiddenException,Get,HttpCode,HttpException,Injectable,NotFoundException,Param,Post,Req,UnauthorizedException} from '@nestjs/common';
 import {randomInt} from 'node:crypto';
 import type {Request} from 'express';
 import type {PoolClient} from 'pg';
 import {inMonthlyTransaction,type MonthlyDb} from './monthly-transaction.js';
 import {Accounts} from './accounts.js';
 import {Database} from './database.js';
-import {config} from './config.js';
+import {config,nativeMonthlyEnabled} from './config.js';
+import {withNativeSession} from './mobile-sessions.js';
 import {consume} from './http.js';
 import {monthlyEnabled,monthlyFixtureId,markMonthlyReady,monthlyStandings} from './monthly-live.js';
 import {predecessor,unsettled,publishedChampionships} from './monthly-bracket.js';
@@ -26,6 +27,7 @@ export function monthlyCalendar(value:unknown){
 type MonthRow={month:string;rules_version:string;state:string;registration_opens_at:Date;registration_closes_at:Date;checkin_closes_at:Date;first_round_at:Date;scheduled_at:Date|null;now:Date};
 type Entry={joined_at:Date;checked_in_at:Date|null;draw_number:number|null;withdrawn_at:Date|null;group_number:number|null;seat_number:number|null};
 type Executor=Pick<PoolClient,'query'>;
+type NativeProof={userId:string;accessToken:string};
 async function getMonth(db:Executor,month:string,lock=false){
  const row=(await db.query<MonthRow>('SELECT *,clock_timestamp() AS now FROM monthly_competitions WHERE month=$1'+(lock?' FOR UPDATE':''),[month])).rows[0];
  if(!row)throw new NotFoundException('Monthly competition not found');
@@ -116,40 +118,69 @@ export class MonthlyCompetition {
   // appeal and result-finalization integration is complete.
   if(!monthlyEnabled())throw new NotFoundException('Monthly competition unavailable');
  }
- async current(){this.enabled();const {rows}=await this.db.pool.query("SELECT t.month FROM monthly_competitions t WHERE state<>'cancelled' AND (t.month>=to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM') OR (t.state='scheduled' AND NOT EXISTS(SELECT 1 FROM monthly_competition_publications p WHERE p.month=t.month))) ORDER BY CASE WHEN t.state='scheduled' AND NOT EXISTS(SELECT 1 FROM monthly_competition_publications p WHERE p.month=t.month) THEN 0 ELSE 1 END,t.month LIMIT 1");const latest=rows[0]?.month??(await this.db.pool.query<{month:string}>('SELECT month FROM monthly_competition_publications ORDER BY month DESC LIMIT 1')).rows[0]?.month??null;return {month:latest};}
- async view(input:unknown){this.enabled();return status(this.db.pool,competitionMonth(input));}
+ async current(db:Executor=this.db.pool){this.enabled();const {rows}=await db.query("SELECT t.month FROM monthly_competitions t WHERE state<>'cancelled' AND (t.month>=to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM') OR (t.state='scheduled' AND NOT EXISTS(SELECT 1 FROM monthly_competition_publications p WHERE p.month=t.month))) ORDER BY CASE WHEN t.state='scheduled' AND NOT EXISTS(SELECT 1 FROM monthly_competition_publications p WHERE p.month=t.month) THEN 0 ELSE 1 END,t.month LIMIT 1");const latest=rows[0]?.month??(await db.query<{month:string}>('SELECT month FROM monthly_competition_publications ORDER BY month DESC LIMIT 1')).rows[0]?.month??null;return {month:latest};}
+ async view(input:unknown,db:Executor=this.db.pool){this.enabled();return status(db,competitionMonth(input));}
+ private async standingsIn(client:PoolClient,month:string){
+  const row=await getMonth(client,month);
+  if(row.state!=='scheduled')throw new ConflictException('Standings unavailable');
+  return monthlyStandings(client,month);
+ }
  async standings(input:unknown){
   this.enabled();const month=competitionMonth(input),client=await this.db.pool.connect();
   try{
    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-   const row=await getMonth(client,month);
-   if(row.state!=='scheduled')throw new ConflictException('Standings unavailable');
-   const standings=await monthlyStandings(client,month);
+   const standings=await this.standingsIn(client,month);
    await client.query('COMMIT');return standings;
   }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
  }
- async ready(token:string|null,input:unknown,data:unknown){
+ private nativeEnabled(){if(!nativeMonthlyEnabled())throw new NotFoundException('Monthly competition unavailable');}
+ async nativePublic(proof:NativeProof,operation:'current'|'view'|'standings',input?:unknown){
+  this.enabled();this.nativeEnabled();
+  return withNativeSession(this.db,proof.userId,proof.accessToken,async client=>{
+   // A repeatable snapshot also keeps standings coherent. The final session
+   // guard is still part of the transaction, so a revoked proof cannot commit.
+   await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+   if(operation==='current')return this.current(client);
+   if(operation==='view')return this.view(input,client);
+   return this.standingsIn(client,competitionMonth(input));
+  });
+ }
+ private async participantId(token:string|null,native?:NativeProof){
+  if(native){this.nativeEnabled();return native.userId;}
+  return (await this.accounts.me(token)).id;
+ }
+ private participant<T>(token:string|null,native:NativeProof|undefined,work:(client:PoolClient,user:string)=>Promise<T>){
+  if(!native)return this.accounts.withShopAccount(token,work);
+  this.nativeEnabled();
+  return withNativeSession(this.db,native.userId,native.accessToken,async client=>{
+   // Same user -> event lock ordering as web; the final native session
+   // guard must come after all business work, not before the event lock.
+   if(!(await client.query('SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[native.userId])).rowCount)throw new UnauthorizedException('Sign in first');
+   return work(client,native.userId);
+  });
+ }
+ async ready(token:string|null,input:unknown,data:unknown,native?:NativeProof){
   this.enabled();const month=competitionMonth(input);
   if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).length!==1)throw new BadRequestException('Invalid tournament fixture');
-  const id=monthlyFixtureId((data as {fixtureId?:unknown}).fixtureId),user=await this.accounts.me(token);
-  if(!await consume(this.db,'monthly-ready:'+user.id,20,60))throw new HttpException('Try again later',429);
-  return this.accounts.withShopAccount(token,async(client,uid)=>{await markMonthlyReady(client,month,id,uid);return status(client,month,uid);});
+  const id=monthlyFixtureId((data as {fixtureId?:unknown}).fixtureId),user=await this.participantId(token,native);
+  if(!await consume(this.db,'monthly-ready:'+user,20,60))throw new HttpException('Try again later',429);
+  return this.participant(token,native,async(client,uid)=>{await markMonthlyReady(client,month,id,uid);return status(client,month,uid);});
  }
- async appeal(token:string|null,input:unknown,data:unknown){
+ async appeal(token:string|null,input:unknown,data:unknown,native?:NativeProof){
   this.enabled();const month=competitionMonth(input);
   if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).length!==2)throw new BadRequestException('Invalid appeal');
-  const value=data as {fixtureId?:unknown;reason?:unknown},id=monthlyFixtureId(value.fixtureId),user=await this.accounts.me(token);
-  if(!await consume(this.db,'monthly-appeal:'+user.id,10,60))throw new HttpException('Try again later',429);
-  return this.accounts.withShopAccount(token,async(client,uid)=>{await submitMonthlyAppeal(client,month,id,uid,value.reason);return status(client,month,uid);});
+  const value=data as {fixtureId?:unknown;reason?:unknown},id=monthlyFixtureId(value.fixtureId),user=await this.participantId(token,native);
+  if(!await consume(this.db,'monthly-appeal:'+user,10,60))throw new HttpException('Try again later',429);
+  return this.participant(token,native,async(client,uid)=>{await submitMonthlyAppeal(client,month,id,uid,value.reason);return status(client,month,uid);});
  }
- async own(token:string|null,input:unknown){this.enabled();const month=competitionMonth(input);return this.accounts.withShopAccount(token,(client,user)=>status(client,month,user));}
- async act(token:string|null,input:unknown,data:unknown){
+ async own(token:string|null,input:unknown,native?:NativeProof){this.enabled();const month=competitionMonth(input);return this.participant(token,native,(client,user)=>status(client,month,user));}
+ async act(token:string|null,input:unknown,data:unknown,native?:NativeProof){
   this.enabled();const month=competitionMonth(input);
   const value=data as {action?:unknown;rulesVersion?:unknown};
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==2||typeof value.action!=='string'||!['register','check-in','withdraw'].includes(value.action)||typeof value.rulesVersion!=='string'||!['royal-monthly-v1',MONTHLY_FORMAT.version].includes(value.rulesVersion))throw new BadRequestException('Accept the current competition rules');
-  const user=await this.accounts.me(token);
-  if(!await consume(this.db,'monthly:'+user.id,20,60))throw new HttpException('Try again later',429);
-  return this.accounts.withShopAccount(token,async(client,id)=>{
+  const user=await this.participantId(token,native);
+  if(!await consume(this.db,'monthly:'+user,20,60))throw new HttpException('Try again later',429);
+  return this.participant(token,native,async(client,id)=>{
    const row=await getMonth(client,month,true);
    if(row.state!=='registration'||row.rules_version!==value.rulesVersion)throw new ConflictException('Registration closed');
    const current=(await client.query<Entry>('SELECT * FROM monthly_competition_entries WHERE month=$1 AND user_id=$2 FOR UPDATE',[month,id])).rows[0];
