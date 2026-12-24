@@ -1,6 +1,7 @@
 import {apiFetch,nativeTransportSelected} from './api-client.js';
 import {t,language} from './i18n.js';
 import {createMonthlyExperience,nextFixture} from './monthly-experience.js';
+import {monthlyPollDelay} from './monthly-polling.js';
 const $=id=>document.getElementById(id);
 const enabled=import.meta.env.MODE!=='native-bundled';
 const monthPattern=/^\d{4}-(0[1-9]|1[0-2])$/;
@@ -20,7 +21,11 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
  if(!enabled)return {setAccount(){},open(){}};
  const dialog=$('monthly-dialog'),trigger=$('monthly-open'),primary=$('monthly-primary'),secondary=$('monthly-withdraw');
  let user=null,month=null,view=null,standings=null,epoch=0,loading=false,busy=false,agreed=false,error='',group=null,appealId=null;
- let bracketKey='',tableKey='';
+ let bracketKey='',tableKey='',refreshTimer=null,failures=0,nativePaused=false,nativeOffline=false;
+ const available=()=>!document.hidden&&!nativePaused&&!nativeOffline&&navigator.onLine!==false;
+ function stopRefresh(){clearTimeout(refreshTimer);refreshTimer=null;}
+ function scheduleRefresh(){stopRefresh();if(dialog.open&&available()&&!loading&&!busy)refreshTimer=setTimeout(()=>void refresh(),monthlyPollDelay(failures));}
+ function resume(){if(dialog.open&&available()){stopRefresh();void refresh();}}
  const experience=createMonthlyExperience({t,language:()=>language,time});
  const path=()=>'/competitions/monthly/'+month;
  const own=()=>'/me'+path();
@@ -162,7 +167,8 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
   catch{if(captured===epoch){trigger.hidden=true;month=null;}}
  }
  async function refresh(){
-  if(loading||busy||!dialog.open||(nativeTransportSelected&&!user))return;
+  if(loading||busy||!dialog.open||!available()||(nativeTransportSelected&&!user))return;
+  stopRefresh();
   const captured=epoch;loading=true;
   if(view){primary.disabled=true;secondary.disabled=true;$('monthly-appeal-submit').disabled=true;}else paint();
   try{
@@ -174,12 +180,13 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
    // the previous snapshot with an explicit error and disabled mutations.
    const table=next.phase==='scheduled'?await request(path()+'/standings'):null;
    if(captured!==epoch||!dialog.open)return;
-   view=next;standings=table;experience.sync(next,receivedAt);error='';
-  }catch{if(captured===epoch)error='Tournament unavailable. Try again.';}
-  finally{if(captured===epoch){loading=false;paint();}}
+   view=next;standings=table;experience.sync(next,receivedAt);error='';failures=0;
+  }catch{if(captured===epoch){failures=Math.min(3,failures+1);error='Tournament unavailable. Try again.';}}
+  finally{if(captured===epoch){loading=false;paint();scheduleRefresh();}}
  }
  async function change(action,id,reason){
-  if(!user||!month||!view||busy||loading||error||!dialog.open)return;
+  if(!user||!month||!view||busy||loading||error||!dialog.open||!available())return;
+  stopRefresh();
   const captured=epoch;busy=true;error='';paint();
   try{
    const next=await (action==='ready'?request(own()+'/ready',{fixtureId:id}):action==='appeal'?request(own()+'/appeal',{fixtureId:id,reason}):request(own(),{action,rulesVersion:view.rulesVersion}));
@@ -195,11 +202,17 @@ export function setupMonthlyCompetition({onAuth,onJoin,canShow}){
  $('monthly-appeal-select').onchange=e=>{if(!busy){appealId=e.target.value;$('monthly-appeal-reason').value='';paint();}};
  $('monthly-consent').onchange=e=>{agreed=e.target.checked;paint();};
  $('monthly-group').onchange=e=>{group=Number(e.target.value);paint();};
- dialog.addEventListener('close',()=>{epoch++;loading=false;busy=false;view=null;standings=null;error='';group=null;agreed=false;appealId=null;$('monthly-appeal-reason').value='';paint();if(trigger.hidden)void discover();});
+ dialog.addEventListener('close',()=>{stopRefresh();failures=0;epoch++;loading=false;busy=false;view=null;standings=null;error='';group=null;agreed=false;appealId=null;$('monthly-appeal-reason').value='';paint();if(trigger.hidden)void discover();});
  window.addEventListener('arena:language',()=>{if(dialog.open)paint();});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(dialog.open)void refresh();else if(trigger.hidden&&user)void discover();}});
- setInterval(()=>{if(dialog.open&&!document.hidden)void refresh();},5000);
- setInterval(()=>{if(dialog.open&&!document.hidden)experience.tick();},1000);
+ function suspend(){stopRefresh();if(dialog.open){error='Tournament unavailable. Try again.';paint();}}
+ document.addEventListener('visibilitychange',()=>{if(!available())suspend();else if(dialog.open)resume();else if(trigger.hidden&&user)void discover();});
+ window.addEventListener('offline',suspend);
+ window.addEventListener('online',resume);
+ if(nativeTransportSelected){
+  window.addEventListener('arena:visibility',e=>{if(typeof e.detail?.active!=='boolean')return;nativePaused=!e.detail.active;if(available())resume();else suspend();});
+  window.addEventListener('arena:network',e=>{if(typeof e.detail?.online!=='boolean')return;nativeOffline=!e.detail.online;if(available())resume();else suspend();});
+ }
+ setInterval(()=>{if(dialog.open&&available())experience.tick();},1000);
  void discover();
- return {open,setAccount(account){const next=account?.signedIn?account.id:null;if(next===user)return;epoch++;user=next;month=null;view=null;standings=null;loading=false;busy=false;error='';agreed=false;group=null;appealId=null;trigger.hidden=true;$('monthly-appeal-reason').value='';paint();if(dialog.open)dialog.close();else void discover();}};
+ return {open,setAccount(account){const next=account?.signedIn?account.id:null;if(next===user)return;stopRefresh();failures=0;epoch++;user=next;month=null;view=null;standings=null;loading=false;busy=false;error='';agreed=false;group=null;appealId=null;trigger.hidden=true;$('monthly-appeal-reason').value='';paint();if(dialog.open)dialog.close();else void discover();}};
 }
