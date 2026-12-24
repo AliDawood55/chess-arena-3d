@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import type {Pool} from 'pg';
+import {loadFairPlayContext} from './fair-play-context.js';
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 type Decision='dismiss'|'review'|'restrict'|'clear';
@@ -46,8 +47,9 @@ export async function inspectReport(pool:Pool,id:string){
     (e.new_rating-e.previous_rating)::int AS delta FROM recent r LEFT JOIN rating_events e ON e.game_id=r.id AND e.user_id=$2 ORDER BY r.ended_at DESC,r.id`,[report.game_id,report.subject_id])).rows;
   const pairSummary=summarizePairHistory(pairRows);
   const engine=report.competition==='tournament'?((await client.query('SELECT state,attempts,completed_at,evidence FROM monthly_competition_analysis WHERE game_id=$1',[report.game_id])).rows[0]??null):null;
+  const context=await loadFairPlayContext(client,report.game_id,engine?.evidence);
   await client.query('COMMIT');
-  return {report,moves:moves.slice(0,512),movesTruncated:moves.length>512,signals,history,pairSummary,engine,warning:'Reports, short games, repeated pairings and engine similarity are not proof of cheating. Review the full evidence; no automatic sanctions.'};
+  return {context,report,moves:moves.slice(0,512),movesTruncated:moves.length>512,signals,history,pairSummary,engine,warning:'Reports, short games, repeated pairings and engine similarity are not proof of cheating. Review the full evidence; no automatic sanctions.'};
  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
 }
 export async function applyReview(pool:Pool,id:string,action:Decision,operator:string,justification:string,days=0){

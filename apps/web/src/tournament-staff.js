@@ -4,6 +4,12 @@ const root='/staff/monthly';
 const enabled=!['native-bundled','native-test','native-bridge-test'].includes(import.meta.env.MODE);
 const roles={admin:['create','freeze','advance','reschedule','cancel','publish'],arbiter:['review','appeal'],reviewer:['report']};
 const words={
+ graph:['Ranked player network','شبكة اللاعبين في المباريات المصنفة'],graphNote:['Experimental patterns, not a cheating verdict. Arrows show short-resignation wins with recorded rating changes, not conserved point transfers.','أنماط تجريبية وليست إثباتًا للغش. الأسهم تمثل انتصارات باستسلام مبكر مع تغيّر تقييم مسجل، وليست انتقالًا محفوظًا للنقاط.'],
+ graphPartial:['Limited or incomplete sample; group indicators suppressed.','العينة محدودة أو ناقصة؛ لم تُحتسب مؤشرات المجموعات.'],graphNone:['No group pattern flagged in this sample.','لم يُرصد نمط جماعي في هذه العينة.'],graphObserved:['Observed ranked games','المباريات المصنفة المرصودة'],graphLost:['Rating lost','التقييم المفقود'],graphGained:['Rating gained','التقييم المكتسب'],graphOther:['Other player','لاعب آخر'],graphFrom:['From','من'],graphTo:['To','إلى'],graphEdges:['Observed directed links','الروابط الموجّهة المرصودة'],graphPatterns:['Group review indicators','مؤشرات مراجعة المجموعات'],graphMore:['Additional patterns omitted from display','مؤشرات إضافية غير معروضة'],graphMissing:['Games with missing rating evidence','مباريات بأدلة تقييم ناقصة'],
+ 'converging-rating-gains':['Rating gains from several opponents','اكتساب التقييم من عدة خصوم'],'three-player-cycle':['Three-player rating cycle','دورة تقييم بين ثلاثة لاعبين'],
+ context:['Historical fair-play context','سياق اللعب النزيه التاريخي'],rankedHistory:['Ranked history','سجل المباريات المصنفة'],tournamentHistory:['Tournament history','سجل البطولات'],games:['Games','المباريات'],pair:['Same opponent','الخصم نفسه'],distinct:['Distinct opponents','عدد الخصوم المختلفين'],shortWins:['Early resignation wins','انتصارات باستسلام مبكر'],shortLosses:['Early resignation losses','خسائر باستسلام مبكر'],ratingDelta:['Rating change','تغير التقييم'],coverage:['Rating samples','عينات التقييم'],limited:['Sample capped; historical flags suppressed','العينة محدودة؛ لم تُحتسب المؤشرات التاريخية'],contextWarning:['Experimental review indicators, not cheating probabilities or verdicts. Scheduled rematches are not ranked flags.','مؤشرات تجريبية للمراجعة وليست احتمالات أو أحكام غش. المواجهات المجدولة لا تُحسب كمؤشرات للمباريات المصنفة.'],
+ 'multiple-signals':['Multiple indicators','مؤشرات متعددة'],'review-suggested':['Review suggested','مراجعة مقترحة'],'no-pattern-flagged':['No pattern flagged','لم يُرصد نمط'],'insufficient-sample':['Insufficient sample','عينة غير كافية'],
+ ranked_pair_concentration:['Concentrated ranked opponents','تركز الخصوم في المباريات المصنفة'],ranked_one_sided_short_resignations:['Repeated one-sided early resignations','استسلام مبكر متكرر من طرف واحد'],ranked_repeated_short_resignations:['Early losses against several opponents','خسائر مبكرة أمام عدة خصوم'],ranked_rating_reversal:['Rating decline followed by recovery','انخفاض التقييم ثم تعافيه'],engine_high_agreement:['High sampled engine agreement','توافق مرتفع مع المحرك في العينة'],
  title:['Tournament administration','إدارة البطولات'],open:['Open staff dashboard','فتح لوحة الإدارة'],close:['Close','إغلاق'],notice:['Experimental workspace. Public competitions remain disabled.','مساحة تجريبية. البطولات العامة غير مفعّلة.'],
  admin:['Administrator','مدير البطولة'],arbiter:['Arbiter','حكم البطولة'],reviewer:['Fair-play reviewer','مراجع اللعب النزيه'],
  month:['Tournament month','شهر البطولة'],newMonth:['New tournament month','شهر البطولة الجديدة'],refresh:['Refresh dashboard','تحديث لوحة الإدارة'],loading:['Loading…','جارٍ التحميل…'],empty:['No tournaments','لا توجد بطولات'],failed:['Request failed. Refresh before making another decision.','تعذّر الطلب. حدّث البيانات قبل اتخاذ قرار آخر.'],rejected:['Request rejected. Check tournament state.','رُفض الطلب. تحقّق من حالة البطولة.'],saved:['Decision saved.','تم حفظ القرار.'],savedRefresh:['Decision saved; refresh the dashboard.','تم حفظ القرار؛ حدّث اللوحة.'],
@@ -77,6 +83,35 @@ export function setupTournamentStaff({canShow}){
    pane.append(node('h3',t('moves')),node('p',moves.map(m=>m.ply+'. '+m.san).join(' ')||t('none'),'staff-moves'));if(evidence.movesTruncated)pane.append(node('p',t('truncated')));
    pane.append(node('h3',t('engine')),node('p',engine?t(engine.state):t('none')));
    for(const color of ['w','b']){const player=engine?.evidence?.players?.[color];if(!player)continue;const details=node('details');details.append(node('summary',t(color==='w'?'white':'black')));for(const [key,value] of [['samples',player.samples],['matches',player.topMoveMatches],['loss',player.meanCentipawnLoss],['interval',player.medianServerMoveIntervalMs]])details.append(node('p',t(key)+': '+val(value)));const ul=node('ul');for(const pos of (player.positions||[]).slice(0,12))ul.append(node('li',pos.ply+' · '+val(pos.played)+' / '+val(pos.best)+' · '+val(pos.cpLoss)));details.append(ul);pane.append(details);}
+   if(evidence.context){
+    const context=evidence.context;pane.append(node('h3',t('context')),node('p',t('contextWarning'),'staff-note'),node('p',date(context.asOf)+' · '+context.windowDays+' days'));
+    for(const color of ['white','black']){
+     const side=context[color];if(!side)continue;
+     const box=node('section','','staff-evidence-item');box.append(node('h3',t(color)+' · '+t(side.priority)));
+     for(const signal of side.signals||[])box.append(node('p',t(signal)));
+     for(const [key,data] of [['rankedHistory',side.ranked],['tournamentHistory',side.tournament]]){
+      const details=node('details');details.append(node('summary',t(key)));
+      for(const [label,value] of [['games',data.total.games],['pair',data.against.games],['distinct',data.distinctOpponents],['shortWins',data.total.shortWins],['shortLosses',data.total.shortLosses],['ratingDelta',data.total.ratingDelta],['coverage',data.total.ratingSamples]])details.append(node('p',t(label)+': '+val(value)));
+      if(data.truncated)details.append(node('p',t('limited')));box.append(details);
+     }pane.append(box);
+    }
+   }
+   const graph=evidence.context?.graph;
+   if(graph){
+    const box=section(t('graph'));box.id='staff-graph';box.append(node('p',t('graphNote'),'staff-note'),node('p',t('graphObserved')+': '+val(graph.observedRankedGames)));
+    const alias=id=>id==='white'||id==='black'?t(id):t('graphOther')+' '+String(id).slice(1);
+    if(graph.partial)box.append(node('p',t('graphPartial'),'staff-note'),node('p',t('graphMissing')+': '+val(graph.missingRatingGames)));
+    else if(!graph.patterns.length)box.append(node('p',t('graphNone')));
+    if(graph.patterns.length){box.append(node('h4',t('graphPatterns')));for(const pattern of graph.patterns){const detail=node('div','','staff-evidence-item');detail.append(node('strong',t(pattern.kind)),node('p',pattern.players.map(alias).join(' · ')),node('p',t('games')+': '+pattern.games));box.append(detail);}
+     if(graph.patternCount>graph.patterns.length)box.append(node('p',t('graphMore')+': '+(graph.patternCount-graph.patterns.length)));
+    }
+    if(graph.edges.length){
+     const details=node('details');details.append(node('summary',t('graphEdges')+' ('+graph.edges.length+')'));
+     const scroll=node('div','','staff-table-scroll'),table=node('table','','staff-table'),head=node('thead'),row=node('tr');
+     for(const key of ['graphFrom','graphTo','games','graphLost','graphGained']){const th=node('th',t(key));th.scope='col';row.append(th);}head.append(row);table.append(head);const body=node('tbody');
+     for(const edge of graph.edges){const tr=node('tr');for(const value of [alias(edge.from),alias(edge.to),edge.games,edge.ratingLost,edge.ratingGained])tr.append(node('td',value));body.append(tr);}table.append(body);scroll.append(table);details.append(scroll);box.append(details);
+    }pane.append(box);
+   }
    pane.append(node('p',t('timing')),node('h3',t('reports')));
    if(!reports.length)pane.append(node('p',t('none')));
    for(const r of reports){const box=node('div','','staff-evidence-item');box.append(node('p',t(r.reason)+' · '+t(r.status)+' · '+t(r.subject_color)));if(r.status==='pending'&&allowed('report'))box.append(actButton('report',()=>start('report',id,r.id,['dismiss','review'])));pane.append(box);}
