@@ -23,9 +23,9 @@ test('revoking a web session during a blocked move rolls back all game changes',
   return {status:r.status,cookie:r.headers.get('set-cookie')?.split(';')[0],body:await r.json()};
  };
  async function player(){
-  const suffix=randomUUID().slice(0,12);
+  const suffix=randomUUID().replaceAll('-','').slice(0,12);
   const r=await request('/auth/register',null,{username:'WebGuard_'+suffix,email:'webguard_'+suffix+'@example.test',password:'disposable-web-guard-test-123'});
-  assert.equal(r.status,201);assert.ok(r.cookie);ids.push(r.body.id);return {id:r.body.id,cookie:r.cookie};
+  assert.equal(r.status,201,JSON.stringify(r.body));assert.ok(r.cookie);ids.push(r.body.id);return {id:r.body.id,cookie:r.cookie};
  }
  try{
   const a=await player(),b=await player();
