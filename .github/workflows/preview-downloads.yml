@@ -1,0 +1,226 @@
+name: Royal Arena test downloads
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/preview-downloads.yml'
+      - 'desktop/**'
+      - 'mobile/**'
+      - 'apps/web/**'
+      - 'packages/chess-core/**'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: preview-downloads-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Locate installed Android SDK manager
+        id: android-tools
+        shell: bash
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ] || command -v sdkmanager >/dev/null 2>&1; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        if: steps.android-tools.outputs.available != 'true'
+        with:
+          packages: 'platform-tools'
+      - name: Install and verify exact Android SDK toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$manager" ]; then
+            manager="$(command -v sdkmanager)"
+          fi
+          "$manager" --version
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+          set -o pipefail
+          # Android 17 uses the major.minor package ID android-37.0.
+          # The integer compileSdk 37 remains unchanged in the Gradle source.
+          if [ ! -f "$sdk/platforms/android-37.0/android.jar" ] || [ ! -x "$sdk/build-tools/37.0.0/aapt2" ]; then
+            "$manager" --sdk_root="$sdk" "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+          test -f "$sdk/platforms/android-37.0/android.jar"
+          test -x "$sdk/build-tools/37.0.0/aapt2"
+          cat "$sdk/platforms/android-37.0/source.properties"
+          "$sdk/build-tools/37.0.0/aapt2" version
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+      - run: npm ci --prefix mobile
+      - run: npm run check --prefix mobile
+      - name: Validate checked-in Royal art and reviewed source
+        run: |
+          npm run art:validate
+          git diff --exit-code HEAD -- apps/web apps/api packages assets package.json package-lock.json mobile/bridge mobile/scripts
+      - name: Sync offline test bundle
+        working-directory: mobile
+        run: node scripts/sync.mjs bundled android native-bundled
+      - name: Compile and test Android
+        working-directory: mobile/android
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+      - name: Inspect APK and enforce release gate
+        working-directory: mobile
+        run: |
+          java tests/CheckApk.java android/app/build/outputs/apk/debug/app-debug.apk
+          if npm run release:preflight; then
+            echo "Release unexpectedly enabled"
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p "$RUNNER_TEMP/royal-android"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/royal-android/RoyalArena-Android.apk"
+          cd "$RUNNER_TEMP/royal-android"
+          sha256sum RoyalArena-Android.apk > SHA256SUMS.txt
+          printf '%s\n' 'Offline debug preview; not a production release. Extract ZIP and install the APK on Android 8.0+.' 'If an earlier debug build uses another signing key, Android may require uninstalling it first (local app data will be lost).' > README.txt
+          printf '%s\n' "$GITHUB_SHA" > SOURCE-COMMIT.txt
+      - uses: actions/upload-artifact@v7
+        id: download
+        with:
+          name: RoyalArena-Android-APK
+          path: ${{ runner.temp }}/royal-android/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Download link
+        run: echo "[Download Android APK ZIP](${{ steps.download.outputs.artifact-url }}) — offline debug build; physical-device testing pending." >> "$GITHUB_STEP_SUMMARY"
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: npm ci
+      - run: npm run art:validate
+      - run: npm run build:native --workspace=@arena/web
+      - name: Build portable Windows x64 preview
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'royal-windows'
+          dotnet publish desktop/windows/RoyalArena.csproj -c Release -r win-x64 --self-contained true -o $out
+          if ($LASTEXITCODE -ne 0) { throw 'Windows launcher compilation failed' }
+          Copy-Item apps/web/dist-native (Join-Path $out 'www') -Recurse
+          if (!(Test-Path (Join-Path $out 'RoyalArena.exe'))) { throw 'Missing executable' }
+          if (!(Test-Path (Join-Path $out 'www/index.html'))) { throw 'Missing web bundle' }
+          $env:GITHUB_SHA | Set-Content (Join-Path $out 'SOURCE-COMMIT.txt')
+          @(
+            'Royal Arena offline Windows x64 preview',
+            'Extract the complete ZIP. Run RoyalArena.exe without administrator privileges.',
+            'It opens your default browser at a temporary local loopback address. Keep the console open while playing; Ctrl+C stops it.',
+            'No Node.js or separate .NET runtime installation is required. No online accounts, tournaments, or Stockfish binary.',
+            'Unsigned development executable; do not bypass security policy. If blocked, use the local source build.'
+          ) | Set-Content (Join-Path $out 'README.txt')
+          Get-FileHash (Join-Path $out 'RoyalArena.exe') -Algorithm SHA256 | Select-Object -ExpandProperty Hash | Set-Content (Join-Path $out 'SHA256-EXE.txt')
+      - run: npx playwright install chromium
+      - name: Test packaged launcher and actual offline chess move
+        shell: pwsh
+        run: node desktop/windows/smoke.mjs "$env:RUNNER_TEMP/royal-windows/RoyalArena.exe"
+      - uses: actions/upload-artifact@v7
+        id: download
+        with:
+          name: RoyalArena-Windows-x64-Portable
+          path: ${{ runner.temp }}/royal-windows/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Download link
+        shell: pwsh
+        run: Add-Content $env:GITHUB_STEP_SUMMARY '[Download Windows x64 portable ZIP](${{ steps.download.outputs.artifact-url }})'
+  ios-simulator:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Select installed compatible Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          selected=''
+          for app in /Applications/Xcode*.app; do
+            test -d "$app/Contents/Developer" || continue
+            version="$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version | awk 'NR==1 {split($2,a,".");print a[1]}')"
+            if [[ "$version" =~ ^[0-9]+$ ]] && [ "$version" -ge 27 ]; then
+              selected="$app/Contents/Developer"
+              break
+            fi
+          done
+          if [ -z "$selected" ]; then
+            echo "::error::No supported Xcode 27 or later installed on this public runner. Apple app compilation remains blocked; do not lower the gate."
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$selected" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$selected" xcodebuild -version
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: npm ci --prefix mobile
+      - run: npm run check --prefix mobile
+      - name: Validate checked-in Royal art and reviewed source
+        run: |
+          npm run art:validate
+          git diff --exit-code HEAD -- apps/web apps/api packages assets package.json package-lock.json mobile/bridge mobile/scripts
+      - name: Sync offline iOS simulator bundle
+        working-directory: mobile
+        run: node scripts/sync.mjs bundled ios native-bundled
+      - name: Compile and package unsigned simulator application
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies -project ios/App/App.xcodeproj -scheme App
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/royal-ios-build" CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/royal-ios-build/Build/Products/Debug-iphonesimulator/App.app"
+          test -d "$app"
+          mkdir -p "$RUNNER_TEMP/royal-ios"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/royal-ios/RoyalArena-iOS-Simulator.zip"
+          cd "$RUNNER_TEMP/royal-ios"
+          shasum -a 256 RoyalArena-iOS-Simulator.zip > SHA256SUMS.txt
+          printf '%s\n' "$GITHUB_SHA" > SOURCE-COMMIT.txt
+          printf '%s\n' 'Unsigned iOS Simulator application for macOS with a compatible Xcode simulator.' 'Extract the inner ZIP and install App.app into a booted simulator with xcrun simctl install booted App.app.' 'Not an IPA, not installable on a physical iPhone. Physical devices require Apple development signing and provisioning.' > README.txt
+      - uses: actions/upload-artifact@v7
+        id: download
+        with:
+          name: RoyalArena-iOS-Simulator
+          path: ${{ runner.temp }}/royal-ios/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Download link
+        run: echo "[Download iOS Simulator build](${{ steps.download.outputs.artifact-url }}) — macOS simulator only; not an iPhone installer." >> "$GITHUB_STEP_SUMMARY"

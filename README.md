@@ -1,6 +1,60 @@
-# Chess Arena 3D
+<div align="center">
 
-A browser chess game with an ivory and charcoal Staunton set, local two-player play, computer opponents and private online games. Accounts, match history and progression use NestJS and PostgreSQL. Public ranked matchmaking is disabled.
+# ♔ Chess Arena 3D — Royal Arena
+
+**Classic chess. A royal 3D experience.**
+
+[![Game CI](https://github.com/AliDawood55/chess-arena-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/AliDawood55/chess-arena-3d/actions/workflows/ci.yml)
+[![Test downloads](https://github.com/AliDawood55/chess-arena-3d/actions/workflows/preview-downloads.yml/badge.svg?branch=main)](https://github.com/AliDawood55/chess-arena-3d/actions/workflows/preview-downloads.yml?query=branch%3Amain)
+
+[Download test builds](#download-royal-arena) · [Features](#features) · [Development](#run-locally) · [العربية](#التحميل-والتجربة)
+
+**Development preview — not a production release**
+
+</div>
+
+Royal Arena is a bilingual 3D/2D chess platform featuring classic Staunton pieces, smooth animations, local multiplayer, computer opponents, private online matches and experimental competitive tournaments. The shared web renderer uses Three.js, with a NestJS/PostgreSQL backend and Android/iOS test wrappers.
+
+## Download Royal Arena
+
+| Platform | Package | Status / download |
+| --- | --- | --- |
+| **Android** | APK, Android 8.0+ | [Android test builds](https://github.com/AliDawood55/chess-arena-3d/actions/workflows/preview-downloads.yml?query=branch%3Amain) — choose `RoyalArena-Android-APK`. |
+| **Windows** | Portable Windows 10/11 x64 ZIP | [Windows test builds](https://github.com/AliDawood55/chess-arena-3d/actions/workflows/preview-downloads.yml?query=branch%3Amain) — choose `RoyalArena-Windows-x64-Portable`. |
+| **iOS / iPadOS** | Unsigned iOS Simulator app | [Simulator builds](https://github.com/AliDawood55/chess-arena-3d/actions/workflows/preview-downloads.yml?query=branch%3Amain) — choose `RoyalArena-iOS-Simulator`. Physical iPhone installation requires Apple signing; no IPA is currently distributed. |
+| **Source** | GitHub source ZIP | [Download main source](https://github.com/AliDawood55/chess-arena-3d/archive/refs/heads/main.zip). |
+
+Open the **latest successful main run** in the [test download workflow](https://github.com/AliDawood55/chess-arena-3d/actions/workflows/preview-downloads.yml?query=branch%3Amain), scroll to Artifacts, and sign in to GitHub to download. Each platform job uploads only after its build and applicable checks succeed. Artifacts expire after 30 days; links to the workflow remain stable. If a build is still running or fails, no new validated download is claimed. The repository is public, but these are testing artifacts, not a public store or production release.
+
+### Installation
+
+- **Android:** Extract the downloaded ZIP, open `RoyalArena-Android.apk` on your phone, and approve installation only for this trusted source if Android prompts. If an existing debug installation has a different signing key, back up any important local data before uninstalling it. Debug builds use development signing, not the final store identity.
+- **Windows:** Extract the entire ZIP to a folder. Double-click `RoyalArena.exe` (no administrator privileges or separate Node.js/.NET installation needed). It starts a loopback-only local server and opens your default browser. Keep the console open; Ctrl+C stops it. This is a portable unsigned x64 preview, not an installer. If your device blocks unsigned software, use the source setup below instead of bypassing security policy.
+- **iOS:** On a Mac with compatible Xcode, extract the artifact and its inner simulator ZIP, boot an iOS simulator, then run `xcrun simctl install booted App.app`. See [native testing instructions](mobile/README.md) for device signing and development builds. An unsigned simulator app cannot be installed on an actual iPhone.
+
+These downloads deliberately use the **offline, engine-free native-bundled profile**: local play, 2D/3D, and built-in JavaScript computer opponents. Accounts, online games, tournaments, and advanced Stockfish analysis are not enabled in these packages. Device performance and battery use are not certified by compilation. No production backend is deployed by this workflow.
+
+## Features
+
+- Royal 3D and classic 2D boards, visible piece animations, capture trays, clocks, legal moves, replay and PGN export.
+- Local two-player and computer games with three difficulty levels.
+- Web development: accounts, private invitations, matchmaking, progression, board collection and cosmetic rewards.
+- Experimental ranked and monthly competition systems: staff review, appeals, fair-play evidence, group stage and knockout rounds.
+- Server-authoritative game state, shared database transactions, replica recovery, bilingual Arabic/English interface, mobile layouts and adaptive refresh.
+
+## التحميل والتجربة
+
+افتح [صفحة نسخ الاختبار](https://github.com/AliDawood55/chess-arena-3d/actions/workflows/preview-downloads.yml?query=branch%3Amain)، واختر أحدث تشغيل ناجح، ثم نزّل الملف المناسب من Artifacts بعد تسجيل الدخول إلى GitHub.
+
+- Android: فك الضغط وثبّت ملف APK.
+- Windows: فك الضغط كاملًا وشغّل RoyalArena.exe.
+- iPhone: النسخة المتاحة حاليًا للمحاكي على Mac فقط؛ تثبيت التطبيق على جهاز iPhone يحتاج توقيع Apple.
+
+النسخ مخصّصة لتجربة اللعب المحلي، وليست إصدارًا نهائيًا أو لعبة منشورة على المتاجر. ميزات اللعب عبر الإنترنت والبطولات تحتاج بيئة Backend معتمدة.
+
+## Project status
+
+The seven tournament, anti-cheat, rules, distributed, native, experience and database phases (#81–#87) are integrated. The post-merge QA and security review remains ongoing; experimental production features stay gated. No production deployment or store release has been approved. See [project engineering notes](docs/engineering-report.md), [native testing](mobile/README.md) and [distributed pressure testing](docs/distributed-tournament-pressure.md).
 
 ## Run locally
 Use Node 22.12+, Docker and Blender with NumPy. For a fresh checkout, create the environment file only if none exists.
@@ -27,12 +81,12 @@ Friend mode is casual with optional clocks. It checks for updates every 1.5 seco
 This repository is public as requested by the project owner. Public visibility does not itself grant an open-source license. No project license has been selected yet. Do not commit secrets, real accounts, tokens, production database dumps or service API keys. Review asset provenance and licensing before adding external or generated assets. Third-party packages retain their own licenses; if Stockfish is distributed later, meet GPLv3 obligations for the exact binary and corresponding source.
 
 ## Progression and competition
-`GET /api/v1/me/progression` returns private casual match statistics, cosmetic achievements, and provisional Elo/XP/coin balances. `GET /api/v1/leaderboard` exposes only verified players with eligible ranked history, with bounded pagination. Ranked settlement runs transactionally from the persisted final game state; the public API cannot create ranked games. Ranked test fixtures exercise Elo, XP, coins and duplicate settlement. Friends get casual W/L/D and one-time completion/checkmate badges, plus bounded cosmetic XP for eligible completed matches, never ranked Elo or repeatable currency. Starting rating 1200, K=32; XP/coin awards (win 30/10, draw 20/6, loss 10/3), 100 XP per level are provisional balancing choices. No cash value, spending, skin shop, or live ranked matchmaker yet.
+`GET /api/v1/me/progression` returns private casual match statistics, cosmetic achievements, and provisional Elo/XP/coin balances. `GET /api/v1/leaderboard` exposes only verified players with eligible ranked history, with bounded pagination. Ranked settlement runs transactionally from the persisted final game state; the public API cannot create ranked games. Ranked test fixtures exercise Elo, XP, coins and duplicate settlement. Friends get casual W/L/D and one-time completion/checkmate badges, plus bounded cosmetic XP for eligible completed matches, never ranked Elo or repeatable currency. Starting rating 1200, K=32; XP/coin awards (win 30/10, draw 20/6, loss 10/3), 100 XP per level are provisional balancing choices. No cash value. The later integrated candidate includes an experimental ranked matchmaker and cosmetic shop; ranked remains gated in production.
 
 ## Computer opponents
 Easy (random), Medium (bounded two-ply local search) and Hard (bounded three-ply local search or native Stockfish) are available. Local computation runs in a dedicated Web Worker; restart, undo, mode and difficulty changes cancel outstanding work. Every returned move is revalidated on the client. These are training games, not rated games.
 
-To enable optional Stockfish, install the native executable from https://stockfishchess.org/download/ or your OS package manager and set `STOCKFISH_PATH` to its absolute path in the API environment, then restart the API. Sign in and choose Hard. Guests, an unavailable engine and rate-limited requests automatically use the local worker. The app does not bundle a Stockfish binary; the separately installed process communicates over UCI. Review GPLv3 source and license obligations before redistributing any binary (https://official-stockfish.github.io/docs/stockfish-wiki/Developers.html). The API limits engine processes to two, one thread per process, bounded hash and search time, canonical replayed UCI moves and authenticated per-user quotas. Production still needs distributed limits and process isolation.
+To enable optional Stockfish, install the native executable from https://stockfishchess.org/download/ or your OS package manager and set `STOCKFISH_PATH` to its absolute path in the API environment, then restart the API. Sign in and choose Hard. Guests, an unavailable engine and rate-limited requests automatically use the local worker. Offline native/desktop previews do not bundle Stockfish. The separate web distribution supports the pinned WASM engine described below, and an optionally installed API process communicates over UCI. Review GPLv3 source and license obligations before redistributing any binary (https://official-stockfish.github.io/docs/stockfish-wiki/Developers.html). The API limits engine processes to two, one thread per process, bounded hash and search time, canonical replayed UCI moves and authenticated per-user quotas. Production still needs distributed limits and process isolation.
 
 ## Royal Arena 3D art
 The original Royal runtime GLBs and their manifest are included in Git. Run `npm run art:generate` with Blender on PATH only when regenerating the artwork or the editable Blender scene. The generator creates the editable `assets/models/generated/royal-arena.blend` plus 14 GLB assets in `apps/web/public/models/royal`. Three.js loads and validates the assets, preserves chess-square coordinates and server rules, and falls back to procedural pieces if art files are absent. CI runs Blender in a new headless process, checks the loaded board in Chromium, and uploads the editable scene, models, static web build and real browser screenshots as `royal-arena-preview`. The static build supports local play; account and friend features require the API and database. See `assets/blender/ROYAL.md`. The dashboard uses a WebP preview of the court. Gameplay always renders the live scene.
@@ -58,7 +112,7 @@ Each new server-completed private match ending in checkmate or draw with at leas
 The collection displays total XP and progress toward the next level. A separate static starting-position preview shows any catalog palette, even a locked design, without equipping it. An account-scoped, nonblocking notification compares successive authenticated collection snapshots to announce newly unlocked boards or increased XP. It refreshes after a server-confirmed friend match finishes and on dashboard/collection entry. Initial sign-in loads existing rewards without announcing them again; notifications are session-local, not a persistent inbox. Active games hide reward notifications. No additional database migration is needed for this refinement.
 
 ## Private match clocks
-Private rooms can be untimed (default), 3+0, 3+2, 5+0, 5+3, 10+0, 10+5, 15+0 or 15+10. Each side starts with the selected minutes and receives the selected seconds at each completed handoff. PostgreSQL time and the locked game row determine elapsed time and timeout; the browser only displays an estimate from snapshots. Clocks begin when the second player joins and run during disconnects, animations and network delay. A late move cannot reverse an expired game. Use 2D or disable animation for faster matches. Results settle on the next member poll/move/resignation/redeem; there is no independent background sweeper, so an abandoned timed room may remain active in history until opened. Casual timeout rules declare a draw against a bare king or in standard insufficient-material positions; not a complete theoretical FIDE dead-position solver. Timeouts do not grant cosmetic XP, rating or currency. Timed private games are not ranked. Migration 006 adds clock state without changing existing untimed games. Back up and migrate before restarting the API. PGN exports include TimeControl for timed games.
+Private rooms can be untimed (default), 3+0, 3+2, 5+0, 5+3, 10+0, 10+5, 15+0 or 15+10. Each side starts with the selected minutes and receives the selected seconds at each completed handoff. PostgreSQL time and the locked game row determine elapsed time and timeout; the browser only displays an estimate from snapshots. Clocks begin when the second player joins and run during disconnects, animations and network delay. A late move cannot reverse an expired game. Use 2D or disable animation for faster matches. Results settle on the next member poll/move/resignation/redeem, or through the opt-in [background expiry worker](docs/clock-expiry-worker.md). Casual timeout rules declare a draw against a bare king or in standard insufficient-material positions; not a complete theoretical FIDE dead-position solver. Timeouts do not grant cosmetic XP, rating or currency. Timed private games are not ranked. Migration 006 adds clock state without changing existing untimed games. Back up and migrate before restarting the API. PGN exports include TimeControl for timed games.
 
 ## Distributed staging
 See [distributed API architecture](docs/distributed-systems.md). With generated Blender assets, run `docker compose -f compose.distributed.yaml up -d --build --scale api=3 --wait` and visit http://127.0.0.1:8080. This is a separate loopback-only staging database, not the existing local user database. Shared presence, bounded request admission and connection pools support horizontally scaled APIs. CI includes cross-process concurrency and Docker gateway failover checks. PostgreSQL is still one primary; no production high availability or certified player capacity is implied. Apply migration 007 before starting updated APIs and keep expired-record cleanup scheduled. Native Stockfish is optional and not in the staging container image.
@@ -66,7 +120,7 @@ See [distributed API architecture](docs/distributed-systems.md). With generated 
 ## Captured piece trays and manual clocks
 The 3D board has two physical capture racks. Captured white models move to the right, captured black models to the left relative to the default player-facing camera (the entire scene may be orbited). They use the same loaded GLBs as active pieces; inventory derives from validated verbose history, including en passant and promotion captures. Undo, resume, renderer switching and restart reconstruct inventory without guessing from a board count. The 2D board shows equivalent piece strips, stacked on narrow portrait displays. No new Blender assets are needed.
 
-New timed private rooms offer manual (default in the UI) or automatic clock operation. Untimed and existing automatic rooms are preserved. Fixed 3, 5, 10 and 15 minute presets have no increment; the other presets retain their increments. In manual mode, after a legal move the mover's time continues and the opponent must wait until the mover presses their enabled clock button. Increment, if any, is awarded only on that press. Checkmate/draw ends immediately; timeout before pressing is still the mover's loss, subject to the existing casual insufficient-material draw policy. The durable pending handoff and clock version survive reconnection, replica changes and retries. Migration 008 adds only the manual clock state and additional presets. Back up before updating existing databases; Docker staging migrates on startup. No independent timeout sweeper or latency compensation, no ranked timing. Migration 009 adds 3+0 to the allowed presets.
+New timed private rooms offer manual (default in the UI) or automatic clock operation. Untimed and existing automatic rooms are preserved. Fixed 3, 5, 10 and 15 minute presets have no increment; the other presets retain their increments. In manual mode, after a legal move the mover's time continues and the opponent must wait until the mover presses their enabled clock button. Increment, if any, is awarded only on that press. Checkmate/draw ends immediately; timeout before pressing is still the mover's loss, subject to the existing casual insufficient-material draw policy. The durable pending handoff and clock version survive reconnection, replica changes and retries. Migration 008 adds only the manual clock state and additional presets. Back up before updating existing databases; Docker staging migrates on startup. See the newer [background expiry worker](docs/clock-expiry-worker.md) and [ranked matchmaking](docs/ranked-matchmaking.md) for integrated behavior; no latency compensation is claimed. Migration 009 adds 3+0 to the allowed presets.
 
 ## Royal match controls
 
