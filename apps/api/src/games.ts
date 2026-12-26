@@ -8,7 +8,14 @@ import { Database } from './database.js';
 import { config,nativeMonthlyEnabled } from './config.js';
 import { Progression } from './progression.js';
 import {requireMobileGameSession} from './mobile-sessions.js';
-type NativeProof={userId:string;accessToken:string};
+import {requireWebGameSession,webSessionCookie} from './web-session-guard.js';
+type GameProof={userId:string;accessToken:string}|{userId:string;webToken:string};
+function sessionProof(userId:string,nativeAccess?:string,webToken?:string):GameProof|undefined{
+ if(nativeAccess!==undefined&&webToken!==undefined)throw new UnauthorizedException('Ambiguous session');
+ if(nativeAccess!==undefined)return {userId,accessToken:nativeAccess};
+ if(webToken!==undefined)return {userId,webToken};
+ return undefined; // trusted internal service calls only
+}
 import {parsePreset,parseClockMode,presetSettings,readClock,flagResult,type ClockRow} from './clock.js';
 import {tournamentForfeitResult} from './monthly-rules.js';
 import {GameReplayCache} from './game-replay-cache.js';
@@ -42,13 +49,16 @@ function summary(g:GameRow,user:string){
 export class Games {
   private readonly replays=new GameReplayCache();
   constructor(private readonly db:Database,private readonly progression:Progression){}
-  private async tx<T>(fn:(client:PoolClient)=>Promise<T>,native?:NativeProof):Promise<T>{
+  private async tx<T>(fn:(client:PoolClient)=>Promise<T>,proof?:GameProof):Promise<T>{
     const client=await this.db.pool.connect();
     try{
       await client.query('BEGIN');const result=await fn(client);
       // Last lock in the transaction. No game, user, rating or presence
       // work may follow it. Revocation wins or waits for this commit.
-      if(native)await requireMobileGameSession(client,native.userId,native.accessToken);
+      if(proof){
+        if('accessToken' in proof)await requireMobileGameSession(client,proof.userId,proof.accessToken);
+        else await requireWebGameSession(client,proof.userId,proof.webToken);
+      }
       await client.query('COMMIT');return result;
     }
     catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
@@ -58,7 +68,16 @@ export class Games {
     // a row lock. Keep the internal expiry and capability-invite paths
     // explicit: those callers have a separate authorization mechanism.
     const membership=user===undefined?'':' AND (g.white_id=$2 OR g.black_id=$2)';
-    const query=`SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.id=$1`+membership+' '+(write?'FOR UPDATE OF g':'FOR SHARE OF g');
+    // A poll can wait behind invitation redemption. Lock the game before
+    // joining profiles so a refreshed black_id cannot keep the old empty
+    // seat's LEFT JOIN result for the newly active version.
+    const lock=write?'FOR UPDATE OF g':'FOR SHARE OF g';
+    const query=`SELECT g.*,
+      CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,
+      CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name
+      FROM (SELECT g.* FROM games g WHERE g.id=$1${membership} ${lock}) g
+      JOIN users w ON w.id=g.white_id
+      LEFT JOIN users b ON b.id=g.black_id`;
     const {rows}=await client.query<GameRow>(query,user===undefined?[id]:[id,user]);
     if(!rows[0])throw new NotFoundException('Game not found');
     return rows[0];
@@ -117,28 +136,28 @@ export class Games {
     const ratingChange=g.rated&&g.state==='finished'?(await client.query<{previous:number;current:number}>('SELECT previous_rating AS previous,new_rating AS current FROM rating_events WHERE game_id=$1 AND user_id=$2',[g.id,user])).rows[0]??null:null;
     return {...summary(g,user),...(g.rated?{rankedRatings:{white:g.ranked_white_start,black:g.ranked_black_start},ratingChange}:{}),clock:g.clock_preset==='untimed'?null:readClock(g,at??await this.now(client)),initialFen:g.initial_fen,moves:moves.map(m=>({from:m.from_square,to:m.to_square,...(m.promotion?{promotion:m.promotion}:{}),san:m.san}))};
   }
-  private async readForCaller<T>(user:string,nativeAccess:string|undefined,read:(executor:Pick<PoolClient,'query'>)=>Promise<T>){
-    if(nativeAccess===undefined)return read(this.db.pool);
-    return this.tx(read,{userId:user,accessToken:nativeAccess});
+  private async readForCaller<T>(user:string,nativeAccess:string|undefined,read:(executor:Pick<PoolClient,'query'>)=>Promise<T>,webToken?:string){
+    const proof=sessionProof(user,nativeAccess,webToken);
+    return proof?this.tx(read,proof):read(this.db.pool);
   }
-  async players(user:string,id:string,nativeAccess?:string){
+  async players(user:string,id:string,nativeAccess?:string,webToken?:string){
     const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<{white_name:string;white_avatar:string|null;black_name:string|null;black_avatar:string|null;white_id:string|null;black_id:string|null}>(`
       SELECT CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,w.avatar_jpeg AS white_avatar,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name,b.avatar_jpeg AS black_avatar,CASE WHEN w.deleted_at IS NULL THEN w.id END AS white_id,CASE WHEN b.deleted_at IS NULL THEN b.id END AS black_id
       FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id
       WHERE g.id=$1 AND (g.white_id=$2 OR g.black_id=$2)
-    `,[validId(id),user]));
+    `,[validId(id),user]),webToken);
     if(!rows[0])throw new NotFoundException('Game not found');
     const row=rows[0];
     return {white:{username:row.white_name,avatar:row.white_avatar,...(nativeAccess===undefined?{id:row.white_id}:{})},black:row.black_name?{username:row.black_name,avatar:row.black_avatar,...(nativeAccess===undefined?{id:row.black_id}:{})}:null};
   }
-  async list(user:string,nativeAccess?:string){
-    const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<GameRow>(`SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE (g.white_id=$1 OR g.black_id=$1) ${nativeAccess===undefined||nativeMonthlyEnabled()?'':"AND g.competition<>'tournament'"} ORDER BY g.created_at DESC LIMIT 20`,[user]));
+  async list(user:string,nativeAccess?:string,webToken?:string){
+    const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<GameRow>(`SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE (g.white_id=$1 OR g.black_id=$1) ${nativeAccess===undefined||nativeMonthlyEnabled()?'':"AND g.competition<>'tournament'"} ORDER BY g.created_at DESC LIMIT 20`,[user]),webToken);
     return rows.map(g=>summary(g,user));
   }
   // A separate bounded list of actionable games, independent of the
   // recent-history limit. Looking at the lobby must not advertise a
   // player as present on a board or count as a move/clock press.
-  async listOpen(user:string,nativeAccess?:string){
+  async listOpen(user:string,nativeAccess?:string,webToken?:string){
     const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<GameRow&{observed_at:Date}>(`
       SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name,statement_timestamp() AS observed_at
       FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id
@@ -147,7 +166,7 @@ export class Games {
         AND (g.state='active' OR (g.state='waiting' AND g.created_at>statement_timestamp()-interval '30 minutes'))
       ORDER BY CASE WHEN g.state='active' AND g.competition IN ('casual','ranked','tournament') THEN 0
                     WHEN g.state='active' THEN 1 ELSE 2 END,g.created_at DESC,g.id
-      LIMIT 20`,[user]));
+      LIMIT 20`,[user]),webToken);
     const open=[];
     for(const row of rows){
       let game:GameRow=row;
@@ -159,7 +178,7 @@ export class Games {
         game=await this.tx(async client=>{
           const current=await this.row(client,row.id,true,user);
           return this.expire(client,current,await this.now(client));
-        },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
+        },sessionProof(user,nativeAccess,webToken));
       }
       if(game.state!=='finished')open.push(summary(game,user));
     }
@@ -170,7 +189,7 @@ export class Games {
       const {rows}=await client.query<{n:number;tournament_active:boolean}>("SELECT count(*)::int AS n,COALESCE(bool_or(state='active' AND competition='tournament'),false) AS tournament_active FROM games WHERE (white_id=$1 OR black_id=$1) AND (state='active' OR (state='waiting' AND created_at>now()-interval '30 minutes'))",[user]);
       if(rows[0].tournament_active||rows[0].n>=5)throw new ConflictException('Finish or cancel a match before creating another');
   }
-  async create(user:string,input:unknown={},nativeAccess?:string){
+  async create(user:string,input:unknown={},nativeAccess?:string,webToken?:string){
     const data=body(input),preset=parsePreset(data.timeControl),settings=presetSettings(preset),mode=parseClockMode(data.clockMode,preset);
     return this.tx(async client=>{
       await this.reserveSeat(client,user);
@@ -178,9 +197,9 @@ export class Games {
       await client.query("INSERT INTO games(id,white_id,state,initial_fen,current_fen,clock_preset,white_ms,black_ms,clock_mode) VALUES($1,$2,'waiting',$3,$3,$4,$5,$5,$6)",[id,user,fen,preset,settings?.initialMs??null,mode]);
       await client.query('INSERT INTO game_invites(token_hash,game_id,expires_at) VALUES($1,$2,$3)',[digest(token),id,expiresAt]);
       return {game:await this.snapshot(client,await this.row(client,id,true),user),invitation:{token,expiresAt:expiresAt.toISOString()}};
-    },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
+    },sessionProof(user,nativeAccess,webToken));
   }
-  async previewInvite(user:string,input:unknown,nativeAccess?:string){
+  async previewInvite(user:string,input:unknown,nativeAccess?:string,webToken?:string){
     const data=body(input),token=data.token;
     if(Object.keys(data).length!==1||typeof token!=='string'||!tokenPattern.test(token))throw new BadRequestException('Invalid invitation');
     const {rows}=await this.readForCaller(user,nativeAccess,executor=>executor.query<{username:string;avatar:string|null;timeControl:string}>(`
@@ -188,11 +207,11 @@ export class Games {
       FROM game_invites i JOIN games g ON g.id=i.game_id JOIN users u ON u.id=g.white_id
       WHERE i.token_hash=$1 AND i.expires_at>clock_timestamp() AND i.redeemed_by IS NULL
         AND g.state='waiting' AND g.black_id IS NULL AND g.white_id<>$2 AND u.deleted_at IS NULL
-    `,[digest(token),user]));
+    `,[digest(token),user]),webToken);
     if(!rows[0])throw new NotFoundException('Invitation unavailable');
     return rows[0];
   }
-  async redeem(user:string,input:unknown,nativeAccess?:string){
+  async redeem(user:string,input:unknown,nativeAccess?:string,webToken?:string){
     const token=body(input).token;
     if(typeof token!=='string'||!tokenPattern.test(token))throw new BadRequestException('Invalid invitation');
     return this.tx(async client=>{
@@ -207,11 +226,11 @@ export class Games {
       await client.query("UPDATE games SET black_id=$2,state='active',version=version+1,turn_started_at=CASE WHEN clock_preset<>'untimed' THEN clock_timestamp() ELSE NULL END WHERE id=$1",[g.id,user]);
       await client.query('UPDATE game_invites SET redeemed_by=$2,redeemed_at=now() WHERE game_id=$1',[g.id,user]);
       return this.snapshot(client,await this.row(client,g.id,true),user);
-    },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
+    },sessionProof(user,nativeAccess,webToken));
   }
   // Read-only polls share locks; only an actual flag needs a write lock.
   // Release the shared transaction before rechecking expiry under FOR UPDATE.
-  private async readSnapshot(user:string,id:string,known:string|undefined,write:boolean,nativeAccess?:string){
+  private async readSnapshot(user:string,id:string,known:string|undefined,write:boolean,nativeAccess?:string,webToken?:string){
     return this.tx(async client=>{
       let game=await this.row(client,id,write,user);
       member(game,user);
@@ -223,7 +242,7 @@ export class Games {
       }
       const snapshot=known===String(game.version)?{...summary(game,user),clock:game.clock_preset==='untimed'?null:readClock(game,at!),unchanged:true}:await this.snapshot(client,game,user,at);
       let opponentPresent:boolean|null=null;
-      if(nativeAccess!==undefined&&snapshot.state==='active'&&snapshot.myColor){
+      if((nativeAccess!==undefined||webToken!==undefined)&&snapshot.state==='active'&&snapshot.myColor){
         // Presence is optional, but a failed SQL statement must not poison
         // the game transaction. Its successful write shares the final guard.
         await client.query('SAVEPOINT native_presence');
@@ -232,7 +251,7 @@ export class Games {
         await client.query('RELEASE SAVEPOINT native_presence');
       }
       return {...snapshot,opponentPresent};
-    },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
+    },sessionProof(user,nativeAccess,webToken));
   }
   // Presence is shared and best effort. Coalesce heartbeats to at most one
   // persisted update per seat every 5s, even when requests hit different APIs.
@@ -252,15 +271,15 @@ export class Games {
   private async presence(id:string,side:'w'|'b'){
     try{return await this.presenceQuery(id,side,this.db.pool);}catch{return null;}
   }
-  async get(user:string,id:string,known?:string,nativeAccess?:string){
+  async get(user:string,id:string,known?:string,nativeAccess?:string,webToken?:string){
     const gameId=validId(id);
-    const result=await this.readSnapshot(user,gameId,known,false,nativeAccess)??await this.readSnapshot(user,gameId,known,true,nativeAccess);
+    const result=await this.readSnapshot(user,gameId,known,false,nativeAccess,webToken)??await this.readSnapshot(user,gameId,known,true,nativeAccess,webToken);
     if(!result)throw Error('Missing game snapshot');
-    if(nativeAccess!==undefined)return result;
+    if(nativeAccess!==undefined||webToken!==undefined)return result;
     const opponentPresent=result.state==='active'&&result.myColor?await this.presence(gameId,result.myColor):null;
     return {...result,opponentPresent};
   }
-  async move(user:string,id:string,input:unknown,nativeAccess?:string){
+  async move(user:string,id:string,input:unknown,nativeAccess?:string,webToken?:string){
     id=validId(id);const data=body(input),expected=version(data.expectedVersion),moveId=validId(data.clientMoveId);
     const from=data.from,to=data.to,promotion=data.promotion;
     if(typeof from!=='string'||typeof to!=='string'||!square.test(from)||!square.test(to)||(promotion!==undefined&&(typeof promotion!=='string'||!['q','r','b','n'].includes(promotion))))throw new BadRequestException('Invalid move');
@@ -303,13 +322,13 @@ export class Games {
       const snapshot=await this.snapshot(client,updated,user,undefined,committedHistory);
       replayCommit.save=()=>{if(updated.state==='active')this.replays.remember(id,g.initial_fen,committedHistory,chess);else this.replays.forget(id);};
       return snapshot;
-    },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
+    },sessionProof(user,nativeAccess,webToken));
     // Commit and final native-session guard have succeeded. Cache failure
     // must never turn an already committed move into an HTTP failure.
     try{replayCommit.save?.();}catch{this.replays.forget(id);}
     return response;
   }
-  async pressClock(user:string,id:string,input:unknown,nativeAccess?:string){
+  async pressClock(user:string,id:string,input:unknown,nativeAccess?:string,webToken?:string){
     id=validId(id);const data=body(input),expected=version(data.expectedVersion);
     if(Object.keys(data).length!==1)throw new BadRequestException('Only expectedVersion is accepted');
     return this.tx(async client=>{
@@ -324,7 +343,7 @@ export class Games {
       const blackMs=clock.blackMs+(clock.running==='b'?clock.incrementMs:0);
       await client.query("UPDATE games SET white_ms=$2,black_ms=$3,turn_started_at=$4,awaiting_clock_press=false,version=version+1 WHERE id=$1",[id,whiteMs,blackMs,at]);
       return this.snapshot(client,await this.row(client,id,true),user,at);
-    },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
+    },sessionProof(user,nativeAccess,webToken));
   }
   private async finishForfeit(client:PoolClient,g:GameRow,user:string,at:Date,clock=readClock(g,at)){
     member(g,user);
@@ -348,7 +367,7 @@ export class Games {
       if(g.state!=='finished')await this.finishForfeit(client,g,user,at);
     }
   }
-  async resign(user:string,id:string,input:unknown,nativeAccess?:string){
+  async resign(user:string,id:string,input:unknown,nativeAccess?:string,webToken?:string){
     id=validId(id);const expected=version(body(input).expectedVersion);
     return this.tx(async client=>{
       let g=await this.row(client,id,true,user);member(g,user);
@@ -358,7 +377,7 @@ export class Games {
       if(g.version!==expected)throw new ConflictException('Game version changed; refresh and try again');
       await this.finishForfeit(client,g,user,at,clock);
       return this.snapshot(client,await this.row(client,id,true),user);
-    },nativeAccess===undefined?undefined:{userId:user,accessToken:nativeAccess});
+    },sessionProof(user,nativeAccess,webToken));
   }
 }
 
@@ -368,23 +387,22 @@ export class GamesController {
   constructor(private readonly accounts:Accounts,private readonly games:Games){}
   private async user(req:Request,mutating=false){
     if(mutating&&req.headers.origin!==this.settings.appOrigin)throw new ForbiddenException('Origin not allowed');
-    const prefix=this.settings.cookieName+'=';
-    const token=req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith(prefix))?.slice(prefix.length)||null;
-    return (await this.accounts.me(token)).id;
+    const token=webSessionCookie(req.headers.cookie,this.settings.cookieName);
+    return {id:(await this.accounts.me(token)).id,token};
   }
-  @Get('games') async list(@Req() req:Request){return this.games.list(await this.user(req));}
-  @Get('games/open') async listOpen(@Req() req:Request){return this.games.listOpen(await this.user(req));}
-  @Post('games') async create(@Req() req:Request,@Body() data:unknown){return this.games.create(await this.user(req,true),data??{});}
+  @Get('games') async list(@Req() req:Request){const {id,token}=await this.user(req);return this.games.list(id,undefined,token);}
+  @Get('games/open') async listOpen(@Req() req:Request){const {id,token}=await this.user(req);return this.games.listOpen(id,undefined,token);}
+  @Post('games') async create(@Req() req:Request,@Body() data:unknown){const {id,token}=await this.user(req,true);return this.games.create(id,data??{},undefined,token);}
   @Post('invitations/preview') @HttpCode(200)
-  async previewInvite(@Req() req:Request,@Body() data:unknown){return this.games.previewInvite(await this.user(req,true),data);}
+  async previewInvite(@Req() req:Request,@Body() data:unknown){const {id,token}=await this.user(req,true);return this.games.previewInvite(id,data,undefined,token);}
   @Post('invitations/redeem') @HttpCode(200)
-  async redeem(@Req() req:Request,@Body() data:unknown){return this.games.redeem(await this.user(req,true),data);}
-  @Get('games/:id/players') async players(@Req() req:Request,@Param('id') id:string){return this.games.players(await this.user(req),id);}
-  @Get('games/:id') async get(@Req() req:Request,@Param('id') id:string){return this.games.get(await this.user(req),id,req.get('X-Game-Version'));}
+  async redeem(@Req() req:Request,@Body() data:unknown){const {id,token}=await this.user(req,true);return this.games.redeem(id,data,undefined,token);}
+  @Get('games/:id/players') async players(@Req() req:Request,@Param('id') id:string){const auth=await this.user(req);return this.games.players(auth.id,id,undefined,auth.token);}
+  @Get('games/:id') async get(@Req() req:Request,@Param('id') id:string){const auth=await this.user(req);return this.games.get(auth.id,id,req.get('X-Game-Version'),undefined,auth.token);}
   @Post('games/:id/moves') @HttpCode(200)
-  async move(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){return this.games.move(await this.user(req,true),id,data);}
+  async move(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){const auth=await this.user(req,true);return this.games.move(auth.id,id,data,undefined,auth.token);}
   @Post('games/:id/clock/press') @HttpCode(200)
-  async pressClock(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){return this.games.pressClock(await this.user(req,true),id,data);}
+  async pressClock(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){const auth=await this.user(req,true);return this.games.pressClock(auth.id,id,data,undefined,auth.token);}
   @Post('games/:id/resign') @HttpCode(200)
-  async resign(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){return this.games.resign(await this.user(req,true),id,data);}
+  async resign(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){const auth=await this.user(req,true);return this.games.resign(auth.id,id,data,undefined,auth.token);}
 }

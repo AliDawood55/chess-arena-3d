@@ -6,6 +6,7 @@ import type {Request,Response} from 'express';
 import {config,nativeMonthlyEnabled} from './config.js';
 import {Database} from './database.js';
 import {consume} from './http.js';
+import {webSessionCookie} from './web-session-guard.js';
 
 const CHANNEL='arena_game_version_v1';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -90,9 +91,7 @@ export class GameEvents implements OnModuleDestroy {
   const origin=req.headers.origin,site=req.get('Sec-Fetch-Site');
   if((origin&&origin!==this.settings.appOrigin)||(site&&site!=='same-origin'))throw new ForbiddenException('Origin not allowed');
   if(!req.get('Accept')?.split(',').some(value=>value.trim().split(';')[0]==='text/event-stream'))throw new BadRequestException('Event stream required');
-  const prefix=this.settings.cookieName+'=';
-  const token=req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith(prefix))?.slice(prefix.length)||'';
-  const proof=native?req.get('Authorization')?.match(/^Bearer (ma_[a-f0-9]{64})$/)?.[1]:token;
+  const proof=native?req.get('Authorization')?.match(/^Bearer (ma_[a-f0-9]{64})$/)?.[1]:webSessionCookie(req.headers.cookie,this.settings.cookieName);
   if(native?(req.headers.cookie!==undefined||req.headers.origin!==undefined||req.headers['sec-fetch-site']!==undefined||!proof):!proof||!/^[a-f0-9]{64}$/.test(proof))throw new UnauthorizedException('Sign in first');
   const hash=createHash('sha256').update(proof!).digest('hex');
   if(this.stopping||this.subscriptions.size>=this.limit)throw new ServiceUnavailableException('Live updates busy');

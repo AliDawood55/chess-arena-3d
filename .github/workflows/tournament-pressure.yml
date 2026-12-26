@@ -16,6 +16,10 @@ jobs:
   pressure:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        players: ${{ fromJSON(github.event_name == 'workflow_dispatch' && (inputs.players == '1000' && '["1000"]' || '["100"]') || (github.ref_name == 'fix/final-qa-web-session-guards' || github.head_ref == 'fix/final-qa-web-session-guards') && '["100","1000"]' || '["100"]') }}
     services:
       postgres:
         image: postgres:17
@@ -33,7 +37,7 @@ jobs:
       APP_ORIGIN: http://127.0.0.1:5173
       NODE_ENV: test
       ARENA_DISPOSABLE_LOAD: '1'
-      ARENA_LOAD_PLAYERS: ${{ inputs.players || '100' }}
+      ARENA_LOAD_PLAYERS: ${{ matrix.players }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

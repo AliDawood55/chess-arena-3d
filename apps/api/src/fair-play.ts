@@ -5,13 +5,15 @@ import {Accounts} from './accounts.js';
 import {Database} from './database.js';
 import {config,nativeMonthlyEnabled} from './config.js';
 import {requireMobileGameSession} from './mobile-sessions.js';
+import {requireWebGameSession,webSessionCookie} from './web-session-guard.js';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const reasons=['engine_assistance','rating_manipulation','other_fair_play'] as const;
 @Injectable()
 export class FairPlay{
  constructor(private readonly db:Database){}
- async report(user:string,id:string,input:unknown,nativeAccess?:string){
+ async report(user:string,id:string,input:unknown,nativeAccess?:string,webToken?:string){
+  if(nativeAccess!==undefined&&webToken!==undefined)throw new UnauthorizedException('Ambiguous session');
   if(!uuid.test(id)||!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==1)throw new BadRequestException('Invalid fair-play report');
   const reason=(input as {reason?:unknown}).reason;
   if(typeof reason!=='string'||!reasons.includes(reason as typeof reasons[number]))throw new BadRequestException('Invalid fair-play reason');
@@ -31,6 +33,7 @@ export class FairPlay{
    const existing=await client.query('SELECT 1 FROM fair_play_reports WHERE game_id=$1 AND reporter_id=$2',[id,user]);
    if(existing.rowCount){
     if(nativeAccess!==undefined)await requireMobileGameSession(client,user,nativeAccess);
+    else if(webToken!==undefined)await requireWebGameSession(client,user,webToken);
     await client.query('COMMIT');return {accepted:true};
    }
    if(g.state!=='finished'||!g.recent)throw new ConflictException('Report a completed match within 30 days.');
@@ -46,6 +49,7 @@ export class FairPlay{
    await client.query('INSERT INTO fair_play_reports(id,game_id,reporter_id,subject_id,reason) VALUES($1,$2,$3,$4,$5)',[randomUUID(),id,user,subject,reason]);
    // A rotated/revoked proof must also roll back an inserted report.
    if(nativeAccess!==undefined)await requireMobileGameSession(client,user,nativeAccess);
+    else if(webToken!==undefined)await requireWebGameSession(client,user,webToken);
    await client.query('COMMIT');
    return {accepted:true};
   }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
@@ -58,8 +62,7 @@ export class FairPlayController{
  @Post(':id/report') @HttpCode(202)
  async report(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){
   if(req.headers.origin!==this.settings.appOrigin)throw new ForbiddenException('Origin not allowed');
-  const prefix=this.settings.cookieName+'=';
-  const token=req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith(prefix))?.slice(prefix.length)||null;
-  return this.fairPlay.report((await this.accounts.me(token)).id,id,data);
+  const token=webSessionCookie(req.headers.cookie,this.settings.cookieName);
+  return this.fairPlay.report((await this.accounts.me(token)).id,id,data,undefined,token);
  }
 }
