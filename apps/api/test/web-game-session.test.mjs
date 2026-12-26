@@ -4,6 +4,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import pg from 'pg';
 import {startApp} from '../dist/app.js';
+import {Games} from '../dist/games.js';
 import {webSessionCookie} from '../dist/web-session-guard.js';
 
 test('game cookies reject ambiguous or malformed session proof',()=>{
@@ -70,5 +71,49 @@ test('revoking a web session during a blocked move rolls back all game changes',
   await movePromise?.catch(()=>{});
   try{if(ids.length){await pool.query('DELETE FROM games WHERE white_id=ANY($1::uuid[]) OR black_id=ANY($1::uuid[])',[ids]);await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[ids]);}}
   finally{await pool.end();await app.close();}
+ }
+});
+
+test('host poll blocked by invitation acceptance returns the new seat and version together',{timeout:15000},async()=>{
+ const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:3,lock_timeout:5000});
+ const games=new Games({pool});
+ const white=randomUUID(),black=randomUUID();
+ const name=id=>'Seat_'+id.slice(0,12).replaceAll('-','');
+ let writer,poll;
+ try{
+  for(const id of [white,black]){
+   await pool.query('INSERT INTO users(id,username,username_normalized,email,password_hash) VALUES($1,$2,$3,$4,$5)',
+    [id,name(id),name(id).toLowerCase(),name(id)+'@example.test','synthetic-seat-test']);
+  }
+  const {game}=await games.create(white,{timeControl:'untimed'});
+  assert.equal(game.state,'waiting');assert.equal(game.black,null);
+  writer=await pool.connect();
+  await writer.query('BEGIN');
+  // Hold the same uncommitted seat transition as redeem() while the host
+  // polls with its last known waiting-room version.
+  const updated=await writer.query("UPDATE games SET black_id=$2,state='active',version=version+1 WHERE id=$1 RETURNING pg_backend_pid() AS pid",[game.id,black]);
+  poll=games.get(white,game.id,String(game.version));
+  let waiting=false;
+  for(let i=0;i<100;i++){
+   const {rows}=await pool.query('SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid))) AS waiting',[updated.rows[0].pid]);
+   if(rows[0].waiting){waiting=true;break;}
+   await delay(20);
+  }
+  assert.ok(waiting,'Host read must overlap the pending join');
+  await writer.query('COMMIT');writer.release();writer=undefined;
+  const first=await poll;
+  assert.equal(first.state,'active');
+  assert.equal(first.version,game.version+1);
+  assert.equal(first.black,name(black));
+  const next=await games.get(white,game.id,String(first.version));
+  assert.equal(next.unchanged,true);
+  assert.equal(next.black,first.black);
+ }finally{
+  if(writer){await writer.query('ROLLBACK').catch(()=>{});writer.release();}
+  await poll?.catch(()=>{});
+  try{
+   await pool.query('DELETE FROM games WHERE white_id=$1',[white]);
+   await pool.query('DELETE FROM users WHERE id IN ($1,$2)',[white,black]);
+  }finally{await pool.end();}
  }
 });

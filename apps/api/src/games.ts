@@ -68,7 +68,16 @@ export class Games {
     // a row lock. Keep the internal expiry and capability-invite paths
     // explicit: those callers have a separate authorization mechanism.
     const membership=user===undefined?'':' AND (g.white_id=$2 OR g.black_id=$2)';
-    const query=`SELECT g.*,CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name FROM games g JOIN users w ON w.id=g.white_id LEFT JOIN users b ON b.id=g.black_id WHERE g.id=$1`+membership+' '+(write?'FOR UPDATE OF g':'FOR SHARE OF g');
+    // A poll can wait behind invitation redemption. Lock the game before
+    // joining profiles so a refreshed black_id cannot keep the old empty
+    // seat's LEFT JOIN result for the newly active version.
+    const lock=write?'FOR UPDATE OF g':'FOR SHARE OF g';
+    const query=`SELECT g.*,
+      CASE WHEN w.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(w.display_name,w.username) END AS white_name,
+      CASE WHEN b.deleted_at IS NOT NULL THEN 'Deleted player' ELSE COALESCE(b.display_name,b.username) END AS black_name
+      FROM (SELECT g.* FROM games g WHERE g.id=$1${membership} ${lock}) g
+      JOIN users w ON w.id=g.white_id
+      LEFT JOIN users b ON b.id=g.black_id`;
     const {rows}=await client.query<GameRow>(query,user===undefined?[id]:[id,user]);
     if(!rows[0])throw new NotFoundException('Game not found');
     return rows[0];
