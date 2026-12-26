@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node --env-file-if-exists=../../.env dist/main.js",
     "migrate": "node --env-file-if-exists=../../.env scripts/migrate.mjs",
+    "evaluate:fair-play": "node --experimental-strip-types scripts/evaluate-fair-play.mjs",
     "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {

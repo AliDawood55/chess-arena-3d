@@ -15,3 +15,13 @@ The graph starts from the two participants of an inspected completed game, selec
 The candidate scans at most 10 members, each capped at 100 recent games plus one sentinel, in two bounded query batches. Repeated links can yield a three-player directed triangle or converging gains from at least three different opponents. Group indicators are suppressed when neighbor/history limits or missing rating evidence prevent a complete sample. It is an anchor-neighborhood heuristic, not a full network crawl, and ordinary reciprocal play is not a group indicator. It does not alter individual review priority, results, rating, sanctions or access. The staff dashboard displays the aggregate links and patterns without identifying other accounts. No new datastore or migration is needed.
 
 Release gates: calibrate against representative legitimate and adjudicated games, measure false positives across skill levels and time controls, test query plans/load, verify all CI, and define independent human sanctions/appeal and retention policy. Public competitions remain disabled.
+
+## Offline graph evaluation
+
+Run `npm run --silent evaluate:fair-play -w @arena/api` from the repository root.
+An optional seed follows `--`. The command feeds synthetic ranked histories to
+`summarizeGraph` and writes JSON. Each neighborhood counts once. Compare the
+complete-only matrix with the all-cases referral matrix to see the cost of
+withheld indicators. The fixed scenario mix measures regression behavior
+only. It cannot establish real prevalence, calibrate risk or authorize sanctions.
+See the [Arabic walkthrough and worked examples](fair-play-evaluation.ar.md).
