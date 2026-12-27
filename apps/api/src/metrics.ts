@@ -1,3 +1,4 @@
+import {enableTimings,disableTimings,type GameTimings} from './game-timings.js';
 import {Injectable,type OnModuleDestroy} from '@nestjs/common';
 import {createServer,type Server} from 'node:http';
 import {performance,monitorEventLoopDelay} from 'node:perf_hooks';
@@ -62,6 +63,7 @@ function series():Series{
 
 @Injectable()
 export class Metrics implements OnModuleDestroy{
+ private game?:GameTimings;
  private server:Server|null=null;
  private scrapeServer:Server|null=null;
  private readonly delay=monitorEventLoopDelay({resolution:20});
@@ -91,6 +93,14 @@ export class Metrics implements OnModuleDestroy{
    if(req.headers.host!=='127.0.0.1:'+this.port||req.headers.origin||req.headers['sec-fetch-site']){
     res.writeHead(403,{'Content-Type':'text/plain'}).end('Forbidden\n');return;
    }
+   // A separate private scrape preserves the original exporter's 64 KB budget.
+   if(this.game&&req.method==='GET'&&req.url==='/metrics/game'){
+    try{
+     const text=this.game.snapshot();
+     res.writeHead(200,{'Content-Type':'text/plain; version=0.0.4; charset=utf-8'}).end(text);
+    }catch{res.writeHead(503).end();}
+    return;
+   }
    if(req.method!=='GET'||req.url!=='/metrics'){
     res.writeHead(404,{'Content-Type':'text/plain'}).end('Not found\n');return;
    }
@@ -107,6 +117,7 @@ export class Metrics implements OnModuleDestroy{
    });
    server.on('error',()=>console.error('Private metrics listener error'));
    this.delay.enable();
+   if(process.env.ARENA_GAME_TIMINGS==='1')this.game=enableTimings(this.db);
   }catch(error){this.server=null;throw error;}
   this.scrapeServer=await startMetricsScrape(()=>this.snapshot());
  }
@@ -115,6 +126,7 @@ export class Metrics implements OnModuleDestroy{
  observe(req:Request,res:Response){
   if(!this.server)return;
   const route=routes.find(([,pattern])=>pattern.test(req.method+' '+req.path))?.[0]??'other';
+  if(route==='game_move')this.game?.admission(req);
   const values=this.data.get(route)!;
   const start=performance.now();
   this.inflight++;
@@ -179,6 +191,7 @@ export class Metrics implements OnModuleDestroy{
   return lines.join('\n')+'\n';
  }
  async onModuleDestroy(){
+  if(this.game){disableTimings(this.db);this.game=undefined;}
   this.delay.disable();
   const servers=[this.server,this.scrapeServer];this.server=null;this.scrapeServer=null;
   await Promise.all(servers.map(server=>server?new Promise<void>(resolve=>{server.close(()=>resolve());server.closeAllConnections();}):Promise.resolve()));

@@ -1,3 +1,4 @@
+import {admitted,gameTimings,type GameTimings} from './game-timings.js';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, Post, Req, UnauthorizedException } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Request } from 'express';
@@ -49,8 +50,10 @@ function summary(g:GameRow,user:string){
 export class Games {
   private readonly replays=new GameReplayCache();
   constructor(private readonly db:Database,private readonly progression:Progression){}
-  private async tx<T>(fn:(client:PoolClient)=>Promise<T>,proof?:GameProof):Promise<T>{
-    const client=await this.db.pool.connect();
+  private async tx<T>(fn:(client:PoolClient)=>Promise<T>,proof?:GameProof,timing?:GameTimings):Promise<T>{
+    const connected=timing?.start('pool');
+    let client:PoolClient;
+    try{client=await this.db.pool.connect();}finally{connected?.();}
     try{
       await client.query('BEGIN');const result=await fn(client);
       // Last lock in the transaction. No game, user, rating or presence
@@ -59,7 +62,9 @@ export class Games {
         if('accessToken' in proof)await requireMobileGameSession(client,proof.userId,proof.accessToken);
         else await requireWebGameSession(client,proof.userId,proof.webToken);
       }
-      await client.query('COMMIT');return result;
+      const committed=timing?.start('commit');
+      try{await client.query('COMMIT');}finally{committed?.();}
+      return result;
     }
     catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
   }
@@ -283,14 +288,22 @@ export class Games {
     id=validId(id);const data=body(input),expected=version(data.expectedVersion),moveId=validId(data.clientMoveId);
     const from=data.from,to=data.to,promotion=data.promotion;
     if(typeof from!=='string'||typeof to!=='string'||!square.test(from)||!square.test(to)||(promotion!==undefined&&(typeof promotion!=='string'||!['q','r','b','n'].includes(promotion))))throw new BadRequestException('Invalid move');
+    const timing=gameTimings(this.db);
     const replayCommit:{save?:()=>void}={};
-    const response=await this.tx(async client=>{
-      let g=await this.row(client,id,true,user);member(g,user);
+    let measuredHistory:MoveRow[]|undefined;
+    const transaction=this.tx(async client=>{
+      const locked=timing?.start('lock_query');
+      let g:GameRow;
+      try{g=await this.row(client,id,true,user);}finally{locked?.();}
+      member(g,user);
       const at=await this.now(client),wasActive=g.state==='active';
       g=await this.expire(client,g,at);
       if(wasActive&&g.state==='finished')return this.snapshot(client,g,user,at);
       const clock=readClock(g,at);
-      const history=await this.moves(client,id);
+      const read=timing?.start('history');
+      let history:MoveRow[];
+      try{history=await this.moves(client,id);}finally{read?.();}
+      if(timing)measuredHistory=history;
       const prior=history.find(m=>m.user_id===user&&m.client_move_id===moveId);
       if(prior){
         if(prior.from_square!==from||prior.to_square!==to||(prior.promotion||undefined)!==promotion)throw new ConflictException('Move identifier already used');
@@ -299,15 +312,23 @@ export class Games {
       if(g.state!=='active')throw new ConflictException('Game is not active');
       if(g.version!==expected)throw new ConflictException('Game version changed; refresh and try again');
       if(g.awaiting_clock_press)throw new ConflictException('The moving player must press their clock first');
-      const chess=this.replays.take(id,g.initial_fen,g.current_fen,history);
-      if(chess.turn()!==color(g,user))throw new ForbiddenException('It is not your turn');
-      if(chess.isGameOver())throw new ConflictException('Game is over');
-      let played;
-      try{played=chess.move({from,to,...(promotion?{promotion}:{})});}catch{throw new BadRequestException('Illegal chess move');}
-      if(played.promotion!==promotion)throw new BadRequestException('Promotion is only valid for a promoting pawn');
-      let result:string|null=null,reason:string|null=null;
-      if(chess.isCheckmate()){result=chess.turn()==='w'?'0-1':'1-0';reason='checkmate';}
-      else if(chess.isDraw()){result='1/2-1/2';reason='draw';}
+      const replayed=timing?.start('replay');
+      const hits=timing?this.replays.stats.hits:0;
+      let chess;
+      try{chess=this.replays.take(id,g.initial_fen,g.current_fen,history);}
+      finally{replayed?.();}
+      // take() is synchronous. No other checkout can interleave here.
+      timing?.cache(this.replays.stats.hits>hits);
+      const validated=timing?.start('rules');
+      let played,result:string|null=null,reason:string|null=null;
+      try{
+        if(chess.turn()!==color(g,user))throw new ForbiddenException('It is not your turn');
+        if(chess.isGameOver())throw new ConflictException('Game is over');
+        try{played=chess.move({from,to,...(promotion?{promotion}:{})});}catch{throw new BadRequestException('Illegal chess move');}
+        if(played.promotion!==promotion)throw new BadRequestException('Promotion is only valid for a promoting pawn');
+        if(chess.isCheckmate()){result=chess.turn()==='w'?'0-1':'1-0';reason='checkmate';}
+        else if(chess.isDraw()){result='1/2-1/2';reason='draw';}
+      }finally{validated?.();}
       await client.query('INSERT INTO game_moves(game_id,ply,user_id,client_move_id,from_square,to_square,promotion,san,fen_after) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,history.length+1,user,moveId,from,to,played.promotion||null,played.san,chess.fen()]);
       const awaiting=!!clock&&g.clock_mode==='manual'&&!result;
       // In manual mode the mover keeps spending their own time until pressing.
@@ -322,7 +343,11 @@ export class Games {
       const snapshot=await this.snapshot(client,updated,user,undefined,committedHistory);
       replayCommit.save=()=>{if(updated.state==='active')this.replays.remember(id,g.initial_fen,committedHistory,chess);else this.replays.forget(id);};
       return snapshot;
-    },sessionProof(user,nativeAccess,webToken));
+    },sessionProof(user,nativeAccess,webToken),timing);
+    // Count logical bytes only after the transaction has released its locks.
+    const response=await (timing?transaction.finally(()=>{
+      if(measuredHistory)timing.history(measuredHistory);
+    }):transaction);
     // Commit and final native-session guard have succeeded. Cache failure
     // must never turn an already committed move into an HTTP failure.
     try{replayCommit.save?.();}catch{this.replays.forget(id);}
@@ -400,7 +425,7 @@ export class GamesController {
   @Get('games/:id/players') async players(@Req() req:Request,@Param('id') id:string){const auth=await this.user(req);return this.games.players(auth.id,id,undefined,auth.token);}
   @Get('games/:id') async get(@Req() req:Request,@Param('id') id:string){const auth=await this.user(req);return this.games.get(auth.id,id,req.get('X-Game-Version'),undefined,auth.token);}
   @Post('games/:id/moves') @HttpCode(200)
-  async move(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){const auth=await this.user(req,true);return this.games.move(auth.id,id,data,undefined,auth.token);}
+  async move(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){admitted(req);const auth=await this.user(req,true);return this.games.move(auth.id,id,data,undefined,auth.token);}
   @Post('games/:id/clock/press') @HttpCode(200)
   async pressClock(@Req() req:Request,@Param('id') id:string,@Body() data:unknown){const auth=await this.user(req,true);return this.games.pressClock(auth.id,id,data,undefined,auth.token);}
   @Post('games/:id/resign') @HttpCode(200)
