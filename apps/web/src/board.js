@@ -3,6 +3,8 @@ import {createPhysicalClock} from './physical-clock.js';
 import {annotations,inscriptions} from './annotations.js';
 import {preferences} from './preferences.js';
 import {graphicsProfile} from './mobile-quality.js';
+import {shareTileGeometry} from './asset-geometry.js';
+import {startupFence} from './render-startup.js';
 import {buildFallbackTemplates,loadRoyalAssets,disposeRoyalRoots} from './royal-assets.js';
 import {validPack} from './shop-packs.js';
 import {loadShopModels} from './shop-models.js';
@@ -104,6 +106,8 @@ export function createBoard(host,onSquare,onContextLost=()=>{},prepared=null){
  const pmrem=new THREE.PMREMGenerator(renderer);const studio=new RoomEnvironment();
  const reflection=pmrem.fromScene(studio,.04);scene.environment=reflection.texture;scene.environmentIntensity=.48;studio.dispose();pmrem.dispose();
  if(profileAssets){assetProfile.environmentMs=performance.now()-environmentStart;publishAssetProfile();}
+ // Native startup already has the final assets or an explicit fallback.
+ const startupWork=prepared?null:startupFence(renderer.getContext());
 const assetStatus=document.getElementById('asset-status');
  const showAssets=(value,message)=>{host.dataset.assets=value;const loading=document.getElementById('loading');if(loading)loading.hidden=true;if(assetStatus)assetStatus.textContent=t(message);};
  const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.44,0);controls.enablePan=false;controls.enableDamping=true;controls.minDistance=8;controls.maxDistance=23;controls.maxPolarAngle=Math.PI/2.65;controls.update();controls.saveState();
@@ -234,7 +238,9 @@ const assetStatus=document.getElementById('asset-status');
    const hint=last?.selected===cursor?' · '+t('selected'):last?.legal.includes(cursor)?' · '+t('legal move'):'';
    info.textContent=focused?isolate(cursor)+' · '+label+hint:'';
   }
-  requestFrame();
+  // Keyboard focus is a DOM overlay. Camera, highlights and motion
+  // independently invalidate the WebGL frame when the scene changes.
+  overlay.draw(camera);
  }
  // The first keydown after a programmatic focus can precede Chromium's
  // :focus-visible style update. Track actual board keyboard input explicitly.
@@ -309,6 +315,10 @@ const assetStatus=document.getElementById('asset-status');
   if(frameId!==null||surfaceSuspended||document.hidden||contextLost||!host.clientWidth||!host.clientHeight)return;
   frameId=requestAnimationFrame(time=>{
    if(surfaceSuspended||document.hidden||contextLost||!host.clientWidth||!host.clientHeight){frameId=null;return;}
+   if(host.dataset.assets==='loading'&&!activeMotion&&!last?.selected&&startupWork?.defer()){
+    frameId=null;requestFrame();return;
+   }
+   startupWork?.release();
    const pressing=clock?.root.visible&&clock.advance(time);
    // Landing highlights belong to this frame. Let damping schedule the next.
    try{advanceMotion(time);}finally{frameId=null;}
@@ -345,8 +355,9 @@ const assetStatus=document.getElementById('asset-status');
  // reduced to a minimal drawing buffer by ResizeObserver.
  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelFrame();else requestFrame();});
  controls.addEventListener('change',()=>{overlay.invalidate();requestFrame();});
+ controls.addEventListener('start',()=>startupWork?.release());
  renderer.domElement.addEventListener('webglcontextlost',event=>{
-  event.preventDefault();contextLost=true;cancelFrame();tap.reset();onContextLost();
+  event.preventDefault();contextLost=true;startupWork?.release();cancelFrame();tap.reset();onContextLost();
  });
  renderer.domElement.addEventListener('webglcontextrestored',()=>{
   contextLost=false;surfaceSuspended=false;invalidateGeometry();resize();applyPreferences();
@@ -371,6 +382,7 @@ const assetStatus=document.getElementById('asset-status');
   return quality;
  }
  function suspendSurface(){
+  startupWork?.release();
   cancelFrame();
   if(contextLost||surfaceSuspended)return;
   surfaceSuspended=true;
@@ -591,6 +603,7 @@ const assetStatus=document.getElementById('asset-status');
       const center=new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3()),[x,z]=pos(name);
       if(Math.abs(center.x-x)>.025||Math.abs(center.z-z)>.025||Math.abs(center.y-.055)>.025)throw Error('Square coordinate mismatch: '+name);
     }
+    shareTileGeometry(artSquares.values());
     if(profileAssets)assetProfile.validationMs=performance.now()-validationStart;
     const installStart=performance.now();installing=true;
     restoreOriginals(); // Never dispose the reusable theme materials during a GLB swap.
