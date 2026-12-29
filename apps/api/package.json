@@ -12,9 +12,9 @@
     "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@nestjs/common": "^12.7.3",
-    "@nestjs/core": "^12.7.3",
-    "@nestjs/platform-express": "^12.7.3",
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/core": "^12.7.6",
+    "@nestjs/platform-express": "^12.7.6",
     "argon2": "^0.45.3",
     "chess.js": "1.4.0",
     "express": "5.3.0",
