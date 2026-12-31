@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "synthetic": true,
+  "profile": 1000,
+  "configuration": {
+    "syntheticAccounts": 1000,
+    "activeRooms": 500,
+    "tournamentRooms": 50,
+    "privateRooms": 450,
+    "concurrentHttpBound": 120,
+    "replicasBeforeFailure": 3,
+    "replicasAfterFailure": 2,
+    "poolPerReplica": 6,
+    "inflightLimit": 128,
+    "streamedRooms": 9,
+    "node": "v22.14.0",
+    "availableParallelism": 4,
+    "hostMemoryBytes": 8589934592
+  },
+  "results": {
+    "activationMs": 300,
+    "failoverAndFullRecoveryMs": 200,
+    "peakClientInflight": 120,
+    "requests": 15700,
+    "statuses": {
+      "200": 15250,
+      "201": 450
+    },
+    "gameplayElapsedMs": 50000,
+    "gameplayRequestsPerSecond": 270,
+    "latency": {
+      "registration": {"samples": 100, "p50Ms": 10, "p95Ms": 20, "p99Ms": 25, "maxMs": 30},
+      "checkIn": {"samples": 100, "p50Ms": 11, "p95Ms": 18, "p99Ms": 23, "maxMs": 27},
+      "readiness": {"samples": 100, "p50Ms": 8, "p95Ms": 20, "p99Ms": 24, "maxMs": 28},
+      "createPrivate": {"samples": 450, "p50Ms": 10, "p95Ms": 23, "p99Ms": 29, "maxMs": 33},
+      "joinPrivate": {"samples": 450, "p50Ms": 8, "p95Ms": 20, "p99Ms": 23, "maxMs": 27},
+      "snapshot": {"samples": 10000, "p50Ms": 7, "p95Ms": 12, "p99Ms": 15, "maxMs": 24},
+      "move": {"samples": 4000, "p50Ms": 12, "p95Ms": 40, "p99Ms": 54, "maxMs": 63},
+      "retry": {"samples": 500, "p50Ms": 7, "p95Ms": 16, "p99Ms": 21, "maxMs": 21}
+    },
+    "sampling": {
+      "samples": 50,
+      "peakPoolWaiting": 0,
+      "peakPoolConnections": 18,
+      "peakRssBytes": 268435456,
+      "peakSse": 9,
+      "peakServerInflight": 115,
+      "peakEventLoopP99Ms": 4.5
+    },
+    "verified": {
+      "actualTournamentRegistrationAndReadiness": true,
+      "all450Fixtures": true,
+      "oneRound50Games": true,
+      "exactHistory": true,
+      "duplicateSuppression": true,
+      "replicaCrashRecovery": true,
+      "tournamentResultsProvisional": true,
+      "noTournamentXpOrRankedRewards": true,
+      "threefoldRepetition": true
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import {gameTimings} from './game-timings.js';
 import {BadRequestException,Controller,ForbiddenException,Get,HttpException,Injectable,NotFoundException,Param,Req,Res,ServiceUnavailableException,UnauthorizedException,type OnModuleDestroy} from '@nestjs/common';
 import {createHash} from 'node:crypto';
 import pg from 'pg';
@@ -103,6 +104,8 @@ export class GameEvents implements OnModuleDestroy {
   if(this.stopping||this.subscriptions.size>=this.limit)throw new ServiceUnavailableException('Live updates busy');
   if([...this.subscriptions].filter(sub=>sub.userId===userId).length>=2)throw new HttpException('Too many live streams',429);
 
+  const timing=gameTimings(this.db);
+  let dequeued:(()=>void)|undefined,delivered:(()=>void)|undefined;
   let closed=false,started=false,checking=false,heartbeat=false,pendingVersion:number|null=null,lastSentVersion=-1;
   let timer:ReturnType<typeof setInterval>|undefined;
   const close=()=>{
@@ -123,6 +126,9 @@ export class GameEvents implements OnModuleDestroy {
    checking=true;
    try{
     while(!closed&&(pendingVersion!==null||heartbeat)){
+     // A pending batch starts with its first hint, even if later hints coalesce.
+     dequeued?.();dequeued=undefined;
+     const written=delivered;delivered=undefined;
      const wasHeartbeat=heartbeat;pendingVersion=null;heartbeat=false;
      // NOTIFY is an advisory wake-up, not an authoritative version.
      // The existing authorization query also reads the committed version.
@@ -132,7 +138,7 @@ export class GameEvents implements OnModuleDestroy {
      if(closed)return;
      if(current.version>lastSentVersion){
       if(send('event: changed\ndata: '+JSON.stringify({version:current.version})+'\n\n')){
-       lastSentVersion=current.version;this.sentCount++;
+       lastSentVersion=current.version;this.sentCount++;written?.();
       }
      }else if(current.version<lastSentVersion){
       // Database history must never regress within a subscription.
@@ -144,6 +150,10 @@ export class GameEvents implements OnModuleDestroy {
   };
   const sub:Subscription={gameId:id,userId,notify:version=>{
    if(closed||version<=lastSentVersion)return;
+   if(pendingVersion===null&&timing){
+    dequeued=timing.start('queue');
+    delivered=timing.start('delivery');
+   }
    pendingVersion=Math.max(pendingVersion??-1,version);
    void drain();
   },close};

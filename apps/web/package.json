@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@arena/chess-core": "0.1.0",
-    "three": "0.188.0"
+    "three": "0.187.0"
   },
   "devDependencies": {
     "vite": "8.4.6"

@@ -1,4 +1,4 @@
-import {apiFetch} from './api-client.js';
+import {apiFetch,requestDeadline} from './api-client.js';
 import {language,t} from './i18n.js';
 import {shopWeb,validPack,packUrl} from './shop-packs.js';
 const $=id=>document.getElementById(id);
@@ -12,8 +12,8 @@ function inventory(d){
  catalog(d);if(!Array.isArray(d.owned)||!d.owned.every(id=>d.packs.some(p=>p.id===id))||new Set(d.owned).size!==d.owned.length||!Number.isSafeInteger(d.balance)||d.balance<0||(d.equipped!==null&&!d.owned.includes(d.equipped)))throw Error('Invalid inventory');
  return d;
 }
-async function request(path,body){
- const res=await apiFetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function request(path,body,signal){
+ const res=await apiFetch(path,body===undefined?{signal}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  if(!res.ok){const e=Error('Shop request failed');e.status=res.status;throw e;}
  return res.json();
 }
@@ -22,6 +22,7 @@ const description=p=>language==='ar'?p.descriptionAr:p.description;
 export function setupShop({onAuth,onEquip}){
  if(!shopWeb)return {setAccount(){},refresh(){}};
  let account=null,generation=0,serial=0,busy=false,data=null,publicData=null,filter='all',pending=null,message='',refreshQueued=false;
+ let guestLoad=null;
  const dialog=$('royal-shop'),grid=$('shop-grid'),tabs=$('shop-tabs'),confirmDialog=$('shop-confirm');
  function announce(key){message=key;$('shop-status').textContent=t(key);}
  function getEquipped(){return data?.packs.find(p=>p.id===data.equipped)||null;}
@@ -64,14 +65,33 @@ export function setupShop({onAuth,onEquip}){
   const b=document.createElement('button');b.type='button';b.className='subtle';b.dataset.filter=f;b.textContent=t(title[f]);b.addEventListener('click',()=>{filter=f;paint();});tabs.append(b);
  }
  function apply(value){data=inventory(value);onEquip(getEquipped());}
+ async function loadCatalog(controller){
+  try{
+   const result=await request('/shop/catalog',undefined,requestDeadline(10000,controller.signal));
+   if(controller.signal.aborted||!dialog.open)return;
+   publicData=catalog(result);announce('');paint();
+  }catch{
+   if(!controller.signal.aborted&&dialog.open){announce('Shop is unavailable. Try again.');paint();}
+  }finally{
+   if(guestLoad?.controller===controller)guestLoad=null;
+  }
+ }
  async function refresh(){
+  // Lobby refreshes need equipped pieces for players, but no catalog for guests.
+  if(!account){
+   if(!dialog.open)return;
+   if(!guestLoad){
+    const controller=new AbortController();
+    guestLoad={controller,promise:loadCatalog(controller)};
+   }
+   return guestLoad.promise;
+  }
   if(busy){refreshQueued=true;return;}
   const epoch=generation,requestId=++serial;
   try{
-   const result=account?inventory(await request('/me/shop')):catalog(await request('/shop/catalog'));
+   const result=await request('/me/shop');
    if(epoch!==generation||requestId!==serial)return;
-   if(account)apply(result);else publicData=result;
-   announce('');paint();
+   apply(result);announce('');paint();
   }catch{if(epoch===generation&&requestId===serial){announce('Shop is unavailable. Try again.');paint();}}
  }
  function confirmBuy(p){
@@ -108,6 +128,7 @@ export function setupShop({onAuth,onEquip}){
  return {refresh,setAccount(value){
   const next=value?.signedIn?value.user?.id||value.id||'signed-in':null;
   if(next===account){if(account)void refresh();return;}
+  guestLoad?.controller.abort();guestLoad=null;
   generation++;serial++;account=next;data=null;busy=false;refreshQueued=false;pending=null;
   if(confirmDialog.open)confirmDialog.close();announce('');onEquip(null);paint();
   if(account||dialog.open)void refresh();
