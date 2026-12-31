@@ -197,6 +197,7 @@ export const arabic={
   "Battery saver": "توفير البطارية",
   "High detail": "تفاصيل عالية",
   "Show legal moves": "إظهار النقلات القانونية",
+  "Follow turns in local 3D games": "تدوير الكاميرا حسب الدور في اللعب المحلي ثلاثي الأبعاد",
   "Show coordinates": "إظهار الإحداثيات",
   "Mute game sounds": "كتم أصوات اللعبة",
   "Volume": "مستوى الصوت",

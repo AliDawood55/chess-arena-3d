@@ -80,11 +80,13 @@ export async function prepareRoyalBoard(){
 }
 export function createBoard(host,onSquare,onContextLost=()=>{},prepared=null){
  let black=false,hallRoot,clock;
+ let cameraTurn=null,queuedSide=null,canAnimateTurn=false;
+ const up=new THREE.Vector3(0,1,0);
  const startup=performance.now(),profileAssets=import.meta.env.DEV||['renderer-profile','native-bridge-test'].includes(import.meta.env.MODE);
  const assetProfile={};let royalFrameRecorded=false;
  const publishAssetProfile=()=>{if(profileAssets)host.dataset.royalProfile=JSON.stringify(assetProfile);};
  const overlay=annotations(host),print=inscriptions();
- host.dataset.orientation='w';
+ host.dataset.orientation='w';host.dataset.cameraMotion='idle';
  const fallbackResources=new Set();
  const scene=new THREE.Scene();scene.background=new THREE.Color('#fff1db');scene.fog=new THREE.Fog('#fff1db',23,55);
  const camera=new THREE.PerspectiveCamera(34,1,.1,100);frameBoard(camera,host.clientWidth,host.clientHeight);
@@ -253,7 +255,7 @@ const assetStatus=document.getElementById('asset-status');
   if(!delta&&!['Enter',' ','Escape'].includes(event.key))return;
   event.preventDefault();
   keyboardFocus=true;
-  if(activeMotion){showCursor();return;}
+  if(motionBusy()){showCursor();return;}
   if(delta){
    const file=THREE.MathUtils.clamp(FILES.indexOf(cursor[0])+delta[0],0,7);
    cursor=FILES[file]+THREE.MathUtils.clamp(Number(cursor[1])+delta[1],1,8);
@@ -264,12 +266,12 @@ const assetStatus=document.getElementById('asset-status');
  });
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2(),tap=createTapTracker();
  renderer.domElement.addEventListener('pointermove',e=>tap.move(e));
- renderer.domElement.addEventListener('pointerdown',e=>tap.start(e,!!activeMotion));
+ renderer.domElement.addEventListener('pointerdown',e=>tap.start(e,motionBusy()));
  renderer.domElement.addEventListener('pointercancel',e=>tap.cancel(e));
  window.addEventListener('blur',()=>tap.reset());
  renderer.domElement.addEventListener('pointerup',e=>{
   const hitTap=tap.end(e);
-  if(!hitTap)return;
+  if(!hitTap||cameraTurn)return;
   const {wasMoving}=hitTap;
   const rect=renderer.domElement.getBoundingClientRect();
   pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);
@@ -285,7 +287,7 @@ const assetStatus=document.getElementById('asset-status');
       return;
     }
   }
-  if(activeMotion||wasMoving)return;
+  if(motionBusy()||wasMoving)return;
   const tile=ray.intersectObjects(targets,false)[0]?.object.userData.square;
   // A tall crown can obscure the pawn behind it. Prefer the hit whose
   // projected body is closest to the pointer, including on touch screens.
@@ -321,7 +323,7 @@ const assetStatus=document.getElementById('asset-status');
    startupWork?.release();
    const pressing=clock?.root.visible&&clock.advance(time);
    // Landing highlights belong to this frame. Let damping schedule the next.
-   try{advanceMotion(time);}finally{frameId=null;}
+   try{advanceMotion(time);advanceCamera(time);}finally{frameId=null;}
    if(contactsDirty){
     updateContacts();contactsDirty=false;
     if(import.meta.env.DEV)metrics.contactUpdates++;
@@ -348,7 +350,7 @@ const assetStatus=document.getElementById('asset-status');
     host.dataset.shadowUpdates=String(metrics.shadowUpdates);
     host.dataset.contactUpdates=String(metrics.contactUpdates);
    }
-   if(activeMotion||pressing)requestFrame();
+   if(motionBusy()||pressing)requestFrame();
   });
  }
  // Cancel queued work in background tabs; a hidden board is additionally
@@ -386,6 +388,7 @@ const assetStatus=document.getElementById('asset-status');
   cancelFrame();
   if(contextLost||surfaceSuspended)return;
   surfaceSuspended=true;
+  if(cameraTurn)settleCameraTurn();
   // Keep the scene, models and WebGL context ready for the next match.
   // The CSS still controls the canvas's visible layout on resume.
   renderer.setDrawingBufferSize(1,1,1);
@@ -398,6 +401,7 @@ const assetStatus=document.getElementById('asset-status');
   if(!w||!h){suspendSurface();return;}
   if(contextLost)return;
   surfaceSuspended=false;
+  if(cameraTurn)settleCameraTurn();
   controls.reset();
   frameBoard(camera,w,h,black,!!clock?.root.visible);
   clock?.layout(black,w/h<1.18);
@@ -453,8 +457,10 @@ const assetStatus=document.getElementById('asset-status');
   host.dataset.lastMove=move?move.from+move.to:'';
   requestFrame();
  }
+ function motionBusy(){return !!(activeMotion||cameraTurn||queuedSide);}
+ function markMotion(){host.dataset.motion=motionBusy()?'moving':'idle';}
  function cancelMotion(){
-  activeMotion=null;queue=[];tap.cancel();host.dataset.motion='idle';
+  activeMotion=null;queue=[];tap.cancel();markMotion();
  }
  function snap(position){
   cancelMotion();visibleCaptures=capturedPieces(last?.history||[]);rebuildPieces(position);
@@ -462,7 +468,8 @@ const assetStatus=document.getElementById('asset-status');
   requestFrame();
  }
  function resetMotion(){
-  cursor=black?'e7':'e2';
+  if(settleCameraTurn(true))resize();
+  canAnimateTurn=false;cursor=black?'e7':'e2';
   cancelMotion();last=null;lastHighlight='';visibleCaptures={w:[],b:[]};rebuildCaptured();requestFrame();
  }
  function startNext(){
@@ -538,7 +545,7 @@ const assetStatus=document.getElementById('asset-status');
    host.dispatchEvent(new CustomEvent('arena:move-landed',{detail:{...active.step.move,duration:active.duration}}));
    if(queue.length)startNext();
    else{
-    host.dataset.motion='idle';
+    markMotion();
     highlight(last.selected,last.legal);
     if(document.activeElement===host)showCursor();
    }
@@ -552,6 +559,7 @@ const assetStatus=document.getElementById('asset-status');
  }
  function update(position,selected,legal,history=[],review=false){
   const prior=last;
+  canAnimateTurn=!!prior&&!review;
   last={board:position,selected,legal,history,checked:checkedKing(position,history.at(-1))};
   if(review){
    if(!prior||activeMotion||boardKey(prior.board)!==boardKey(position)||prior.history.length!==history.length)snap(position);
@@ -570,7 +578,10 @@ const assetStatus=document.getElementById('asset-status');
  }
  function motionPreference(){
   controls.enableDamping=!reducedMotion.matches;
-  if(reducedMotion.matches&&activeMotion&&last)snap(last.board);
+  if(reducedMotion.matches){
+   if(activeMotion&&last)snap(last.board);
+   if(settleCameraTurn(true))resize();
+  }
  }
  motionPreference();
  reducedMotion.addEventListener('change',motionPreference);
@@ -677,19 +688,81 @@ const assetStatus=document.getElementById('asset-status');
   });
  }
  function configure(name){
-  if(name==='speed'&&preferences.speed==='disabled'&&activeMotion&&last)snap(last.board);
+  if(name==='speed'&&preferences.speed==='disabled'){
+   if(activeMotion&&last)snap(last.board);
+   if(settleCameraTurn(true))resize();
+  }
   if(name==='quality')applyPreferences();
   if(name==='coordinates'){overlay.invalidate();requestFrame();}
  }
- function orient(side){
-  if(black===(side==='b'))return;
-  cursor=side==='b'?'e7':'e2';
-  black=side==='b';
-  if(hallRoot)hallRoot.rotation.y=black?Math.PI:0;
-  trays.rotation.y=black?Math.PI:0;
-  invalidateShadows();
-  host.dataset.orientation=side;
-  resize();
+ // Local handoffs use a bounded, on-demand orbit. Chess coordinates stay
+ // fixed. Finish piece travel first, including movement into capture trays.
+ function applySide(side){
+  black=side==='b';cursor=black?'e7':'e2';
+  const angle=black?Math.PI:0;
+  if(hallRoot)hallRoot.rotation.y=angle;
+  trays.rotation.y=angle;
+  if(clock?.root.visible&&host.clientHeight)clock.layout(black,host.clientWidth/host.clientHeight<1.18);
+  host.dataset.orientation=side;overlay.invalidate();invalidateShadows();
+ }
+ function settleCameraTurn(includeQueued=false,override=null){
+  const side=override||cameraTurn?.side||(includeQueued?queuedSide:null);
+  if(!side)return false;
+  cameraTurn=null;queuedSide=null;controls.enabled=true;
+  controls.enableDamping=!reducedMotion.matches;
+  host.dataset.cameraMotion='idle';applySide(side);tap.reset();markMotion();
+  return true;
+ }
+ function advanceCamera(time){
+  if(activeMotion)return;
+  if(!cameraTurn&&queuedSide){
+   const side=queuedSide;queuedSide=null;
+   if(reducedMotion.matches||preferences.speed==='disabled'){
+    settleCameraTurn(false,side);resize();return;
+   }
+   controls.enabled=false;controls.enableDamping=false;controls.update();
+   const from=new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+   const target=new THREE.PerspectiveCamera();
+   frameBoard(target,host.clientWidth,host.clientHeight,side==='b',!!clock?.root.visible);
+   const to=new THREE.Spherical().setFromVector3(target.position.clone().sub(controls.target));
+   const delta=Math.atan2(Math.sin(to.theta-from.theta),Math.cos(to.theta-from.theta));
+   cameraTurn={side,from,to,delta,start:time,stage:black?Math.PI:0,
+    stageDelta:(delta<0?-1:1)*Math.PI,duration:({fast:380,normal:600,smooth:750}[preferences.speed]||600)};
+   host.dataset.cameraMotion='turning';markMotion();
+  }
+  if(!cameraTurn)return;
+  const {side,from,to,delta,start,stage,stageDelta,duration}=cameraTurn;
+  const p=Math.min(1,(time-start)/duration),ease=p*p*(3-2*p);
+  if(p===1){
+   settleCameraTurn(false,side);resize();
+   if(document.activeElement===host)showCursor();
+   return;
+  }
+  const radius=THREE.MathUtils.lerp(from.radius,to.radius,ease);
+  const phi=THREE.MathUtils.lerp(from.phi,to.phi,ease);
+  camera.position.setFromSphericalCoords(radius,phi,from.theta+delta*ease).add(controls.target);
+  const angle=stage+stageDelta*ease;
+  if(hallRoot)hallRoot.rotation.y=angle;
+  trays.rotation.y=angle;
+  if(clock?.root.visible){
+   clock.layout(false,host.clientWidth/host.clientHeight<1.18);
+   clock.root.position.applyAxisAngle(up,angle);clock.root.rotation.y+=angle;
+  }
+  overlay.invalidate();invalidateShadows();
+ }
+ function orient(side,{animate=false}={}){
+  side=side==='b'?'b':'w';
+  const current=black?'b':'w',requested=cameraTurn?.side||queuedSide||current;
+  const smooth=animate&&canAnimateTurn&&!reducedMotion.matches&&preferences.speed!=='disabled'&&!!host.clientWidth&&!!host.clientHeight;
+  if(side===requested&&(smooth||!cameraTurn&&!queuedSide))return;
+  if(!smooth||cameraTurn){
+   settleCameraTurn(true,side);resize();return;
+  }
+  queuedSide=side===current?null:side;tap.cancel();markMotion();requestFrame();
+ }
+ function resetCamera(){
+  if(cameraTurn){settleCameraTurn();resize();}
+  else controls.reset();
  }
  function syncClock(show,white,blackTime,running){
   if(show&&!clock){
@@ -709,6 +782,6 @@ const assetStatus=document.getElementById('asset-status');
    host.dataset.clockUploads=String(clock.uploads);
   }
  }
- return {point,onProjection:callback=>{projectionChanged=callback;},syncClock,resetCamera:()=>controls.reset(),configure,orient,update,resetMotion,setTheme,setShopPack,isAnimating:()=>!!activeMotion};
+ return {point,onProjection:callback=>{projectionChanged=callback;},syncClock,resetCamera,configure,orient,update,resetMotion,setTheme,setShopPack,isAnimating:motionBusy};
 
 }
