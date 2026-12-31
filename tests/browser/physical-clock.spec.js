@@ -21,10 +21,11 @@ async function press(page,side){
  const {width,height}=page.viewportSize();
  const compact=width/height<1.18;
  const camera=new PerspectiveCamera();
- frameBoard(camera,width,height,false,true);
+ const black=(await page.locator('#scene').getAttribute('data-orientation'))==='b',sign=black?-1:1;
+ frameBoard(camera,width,height,black,true);
  const point=new Vector3(side==='w'?-.79:.79,1.8,-.06)
-   .applyAxisAngle(new Vector3(0,1,0),compact?-.12:-.27)
-   .add(new Vector3(compact?3.7:8.42,-.78,compact?5.95:1.22)).project(camera);
+   .applyAxisAngle(new Vector3(0,1,0),(black?Math.PI:0)+(compact?-.12:-.27))
+   .add(new Vector3(sign*(compact?3.7:8.42),-.78,sign*(compact?5.95:1.22))).project(camera);
  const x=(point.x+1)*width/2,y=(1-point.y)*height/2;
  expect(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.tagName,[x,y])).toBe('CANVAS');
  await page.mouse.click(x,y);

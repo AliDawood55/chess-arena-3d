@@ -4,7 +4,7 @@ test('captured GLB pieces land in side trays, survive renderer changes and clear
  // Keep full motion and real models, but avoid high-resolution shadow passes
  // on the software renderer. The royal-art test covers the default quality.
  await page.setViewportSize({width:960,height:640});
- await page.addInitScript(()=>localStorage.setItem('arena.preferences.v1',JSON.stringify({quality:'low'})));
+ await page.addInitScript(()=>localStorage.setItem('arena.preferences.v1',JSON.stringify({quality:'low',localCamera:false})));
  await page.goto('/');await page.locator('#play-local').click();
  const scene=page.locator('#scene');
  await expect(scene).toHaveAttribute('data-assets',/^(royal|fallback)$/,{timeout:45000});

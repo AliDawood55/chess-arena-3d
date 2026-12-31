@@ -111,7 +111,7 @@ for(const [name,sequence,black,white] of specialLines){
   // Scope the extra software-rendering budget to these real-GLB sequences.
   test.setTimeout(180000);
   await page.setViewportSize({width:900,height:640});
-  const scene=await start(page,{speed:'fast',quality:'low',mute:true});
+  const scene=await start(page,{speed:'fast',quality:'low',mute:true,localCamera:false});
   const initial=await scene.getAttribute('data-piece-rebuilds');
   expect(initial).toBeTruthy();
   let cursor='e2';

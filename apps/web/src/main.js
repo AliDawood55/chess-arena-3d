@@ -126,7 +126,7 @@ setupPreferences(name=>{
     network();
     return;
   }
-  if(name==='hints'&&playing)render();
+  if((name==='hints'||name==='localCamera')&&playing)render();
   if(name==='view'){if(playing)ensureBoard();}
   else {board3d?.configure(name);board2d?.configure(name);}
   adjustVolume();
@@ -315,9 +315,13 @@ function render(){
  const note=online?.state==='active'?[(online.myColor==='w'?'You play White':'You play Black'),connection,online.clockMode==='manual'&&online.awaitingClockPress?friend.clockMessage():null].filter(Boolean).map(key=>t(key)).join(' · '):'';
  $('match-notice').hidden=!note;
  if($('match-notice').textContent!==note)$('match-notice').textContent=note;
- board?.orient(online?.myColor||'w');
+ const followLocal=playing&&matchMode==='local'&&board===board3d&&!!board&&preferences.localCamera;
+ const perspective=followLocal?(state.over?history.at(-1)?.color||turnOwner:turnOwner):online?.myColor||'w';
+ if(!followLocal)board?.orient(perspective);
  if($('turn-chip').textContent!==label)$('turn-chip').textContent=label;
  board?.update(game.board(),selected,selected&&preferences.hints&&online?.competition!=='tournament'?legalMoves(game,selected).map(m=>m.to):[],history);
+ // Keep the mover's view through piece travel and a manual clock handoff.
+ if(followLocal)board.orient(perspective,{animate:!done&&history.length>0});
  if(!done)clearResult();
  else if(playing)presentResult({
    title:heading,reason:detail,online:!!online,competition:online?.competition,ratingChange:online?.ratingChange,

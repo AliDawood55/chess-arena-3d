@@ -126,6 +126,8 @@ New timed private rooms offer manual (default in the UI) or automatic clock oper
 
 Before starting local or training play, choose No clock (default), Manual or Automatic. Timed options are 3+0, 5+0, 10+0 and 15+10. The first move starts local timing. In manual mode press the moving side's clock to pass the turn. The computer hands over automatically. Undo restores the local clock snapshot. Local times stay in the tab. Private clocks remain server controlled.
 
+In local two-player 3D games, the camera follows the active player by default. The view turns after piece travel (and after pressing the clock in manual mode). The local camera preference can keep the white viewpoint fixed; reduced motion or disabled movement makes the turn immediate. Bot, online and 2D views are unchanged. Timed games continue to use their existing clock rules.
+
 Show legal moves is on by default. Disable it in preferences to hide destination hints on both boards. The 3D frame uses printed texture strips generated in Three.js. The 2D board prints ranks and files along its edges.
 
 After a result, review the board, download the PGN, return home, choose a new game or replay locally. For a private replay, create a fresh invitation with the previous time settings and share it with your friend. The crown animation respects reduced motion.
