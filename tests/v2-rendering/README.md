@@ -25,13 +25,29 @@ npm run build --workspace=@arena/web -- --mode renderer-profile
 node tests/v2-rendering/profile.mjs
 ```
 
-Use the regular production build again for V2-01B. Instrumentation adds overhead. The profile observes a fresh English 1440 × 900 page with software rendering requested. It checks idle rendering, cursor movement, camera updates, a keyboard move and five returns to play. The canvas digest compares the initial rendered pixels on the same machine and browser. No screenshot is saved.
+Use the regular production build again for V2-01B. Instrumentation adds overhead. The profile observes a fresh English 1440 × 900 page with software rendering requested by default. It checks idle rendering, cursor movement, camera updates, a keyboard move and five returns to play. The canvas digest compares the initial rendered pixels on the same machine and browser. No screenshot is saved.
 
 - The app reports time spent waiting for the manifest, summed GLB transfer and parse spans across three workers, validation, installation and first draw submission. Overlapping spans must not be added to estimate wall time. The initial Royal frame includes a shadow pass.
 - The probe records WebGL calls, bufferData input sizes and create-minus-delete counts. These indicate driver work and resource lifetimes. They cannot determine VRAM residency. Shader compile and link calls often return before the GPU finishes. Long tasks are observed through the opening sample.
-- For 25 alternating wheel inputs, compute callback rate as 25,000 divided by the sum of frame intervals in ms. Use nearest-rank P50 and P95. This measures browser callbacks during camera changes. It cannot measure physical presentation.
-- CDP heap and backing-store samples follow forced GC at entry and after one and five re-entries. Check trends separately. Bounded observations cannot exclude longer-term leaks.
+- For alternating wheel inputs, compute callback rate as 1,000 times the sample count divided by the sum of frame intervals in ms. Use nearest-rank P50 and P95. This measures browser callbacks during camera changes. It cannot measure physical presentation.
+- CDP heap and backing-store samples follow forced GC at entry, after one re-entry, every five re-entries and at the final re-entry. Check trends separately. Bounded observations cannot exclude longer-term leaks.
 - The cursor assertion is specific to this change. For a baseline run with the probe alone on 49ba5da, expect four additional scene renders for the four arrow keys.
+
+## Physical GPU profile (Windows)
+
+The same probe supports opt-in headless Google Chrome with ANGLE D3D11 on the measured Intel Iris Xe and NVIDIA RTX 3050 Ti Laptop GPUs. Software fallback is disabled and the actual Royal canvas renderer string must match the requested adapter. A different adapter fails the run rather than silently switching. Install Chrome separately; the default software run still uses Playwright Chromium.
+
+From each disposable, dependency-locked checkout, prepare the pinned engine and build the renderer-profile output:
+
+```powershell
+npm run build --workspace=@arena/web -- --mode renderer-profile
+$env:ARENA_PROFILE_GPU='intel' # or nvidia; unset for software
+$env:ARENA_PROFILE_WHEELS='600' # 25..1200; default 25
+$env:ARENA_PROFILE_REENTRIES='20' # 5..50; default 5
+node tests/v2-rendering/profile.mjs
+```
+
+For the base checkout, copy this test probe only (not application files) and set ARENA_PROFILE_BASELINE=1 to expect cursor draws. Compare both revisions on the same adapter and browser; record raw output privately. Reset the four ARENA_PROFILE_* environment variables between experiments. The JSON records adapter identity, browser and Node versions, sample count and re-entry count. The rAF intervals are a CPU/browser cadence proxy, not GPU duration or display FPS. See [physical GPU evidence](../../docs/v2/evidence/04c-hardware-validation.md).
 
 ## Scope and follow-up
 
