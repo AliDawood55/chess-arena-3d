@@ -1,4 +1,6 @@
 import {apiFetch,nativeTransportSelected} from './api-client.js';
+import {hybrid,probeService,serviceAvailable} from './hybrid-network.js';
+import {requireService} from './mobile-home.js';
 import {t,errorKey} from './i18n.js';
 import { loadProgression, clearProgression } from './progression.js';
 import {paintAvatar,prepareAvatar} from './avatars.js';
@@ -24,10 +26,11 @@ async function request(path,method='GET',body){
 }
 let accountMessage;
 function describeAccount(){
-  const message=accountMessage;
+  const offline=hybrid&&!serviceAvailable();
+  const message=offline?undefined:accountMessage;
   $('account-name').textContent=user?(user.displayName||user.username):t('Guest player');
   $('account-state').classList.toggle('warning',!!message);
-  $('account-state').textContent=t(message)||(user?t('Signed in · ')+t(user.emailVerified?'Email verified':'Unverified email'):t('Local play is available without an account.'));
+  $('account-state').textContent=offline?t('Local play is available without an account.'):t(message)||(user?t('Signed in · ')+t(user.emailVerified?'Email verified':'Unverified email'):t('Local play is available without an account.'));
   $('account-avatar-trigger').disabled=busy||avatarBusy||verifyBusy;
   $('account-avatar-trigger').closest('.account-identity').dataset.signedIn=String(!!user);
   if(user){
@@ -51,6 +54,7 @@ function describeAccount(){
   $('verify-request').disabled=verifyBusy||!user;
   $('verify-confirm').disabled=verifyBusy||!user;
   security?.describe({registering:mode==='register',accountBusy:busy||avatarBusy||verifyBusy});
+  if(hybrid){for(const id of ['sign-in','sign-up','account-avatar-trigger'])$(id).disabled=busy||avatarBusy||verifyBusy;}
   social?.paint();
 }
 window.addEventListener('arena:language',()=>{
@@ -187,6 +191,7 @@ window.addEventListener('arena:language',()=>{
   for(const [id,key] of Object.entries(validation))if($(id).validity.customError)$(id).setCustomValidity(t(key));
 });
 function open(next){
+  if(hybrid&&!serviceAvailable()){void requireService().then(ok=>{if(ok)open(next);});return;}
   if(busy||security?.isBusy()||$('account-dialog').open)return;setMode(next);$('account-dialog').showModal();void social?.loadProviders();(mode==='register'?$('username'):$('email')).focus();
 }
 function setBusy(value){
@@ -223,7 +228,7 @@ $('profile').addEventListener('click',()=>{
 });
 $('sign-out').addEventListener('click',async()=>{
   if(busy||security?.isBusy())return;const current=++epoch;setBusy(true);
-  try{await request('/auth/logout','POST');if(current===epoch)showAccount(null);}
+  try{await request('/auth/logout','POST');if(current===epoch){showAccount(null);window.arenaNativeSocial?.postMessage('logout');}}
   catch{if(current===epoch){accountMessage='Could not sign out. Please try again.';describeAccount();}}
   finally{setBusy(false);}
 });
@@ -234,7 +239,7 @@ $('logout-all').addEventListener('click',async()=>{
   $('logout-error').textContent='';
   try{
     await request('/auth/logout-all','POST');
-    if(current===epoch){$('profile-dialog').close();showAccount(null);}
+    if(current===epoch){$('profile-dialog').close();showAccount(null);window.arenaNativeSocial?.postMessage('logout');}
   }catch{$('logout-error').textContent=t('Could not sign out on all devices. Please retry.');}
   finally{setBusy(false);}
 });
@@ -280,9 +285,20 @@ if(nativeTransportSelected){
  });
 }
 social=createSocialUI({request,getUser:()=>user,isBusy:()=>busy||avatarBusy||verifyBusy||security?.isBusy(),setBusy,report:error});
+let initialSettled=false,restoring=false;
+if(hybrid)window.addEventListener('arena:service',async event=>{
+   describeAccount();
+ if(!event.detail.online||restoring||busy||avatarBusy||verifyBusy||security?.isBusy()||!initialSettled)return;
+ const current=epoch;restoring=true;
+ try{const profile=await request('/me');if(current!==epoch)return;
+  if(user?.id===profile?.id){user=profile;accountMessage=undefined;describeAccount();}
+  else showAccount(profile);
+ }catch(e){if(current===epoch&&e.status===401)showAccount(null);}
+ finally{restoring=false;}
+});
 const initial=epoch;
-request('/me').then(profile=>{if(initial===epoch)showAccount(profile);}).catch(e=>{if(initial===epoch)showAccount(null,e.status===401?undefined:'Account service unavailable · local play still available.');}).finally(()=>{
- const link=accountLink;accountLink=null;
+(hybrid?probeService().then(ok=>{if(!ok)throw Error('Offline');return request('/me');}):request('/me')).then(profile=>{if(initial===epoch)showAccount(profile);}).catch(e=>{if(initial===epoch)showAccount(null,e.status===401?undefined:'Account service unavailable · local play still available.');}).finally(()=>{
+ initialSettled=true;const link=accountLink;accountLink=null;
  if(initial!==epoch){pendingVerification=null;return;}
  const socialNotice=social.takeResult(user);
  if(socialNotice){accountMessage=socialNotice;describeAccount();}

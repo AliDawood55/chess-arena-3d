@@ -103,6 +103,21 @@ export class Matchmaking {
   `,[user]);
   return rows[0].n<5&&rows[0].public_active===0;
  }
+ // Only players who are actively requesting a public match can appear.
+ // Do not expose emails, user IDs, session identifiers or offline accounts.
+ private async waitingView(client:PoolClient,user:string,id:string,preset:Preset,competition:Competition,skill:number){
+  const own=view((await this.ticket(client,user,id))!);
+  if(own.state!=='waiting')return own;
+  const {rows}=await client.query<{username:string;avatar:string|null}>(`
+   SELECT u.username,u.avatar_jpeg AS avatar FROM matchmaking_tickets t JOIN users u ON u.id=t.user_id
+   WHERE t.user_id<>$1 AND u.deleted_at IS NULL AND t.clock_preset=$2 AND t.competition=$3
+    AND t.game_id IS NULL AND t.closed_reason IS NULL AND t.expires_at>clock_timestamp()
+    AND t.last_seen_at>clock_timestamp()-interval '25 seconds' AND ${ticketLive}
+    AND NOT EXISTS(SELECT 1 FROM games g WHERE g.state='active' AND g.competition IN ('casual','ranked','tournament') AND (g.white_id=t.user_id OR g.black_id=t.user_id))
+   ORDER BY abs(arena_match_skill(t.user_id,$3='ranked')::bigint-$4::bigint),t.created_at,t.user_id LIMIT 4
+  `,[user,preset,competition,skill]);
+  return {...own,queuedPlayers:rows};
+ }
  private async ticket(client:PoolClient,user:string,id:string){
   return (await client.query<Ticket>(ticketSelect+' WHERE t.user_id=$1 AND t.request_id=$2',[user,id])).rows[0];
  }
@@ -131,7 +146,7 @@ export class Matchmaking {
     if(view(own).state!=='waiting')return view(own);
     await this.requireRanked(client,user,competition);
     if(own.session_hash!==session.hash||own.native_session_id!==session.nativeId)throw new ConflictException('Search belongs to another session; cancel it first');
-    await client.query('UPDATE matchmaking_tickets SET last_seen_at=clock_timestamp() WHERE user_id=$1 AND request_id=$2',[user,id]);
+    await client.query("UPDATE matchmaking_tickets SET last_seen_at=clock_timestamp(),expires_at=clock_timestamp()+interval '2 minutes' WHERE user_id=$1 AND request_id=$2",[user,id]);
    }else{
     await this.requireRanked(client,user,competition);
     // Expiry/revocation is checked against DB time and durable sessions.
@@ -146,33 +161,32 @@ export class Matchmaking {
     await client.query("INSERT INTO matchmaking_tickets(user_id,request_id,session_hash,native_session_id,clock_preset,competition,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,statement_timestamp(),statement_timestamp()+interval '2 minutes')",[user,id,session.hash,session.nativeId,preset,competition]);
    }
    if(!await this.canSeat(client,user))throw new ConflictException('Finish or cancel a match before searching');
-   // FIFO among currently eligible, unlocked opponents with the same
-   // preset. The global queue lock prevents competing claims. Skip busy
-   // user rows rather than waiting while holding the requester's lock.
+   // Closest skill first, oldest ticket breaks ties. Both players must
+   // accept the progressively widened skill band; ranked safety stays intact.
+   const skill=(await client.query<{skill:number}>("SELECT arena_match_skill($1,$2) AS skill",[user,competition==='ranked'])).rows[0].skill;
    const candidate=(await client.query<Ticket>(`
     SELECT t.*,false AS expired,true AS session_live FROM matchmaking_tickets t
     JOIN users u ON u.id=t.user_id
     JOIN matchmaking_tickets mine ON mine.user_id=$2 AND mine.request_id=$4
-    LEFT JOIN ratings r ON r.user_id=t.user_id
-    LEFT JOIN ratings my_rating ON my_rating.user_id=$2
     WHERE u.deleted_at IS NULL AND t.clock_preset=$1 AND t.user_id<>$2 AND t.competition=$3 AND t.game_id IS NULL AND t.closed_reason IS NULL
     AND ($3='casual' OR (
       u.verified_at IS NOT NULL AND (u.ranked_restricted_until IS NULL OR u.ranked_restricted_until<=clock_timestamp())
-      AND abs(COALESCE(r.rating,1200)::bigint-COALESCE(my_rating.rating,1200)::bigint)
-       <= LEAST(400,100+50*GREATEST(0,floor(extract(epoch FROM clock_timestamp()-t.created_at)/15)),
-                     100+50*GREATEST(0,floor(extract(epoch FROM clock_timestamp()-mine.created_at)/15)))
       AND NOT EXISTS(SELECT 1 FROM games prior WHERE prior.competition='ranked' AND prior.state='finished'
        AND prior.ended_at>clock_timestamp()-interval '10 minutes'
        AND ((prior.white_id=$2 AND prior.black_id=t.user_id) OR (prior.black_id=$2 AND prior.white_id=t.user_id)))
     ))
+    AND abs(arena_match_skill(t.user_id,$3='ranked')::bigint-$5::bigint) <= LEAST(
+       CASE WHEN $3='ranked' THEN 400 ELSE 600 END,
+       (CASE WHEN $3='ranked' THEN 100 ELSE 150 END)+50*GREATEST(0,floor(extract(epoch FROM clock_timestamp()-t.created_at)/15)),
+       (CASE WHEN $3='ranked' THEN 100 ELSE 150 END)+50*GREATEST(0,floor(extract(epoch FROM clock_timestamp()-mine.created_at)/15)))
     AND t.expires_at>clock_timestamp() AND t.last_seen_at>clock_timestamp()-interval '25 seconds'
     AND ${ticketLive}
     AND NOT EXISTS(SELECT 1 FROM games g WHERE g.competition IN ('casual','ranked','tournament') AND g.state='active' AND (g.white_id=t.user_id OR g.black_id=t.user_id))
     AND (SELECT count(*) FROM games g WHERE (g.white_id=t.user_id OR g.black_id=t.user_id)
      AND (g.state='active' OR (g.state='waiting' AND g.created_at>now()-interval '30 minutes')))<5
-    ORDER BY t.created_at,t.user_id LIMIT 1 FOR UPDATE OF u SKIP LOCKED
-   `,[preset,user,competition,id])).rows[0];
-   if(!candidate||!await this.liveSession(client,candidate.user_id,candidate.session_hash,candidate.native_session_id)||!await this.canSeat(client,candidate.user_id))return view((await this.ticket(client,user,id))!);
+    ORDER BY abs(arena_match_skill(t.user_id,$3='ranked')::bigint-$5::bigint),t.created_at,t.user_id LIMIT 1 FOR UPDATE OF u SKIP LOCKED
+   `,[preset,user,competition,id,skill])).rows[0];
+   if(!candidate||!await this.liveSession(client,candidate.user_id,candidate.session_hash,candidate.native_session_id)||!await this.canSeat(client,candidate.user_id))return this.waitingView(client,user,id,preset,competition,skill);
    // Both user rows and originating sessions are locked. Recheck ticket
    // leases immediately before creating the real server-owned game.
    const live=await client.query("SELECT 1 FROM matchmaking_tickets WHERE ((user_id=$1 AND request_id=$2) OR (user_id=$3 AND request_id=$4)) AND expires_at>clock_timestamp() AND last_seen_at>clock_timestamp()-interval '25 seconds' AND game_id IS NULL AND closed_reason IS NULL",[user,id,candidate.user_id,candidate.request_id]);

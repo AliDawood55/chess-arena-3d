@@ -1,4 +1,5 @@
 import {apiFetch} from './api-client.js';
+import {hybrid,serviceAvailable} from './hybrid-network.js';
 import {t,isolate,timeControlDescription} from './i18n.js';
 import {paintAvatar} from './avatars.js';
 import {timeControls,prioritizeRecentGames} from './experience-journey.js';
@@ -41,13 +42,14 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline,onRefreshO
  timeSelect.addEventListener('change',describeTime);competitionSelect.addEventListener('change',describeTime);
  describeTime();
  function describePlayer(){
-   const account=player;
+   const account=player||{};
    paintAvatar($('account-avatar'),account.username,account.avatar,t('G'));
    $('online-action').textContent=signedIn?t('Find opponent'):t('Sign in to play online');
    $('lobby-profile').textContent=signedIn?t('View profile'):t('Sign in');
    $('lobby-greeting').textContent=signedIn?t('Welcome back, {0}. Ready for another match?',isolate(account.username)):t('Play here without an account or sign in for online matches.');
    $('friend-access').textContent=signedIn?t('Private invitation'):t('Sign in to invite');
-   $('play-friend').disabled=false;$('play-online').disabled=false;
+   $('play-friend').disabled=false;$('play-online').disabled=false;$('hero-play').disabled=false;
+   $('online-summary').textContent=t(hybrid?'Find opponent':'Choose type and time');
    if(!records||records[0].status!=='fulfilled')$('ranked-access').textContent=t('Ranked requires a verified email and enabled service.');
  }
  window.addEventListener('arena:language',()=>{
@@ -72,6 +74,7 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline,onRefreshO
    $('lobby-stats-message').textContent=t('Loading your progress…');$('lobby-recent-message').textContent=t('Loading recent games…');
  }
  async function refresh({skipRecovery=false}={}){
+   if(hybrid&&!serviceAvailable())return;
    const current=++generation;clear();records=null;
    describeTime();describeLoading();
    if(!signedIn)return;
@@ -114,7 +117,8 @@ export function createLobby({onPlay,onResume,onInvite,onAuth,onOnline,onRefreshO
  $('invite-enter').addEventListener('click',onInvite);
  $('lobby-profile').addEventListener('click',()=>signedIn?$('profile').click():onAuth());
  return {
-  setAccount(account){
+  connectionChanged(){describePlayer();},
+   setAccount(account){
    signedIn=!!account.signedIn;
    player=account;
    describePlayer();

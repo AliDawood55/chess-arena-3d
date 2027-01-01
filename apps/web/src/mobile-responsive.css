@@ -1,0 +1,80 @@
+/* Shared mobile layout: compact navigation without clipping controls.
+   Keep physical chessboard coordinates and the desktop renderer unchanged. */
+@media(max-width:700px){
+  .topbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+  .brand{min-width:0;justify-content:flex-start}
+  .brand-copy{min-width:0;overflow-wrap:anywhere}
+  #language-switch{justify-self:end;min-height:44px;padding-inline:10px}
+  .account-bar{grid-column:1/-1;display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0}
+  .topbar .account-identity[data-signed-in=true]{display:flex!important;max-width:none;width:100%;justify-content:flex-start;min-width:0}
+  .topbar .account-identity[data-signed-in=true]>div{display:block;min-width:0;flex:1}
+  #account-name{white-space:normal;overflow-wrap:anywhere}
+  .topbar .account-actions,html[dir=rtl] .topbar .account-actions{display:grid;grid-template-columns:44px repeat(3,minmax(0,1fr));gap:6px;width:100%;min-width:0}
+  .topbar .account-actions button{min-width:0;min-height:44px;padding:6px 4px;white-space:normal;overflow-wrap:anywhere}
+  .arena-links{grid-column:1/-1;order:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding-block:6px}
+  .arena-links button{min-height:44px;min-width:0;white-space:normal;line-height:1.25;overflow-wrap:anywhere}
+  .quick-play{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .quick-play button{min-height:88px;margin:0;min-width:0}
+  .display-options{flex-wrap:wrap}
+  .mode-card,.lobby-panel,.account-panel,.monthly-schedule-info,.monthly-schedule-outcome{min-width:0;overflow-wrap:anywhere}
+  .auth-dialog input:not([type=checkbox]):not([type=radio]):not([type=range]),.auth-dialog select,.auth-dialog textarea{font-size:16px;max-width:100%;min-width:0}
+  dialog:not(#match-panel){max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+  .account-section-nav button,#shop-tabs button,.friend-actions button{min-height:44px}
+  #profile-dialog .account-center-scroll,.shop-scroll{overscroll-behavior:contain}
+  .monthly-table-scroll,#monthly-bracket-rounds,.leaderboard-scroll{max-width:100%;overflow-x:auto}
+  #account-dialog #account-form{min-width:0}
+}
+@media(max-width:360px){
+  .shell{width:calc(100% - 20px)}
+  .topbar .account-actions,html[dir=rtl] .topbar .account-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .account-actions [data-preferences]{width:100%;border-radius:10px}
+  .topbar .arena-links{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .quick-play button{min-height:82px}
+  .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #monthly-stages{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-height:500px) and (orientation:landscape){
+  dialog:not(#match-panel){max-height:calc(100dvh - 12px)}
+  .topbar .arena-links button{min-height:44px}
+}
+
+/* Online landscape player rail: give the renderer its own real viewport
+   instead of covering the far rank with clocks and profile cards. */
+@media (orientation:landscape) and (max-height:679px) and (min-width:520px){
+ #match-screen[data-view="3d"]:has(#scene[data-camera-mode="player"]):not(.reviewing):not(:has(#match-panel.setup)){
+  --player-rail:clamp(166px,26vw,232px);
+  --player-gutter:max(8px,env(safe-area-inset-right));
+ }
+ #match-screen[data-view="3d"]:has(#scene[data-camera-mode="player"]):not(.reviewing):not(:has(#match-panel.setup)) #scene{
+  top:0;right:calc(var(--player-rail) + env(safe-area-inset-right));
+ }
+ #match-screen[data-view="3d"]:has(#scene[data-camera-mode="player"]):not(.reviewing):not(:has(#match-panel.setup)) .hud .turn{
+  position:fixed;inset:max(8px,env(safe-area-inset-top)) var(--player-gutter) auto auto;
+  transform:none;box-sizing:border-box;width:calc(var(--player-rail) - 16px);
+  max-width:none;min-width:0;max-height:calc(100dvh - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  height:auto;display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:8px;
+  border-radius:15px;overflow:auto;background:var(--paper);box-shadow:0 3px 14px #34281f24;
+ }
+ #match-screen[data-view="3d"]:has(#scene[data-camera-mode="player"]):not(.reviewing):not(:has(#match-panel.setup)) .hud .turn>svg{display:none}
+ #match-screen[data-view="3d"]:has(#scene[data-camera-mode="player"]):not(.reviewing):not(:has(#match-panel.setup)) #opponent-profile-link{
+  width:100%;min-height:44px;height:auto;min-width:0;justify-content:start;
+ }
+ #match-screen[data-view="3d"]:has(#scene[data-camera-mode="player"]):not(.reviewing):not(:has(#match-panel.setup)) #opponent-name{min-width:0;max-width:100%;flex:1;text-align:start}
+ #match-screen[data-view="3d"]:has(#scene[data-camera-mode="player"]):not(.reviewing):not(:has(#match-panel.setup)) :is(#match-clocks,#seats):not([hidden]){
+  display:grid;grid-template-columns:minmax(0,1fr);gap:5px;
+ }
+ #match-screen[data-view="3d"]:has(#scene[data-camera-mode="player"]):not(.reviewing):not(:has(#match-panel.setup)) .clock-value{
+  flex-direction:row;width:100%;max-width:none;min-width:0;min-height:38px;justify-content:space-between;padding:5px;
+ }
+ #match-screen[data-view="3d"]:has(#scene[data-camera-mode="player"]):not(.reviewing):not(:has(#match-panel.setup)) .clock-value.clock-press-ready{min-height:44px}
+ #match-screen[data-view="3d"]:has(#scene[data-camera-mode="player"]):not(.reviewing):not(:has(#match-panel.setup)) .arena-skin-banner{width:100%;max-width:100%;box-sizing:border-box}
+ #match-screen[data-view="3d"]:has(#scene[data-camera-mode="player"]):not(.reviewing):not(:has(#match-panel.setup)) .arena-skin-banner>div{display:grid;gap:2px}
+ #match-screen[data-view="3d"]:has(#scene[data-camera-mode="player"]):not(.reviewing):not(:has(#match-panel.setup)) #match-notice{
+  left:calc((100vw - var(--player-rail) - env(safe-area-inset-right))/2);transform:translateX(-50%);max-width:calc(100vw - var(--player-rail) - 24px);
+ }
+}
+
+#network[data-connection]{padding:8px 12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;font-size:.8rem;line-height:1.4}
+#network[data-connection][hidden]{display:none}
+#network[data-connection=online]{background:#e5f1e9;color:#154e41}
+#network[data-connection] button{min-height:44px;padding:6px 12px}

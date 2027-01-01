@@ -33,6 +33,11 @@ export function boundary(db:Database,metrics:Metrics,native?:(req:Request,res:Re
     res.on('finish',()=>{
       if(res.statusCode>=500)console.error(JSON.stringify({requestId,status:res.statusCode}));
     });
+    if(process.env.ARENA_USB_NATIVE_SOCIAL==='1'&&settings.appOrigin==='https://127.0.0.1:8445'&&req.method==='POST'&&/^\/api\/v1\/auth\/social\/native\/(google|facebook)\/(start|finish)$/.test(req.path)){
+      const route=req.path.split('/').slice(-2).join('/');
+      const started=Date.now();
+      res.once('finish',()=>console.info('USB social '+route+' HTTP '+res.statusCode+' '+(Date.now()-started)+'ms'));
+    }
     // Cookies are also sent on some cross-site top-level GET navigations.
     // Game polling can update presence and finalize expired clocks. Block
     // foreign browser contexts before authentication, SQL or body parsing.

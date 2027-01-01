@@ -1,0 +1,74 @@
+﻿import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {mkdir} from 'node:fs/promises';
+import {join} from 'node:path';
+import pg from 'pg';
+import {chromium} from 'playwright';
+import {expect} from '@playwright/test';
+import {preview} from 'vite';
+import {startApp} from '../apps/api/dist/app.js';
+import {isolatedNativeSchema} from '../apps/api/test/isolated-native-schema.mjs';
+const origin='http://127.0.0.1:5202';
+process.env.APP_ORIGIN=origin;
+const scope=await isolatedNativeSchema();
+let app,server,browser,pool;
+const out=join(process.env.USERPROFILE,'Desktop','VS','RoyalArena-matchmaking-QA');
+try{
+ await mkdir(out,{recursive:true});
+ app=await startApp(0);
+ server=await preview({configFile:false,root:'apps/web',build:{outDir:'dist-native-hybrid'},preview:{host:'127.0.0.1',port:5202,strictPort:true,proxy:{'/api/v1':{target:'http://127.0.0.1:'+app.getHttpServer().address().port,changeOrigin:false}}}});
+ pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:1});
+ browser=await chromium.launch({channel:'chrome',headless:true});
+ const players=[];
+ for(const rating of [800,1200,1600,2000]){
+  const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  await ctx.addInitScript(()=>localStorage.setItem('arena.preferences.v1',JSON.stringify({view:'2d',language:'ar',mute:true,speed:'disabled'})));
+  const username='Queue_'+rating+'_'+randomUUID().slice(0,5),post=(path,data)=>ctx.request.post(origin+'/api/v1'+path,{headers:{Origin:origin},data});
+  const res=await post('/auth/register',{username,email:username+'@example.test',password:'isolated-queue-visual-fixture-password'});
+  assert.equal(res.status(),201);const user=await res.json();
+  await pool.query('INSERT INTO ratings(user_id,rating,games_played) VALUES($1,$2,1)',[user.id,rating]);
+  const page=await ctx.newPage();
+  await page.goto(origin);
+  await expect(page.locator('#network')).toHaveAttribute('data-connection','online');
+  const avatar=await page.evaluate(color=>{const c=document.createElement('canvas');c.width=c.height=96;const x=c.getContext('2d');x.fillStyle=color;x.fillRect(0,0,96,96);x.fillStyle='white';x.font='bold 50px serif';x.fillText('K',30,67);return c.toDataURL('image/jpeg',.7);},rating===800?'#9e5035':rating===1200?'#287a65':'#415d98');
+  const a=await post('/me/avatar',{avatar});assert.equal(a.status(),200);
+  players.push({ctx,page,user,post,id:randomUUID(),avatar:(await a.json()).avatar,rating});
+ }
+ for(const p of players.slice(0,2)){
+  const r=await p.post('/matchmaking/join',{requestId:p.id,timeControl:'5+3',competition:'casual'});
+  assert.equal(r.status(),200);assert.equal((await r.json()).state,'waiting');
+ }
+ const target=players[2],page=target.page,errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.reload();
+ await expect(page.locator('#network')).toHaveAttribute('data-connection','online');
+ await page.screenshot({path:join(out,'home-ar.png')});
+ const waiting=page.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/join')&&r.status()===200);
+ await page.locator('#hero-play').click();
+ const first=await (await waiting).json();
+ assert.equal(first.state,'waiting');
+ assert.deepEqual(first.queuedPlayers.map(p=>p.username),[players[1].user.username,players[0].user.username]);
+ assert.ok(first.queuedPlayers.every(p=>Object.keys(p).sort().join(',')==='avatar,username'));
+ const dialog=page.locator('#online-search-dialog');
+ await expect(dialog).toBeVisible();
+ await expect(page.locator('#search-countdown')).toHaveCount(0);
+ await expect(page.locator('#search-roster')).toHaveAttribute('data-has-players','true');
+ await expect(page.locator('#search-opponent-avatar img')).toHaveAttribute('src',players[1].avatar);
+ await expect(page.locator('#search-opponent-name')).toHaveText(players[0].user.username,{timeout:5000});
+ await expect(page.locator('#search-opponent-avatar img')).toHaveAttribute('src',players[0].avatar);
+ await page.screenshot({path:join(out,'search-ar.png')});
+ assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+ await pool.query("UPDATE matchmaking_tickets SET created_at=clock_timestamp()-interval '20 minutes',expires_at=clock_timestamp()+interval '10 seconds',last_seen_at=clock_timestamp() WHERE user_id=$1 AND request_id=$2",[target.user.id,first.requestId]);
+ const heartbeat=await page.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/join')&&r.status()===200);
+ assert.equal((await heartbeat.json()).requestId,first.requestId);
+ await expect(dialog).toBeVisible();
+ const lease=await pool.query("SELECT extract(epoch FROM expires_at-clock_timestamp()) AS seconds FROM matchmaking_tickets WHERE user_id=$1 AND request_id=$2",[target.user.id,first.requestId]);assert.ok(Number(lease.rows[0].seconds)>110);
+ console.log('One-tap search; actual queued profile images rotate; offline registered account excluded; no countdown; same ticket survives simulated 20-minute wait.');
+ await pool.query("UPDATE matchmaking_tickets SET created_at=clock_timestamp()-interval '150 seconds',expires_at=clock_timestamp()+interval '2 minutes',last_seen_at=clock_timestamp() WHERE user_id=$1 AND request_id=$2",[players[1].user.id,players[1].id]);
+ await expect(dialog).toBeHidden({timeout:15000});await expect(page.locator('#flat-grid')).toBeVisible();
+ const s=await(await target.ctx.request.get(origin+'/api/v1/matchmaking/'+first.requestId)).json();
+ assert.equal(s.state,'matched');
+ const opponent=await(await players[1].ctx.request.get(origin+'/api/v1/matchmaking/'+players[1].id)).json();assert.equal(opponent.gameId,s.gameId);
+ assert.deepEqual(errors,[]);
+ console.log('Widened band matched the nearest real player; automatically opened the same game on the requesting client.');
+}finally{await browser?.close();if(server)await new Promise(resolve=>server.httpServer.close(resolve));await app?.close();await pool?.end();await scope.close();}

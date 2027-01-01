@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import pg from 'pg';
 
-const origin='http://127.0.0.1:5173';
+const origin=process.env.ARENA_TEST_ORIGIN||'http://127.0.0.1:5173';
 test('private matches receive live version hints and continue via polling when streaming is unavailable',async({browser})=>{
  const a=await browser.newContext(),b=await browser.newContext(),ids=[];
  const pool=new pg.Pool({connectionString:process.env.DATABASE_URL});

@@ -1,4 +1,5 @@
 import {apiFetch} from './api-client.js';
+import {hybrid,serviceAvailable} from './hybrid-network.js';
 import {t,isolate} from './i18n.js';
 const $=id=>document.getElementById(id);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -58,7 +59,7 @@ export function createMatchRecovery({onResume,canShow,onChanged}){
   }
  }
  async function refresh({reveal=false,message=''}={}){
-  if(!owner||!canShow()||ending)return;
+  if(!owner||!canShow()||ending||hybrid&&!serviceAvailable()&&!reveal)return;
   const current=++generation,user=owner;
   loading=true;lastCheck=performance.now();
   if(reveal)notice='Checking unfinished matches…';
@@ -77,6 +78,7 @@ export function createMatchRecovery({onResume,canShow,onChanged}){
   }catch(error){
    if(current!==generation||owner!==user||!canShow())return;
    // Never claim the account has no unfinished match after a failed read.
+   if(hybrid&&!reveal&&error.status!==401){notice='';return;}
    rows=[];loaded=false;
    notice=error.status===401?'Sign in again to check your matches.':'Could not check unfinished matches. Refresh to try again.';
   }finally{

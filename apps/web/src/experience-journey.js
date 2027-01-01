@@ -18,14 +18,11 @@ export function formatSearchRemaining(deadline,now){
  const seconds=Math.max(0,Math.min(120,Math.ceil((deadline-now)/1000)));
  return {seconds,label:Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')};
 }
-// A reload must first read the old ticket; POST join can create one.
-// Stop sending joins at the confirmed deadline or the initial admission
-// window; only read the authoritative result afterward.
-export function searchAction(record,now){
+// A live search renews its server lease. On reload read the old ticket
+// before sending a join; a cancellation must never create a new search.
+export function searchAction(record){
  if(record.cancelling)return 'cancel';
- if(record.restoring||record.finalCheckUntil!==null&&record.finalCheckUntil!==undefined)return 'status';
- const until=Number.isFinite(record.deadline)?Math.min(record.deadline,record.admissionUntil):record.admissionUntil;
- return now>=until?'status':'join';
+ return record.restoring?'status':'join';
 }
 export const searchHints=Object.freeze({
  connecting:'Waiting for the server to confirm your search.',

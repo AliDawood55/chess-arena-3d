@@ -3,6 +3,7 @@
 // Never take an API origin, credentials or transport override from a URL,
 // localStorage, user input or a remotely loaded configuration.
 import {createNativeTransport} from './native-api-transport.js';
+import {hybrid,serviceState,probeService} from './hybrid-network.js';
 const API_PREFIX='/api/v1';
 // Vite's explicit build mode is the only selector. Remote web builds
 // never discover plugins or switch transports from URL/storage/globals.
@@ -53,6 +54,7 @@ export function apiFetch(path,{method='GET',headers,body,signal,timeoutMs=10000}
  if(!['GET','POST'].includes(method))throw new TypeError('Invalid API method');
  if(method==='GET'&&body!==undefined)throw new TypeError('GET cannot carry a body');
  if(bundledOffline)return Promise.reject(new Error('Online services are unavailable in this bundled build.'));
+ if(hybrid&&serviceState()==='offline'&&path!=='/ready')return Promise.reject(new Error('Offline: online services need a connection.'));
  if(nativeTransportSelected){
   if(!nativeTransport)return Promise.reject(new Error('Native test transport unavailable'));
   return nativeTransport.request(path,{method,headers,body,signal,timeoutMs});
@@ -62,7 +64,8 @@ export function apiFetch(path,{method='GET',headers,body,signal,timeoutMs=10000}
  if(!safeHeaders.has('Accept'))safeHeaders.set('Accept','application/json');
  // Keep the caller's response parsing, status handling and version checks.
  // No automatic retries, redirects, token refresh or mutation replay here.
- return fetch(url,{method,headers:safeHeaders,...(body===undefined?{}:{body}),signal:signal??requestDeadline(timeoutMs),credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store'});
+ const response=fetch(url,{method,headers:safeHeaders,...(body===undefined?{}:{body}),signal:signal??requestDeadline(timeoutMs),credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store'});
+ return hybrid?response.catch(error=>{if(!signal?.aborted&&error?.name!=='AbortError')void probeService();throw error;}):response;
 }
 
 export function gameEventsSupported(){return !bundledOffline&&(nativeTransportSelected?!!nativeTransport?.eventsSupported():typeof globalThis.EventSource==='function');}

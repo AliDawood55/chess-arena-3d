@@ -4,6 +4,8 @@ const $=id=>document.getElementById(id);
 const names={google:'Google',facebook:'Facebook'};
 const web=!['native-bundled','native-test','native-bridge-test'].includes(import.meta.env.MODE);
 const known=['google','facebook'];
+const hybrid=import.meta.env.MODE==='native-hybrid';
+const native=['usb-preview','native-hybrid'].includes(import.meta.env.MODE)&&['https://127.0.0.1:8445','https://192.168.0.105:8446'].includes(location.origin);
 
 export function createSocialUI({request,getUser,isBusy,setBusy,report}){
  let providers=null,failed=false,profile=null,version=0,loading=false;
@@ -15,6 +17,7 @@ export function createSocialUI({request,getUser,isBusy,setBusy,report}){
   for(const p of known){
    const b=$('social-login-'+p);
    b.disabled=!providers?.[p]||isBusy();
+   if(hybrid)b.hidden=!providers?.[p];
   }
   $('social-auth-status').textContent=t(failed?'Social sign-in is unavailable. Try again later.':providers&&!providers.google&&!providers.facebook?'Social sign-in is not configured.':'');
   const user=getUser(),section=$('social-profile');
@@ -38,7 +41,7 @@ export function createSocialUI({request,getUser,isBusy,setBusy,report}){
    button.hidden=p==='google'&&!!identity;
    button.disabled=!providers?.[p]||loading||isBusy();
    $('social-delete-'+p).hidden=!identity;
-   $('social-delete-'+p).disabled=!providers?.[p]||loading||isBusy();
+   $('social-delete-'+p).disabled=native||!providers?.[p]||loading||isBusy();
    list.append(label);
   }
   $('social-deletion').hidden=!ids.length;
@@ -56,7 +59,7 @@ export function createSocialUI({request,getUser,isBusy,setBusy,report}){
  }
  async function loadProviders(){
   if(!web)return;
-  try{providers=await request('/auth/social/providers');failed=false;}
+  try{providers=native?(window.arenaNativeSocial?await request('/auth/social/native/providers'):{google:false,facebook:false}):hybrid?{google:false,facebook:false}:await request('/auth/social/providers');if(hybrid&&native&&window.arenaNativeFacebookConfigured!==true)providers={...providers,facebook:false};failed=false;}
   catch{providers=null;failed=true;}
   paint();
  }
@@ -73,6 +76,18 @@ export function createSocialUI({request,getUser,isBusy,setBusy,report}){
  }
  async function start(provider,mode){
   if(!web||!known.includes(provider)||!providers?.[provider]||isBusy()||loading)return;
+  if(hybrid&&!native)return;
+  if(native){
+   if(!['login','link'].includes(mode)||!window.arenaNativeSocial)return;
+   setBusy(true);
+   window.arenaNativeSocial.onmessage=event=>{
+    setBusy(false);
+    if(event.data==='conflict'){(mode==='link'?setMessage:report)('Sign in to your existing Arena account and connect the provider from your profile.');return;}
+    if(event.data!=='success')(mode==='link'?setMessage:report)(event.data==='cancelled'?'Social sign-in was cancelled.':'Social sign-in could not be completed. Try again.');
+   };
+   try{window.arenaNativeSocial.postMessage(mode==='link'?provider+':link':provider);}catch{setBusy(false);report('Social sign-in could not be completed. Try again.');}
+   return;
+  }
   if(mode==='delete'){
    if(!confirm(t('Permanently delete this Arena account? Your sessions and personal data will be removed. Active games will end and limited match records may be retained. You must confirm with your connected provider.')))return;
    if(prompt(t('Type DELETE to confirm account deletion.'))!=='DELETE')return;

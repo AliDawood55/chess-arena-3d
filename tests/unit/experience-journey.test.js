@@ -36,13 +36,13 @@ test('active and pending matches precede completed history without disturbing re
  assert.equal(games[0].id,1);
 });
 
-test('restored tickets and elapsed searches are read-only until a server result',()=>{
+test('restored tickets are read-only first; live tickets renew indefinitely',()=>{
  const record={admissionUntil:120000,deadline:null,finalCheckUntil:null};
  assert.equal(searchAction(record,0),'join');
  assert.equal(searchAction({...record,restoring:true},0),'status');
  assert.equal(searchAction({...record,deadline:40000},39999),'join');
- assert.equal(searchAction({...record,deadline:40000},40000),'status');
- assert.equal(searchAction(record,120000),'status');
- assert.equal(searchAction({...record,finalCheckUntil:150000},5000),'status');
+ assert.equal(searchAction({...record,deadline:40000},40000),'join');
+ assert.equal(searchAction(record,120000),'join');
+ assert.equal(searchAction({...record,finalCheckUntil:150000},5000),'join');
  assert.equal(searchAction({...record,cancelling:true,restoring:true},120000),'cancel');
 });

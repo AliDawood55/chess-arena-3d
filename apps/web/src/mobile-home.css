@@ -1,0 +1,98 @@
+﻿/* Native mobile home: a small four-tab application, not a desktop dashboard. */
+body[data-hybrid-home] #network,body[data-hybrid-home] #account-state{display:none!important}
+body[data-hybrid-home]:not(.playing) #app-shell{width:min(100% - 28px,760px);margin-inline:auto;padding-bottom:calc(86px + env(safe-area-inset-bottom));}
+body[data-hybrid-home] .topbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid #dedbd2}
+body[data-hybrid-home] .brand-icon{width:42px;height:42px;flex:none}
+body[data-hybrid-home] .brand-copy .eyebrow{font-size:.62rem}
+body[data-hybrid-home] .brand-copy strong{font-size:1.12rem;line-height:1.15}
+body[data-hybrid-home] .account-bar{grid-column:2;grid-row:1;min-width:0;width:auto;display:flex;gap:0}
+body[data-hybrid-home] .topbar .account-identity{display:none!important}
+body[data-hybrid-home] .account-actions,html[dir=rtl] body[data-hybrid-home] .account-actions{display:flex;width:auto;gap:6px;align-items:center}
+body[data-hybrid-home] .account-actions button{min-height:44px;min-width:44px;font-size:.8rem;padding:7px 10px;border-radius:12px}
+body[data-hybrid-home] .account-actions [data-preferences],body[data-hybrid-home] #leaderboard-open,body[data-hybrid-home] #sign-up,body[data-hybrid-home] #sign-out,body[data-hybrid-home] #language-switch,body[data-hybrid-home] .arena-links{display:none}
+body[data-hybrid-home=more] .account-bar{grid-column:1/-1;grid-row:auto;align-items:stretch;gap:12px}
+body[data-hybrid-home=more] .topbar .account-identity[data-signed-in=true]{display:flex!important}
+body[data-hybrid-home=more] .account-actions{flex-wrap:wrap}
+body[data-hybrid-home=more] .account-actions [data-preferences]:not([hidden]),body[data-hybrid-home=more] #leaderboard-open:not([hidden]),body[data-hybrid-home=more] #sign-up:not([hidden]),body[data-hybrid-home=more] #sign-out:not([hidden]),body[data-hybrid-home=more] #language-switch:not([hidden]){display:inline-flex}
+body[data-hybrid-home=more] .arena-links{display:flex;grid-column:1/-1;flex-wrap:wrap;gap:8px;border:0;padding:0}
+body[data-hybrid-home=more] .arena-links button[data-jump],body[data-hybrid-home=more] .arena-links [data-shop-open]{display:none}
+body[data-hybrid-home] #dashboard{padding:14px 0 0;gap:14px}
+body[data-hybrid-home] #dashboard>footer{display:none}
+body[data-hybrid-home] #dashboard>.lobby-hero,body[data-hybrid-home] #dashboard>.match-choices,body[data-hybrid-home] #dashboard>.mode-grid,body[data-hybrid-home] #dashboard>.lobby-bottom,body[data-hybrid-home] #dashboard>.board-collection-panel,body[data-hybrid-home] #dashboard>#shop-lobby,body[data-hybrid-home] #dashboard>#local-resume-card,body[data-hybrid-home] #dashboard>#unfinished-matches,body[data-hybrid-home] #mobile-page-back{display:none}
+body[data-hybrid-home=play] #dashboard>.lobby-hero{display:block;min-height:0;padding:0;background:transparent;border:0;box-shadow:none}
+body[data-hybrid-home=play] #dashboard>#unfinished-matches:not([hidden]),body[data-hybrid-home=games] #dashboard>#unfinished-matches:not([hidden]),body[data-hybrid-home=play] #dashboard>#local-resume-card:not([hidden]),body[data-hybrid-home=games] #dashboard>#local-resume-card:not([hidden]){display:flex;flex-direction:column}
+body[data-hybrid-home=play] .lobby-hero .hero-art,body[data-hybrid-home=play] .lobby-hero .hero-kicker,body[data-hybrid-home=play] #lobby-greeting{display:none}
+body[data-hybrid-home=play] .hero-copy{padding:0;max-width:none;width:100%}
+body[data-hybrid-home=play] #lobby-title{font-size:clamp(2rem,8vw,2.8rem);line-height:1.15;margin:8px 0 18px}
+body[data-hybrid-home] .quick-play{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+body[data-hybrid-home] .quick-play button{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-height:124px;padding:14px;border-radius:17px;gap:7px;text-align:start;font-size:1rem;box-shadow:none}
+body[data-hybrid-home] .quick-play button svg{width:27px;height:27px}
+body[data-hybrid-home] .quick-play small{font-size:.73rem;line-height:1.25}
+body[data-hybrid-home] #mobile-game-settings{margin:14px 0 0;min-height:44px;width:100%;border-radius:13px}
+body[data-hybrid-home=settings] #dashboard>.match-choices,body[data-hybrid-home=settings] #dashboard>.mode-grid,body[data-hybrid-home=online] #dashboard>.mode-grid{display:block}
+body[data-hybrid-home=settings] .mode-online,body[data-hybrid-home=online] .mode-ai{display:none}
+body[data-hybrid-home=settings] #mobile-page-back,body[data-hybrid-home=online] #mobile-page-back{display:inline-flex;justify-self:start;min-height:44px}
+body[data-hybrid-home=games] #dashboard>.lobby-bottom,body[data-hybrid-home=more] #dashboard>.lobby-bottom{display:block}
+body[data-hybrid-home=games] .lobby-bottom>section:has(#stats-heading),body[data-hybrid-home=more] .lobby-bottom>section:has(#recent-heading){display:none}
+body[data-hybrid-home=gallery] #dashboard>.board-collection-panel:not([hidden]),body[data-hybrid-home=gallery] #dashboard>#shop-lobby:not([hidden]){display:flex;flex-direction:column;align-items:stretch;gap:12px}
+body[data-hybrid-home=gallery] #shop-lobby{order:-1}
+body[data-hybrid-home] .lobby-panel,body[data-hybrid-home] .mode-card{border-radius:17px;padding:16px;box-shadow:none;min-width:0}
+body[data-hybrid-home] .lobby-panel h2,body[data-hybrid-home] .mode-card h3{font-size:1.25rem}
+body[data-hybrid-home] .lobby-panel .eyebrow,body[data-hybrid-home] #unfinished-kicker,body[data-hybrid-home] #unfinished-explanation{display:none}
+body[data-hybrid-home] .mobile-nav{position:fixed;z-index:40;inset:auto 0 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--paper,#fffdf8);border-top:1px solid #dedbd2;box-shadow:0 -4px 18px #312b1a0b}
+body[data-hybrid-home] .mobile-nav button{display:grid;justify-items:center;align-content:center;min-height:52px;gap:4px;border:0;background:transparent;color:#6a7066;border-radius:13px;font-size:.72rem;font-weight:600;padding:5px 2px}
+body[data-hybrid-home] .mobile-nav button[aria-current=page]{background:#e4eee7;color:#154e41}
+.mobile-nav svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+body[data-hybrid-home].playing #mobile-nav{display:none}
+body[data-hybrid-home] #local-resume-card{gap:10px}
+body[data-hybrid-home] #local-resume-detail{margin:4px 0 0;font-size:.8rem}
+body[data-hybrid-home] #local-resume{min-height:44px}
+.mobile-service-dialog{max-width:min(360px,calc(100vw - 28px));padding:20px;border-radius:20px}
+.mobile-service-dialog h2{font-size:1.35rem;margin-top:0}
+.mobile-service-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+.mobile-service-actions button{min-height:44px}
+body[data-hybrid-home] #match-notice{pointer-events:none}
+body[data-hybrid-home] #match-notice:not([hidden]){background:#fff4dc;color:#674621;border-color:#e2c58e}
+@media(max-width:360px){body[data-hybrid-home] .quick-play button{padding:11px;min-height:112px}body[data-hybrid-home] .brand-copy strong{font-size:1rem}}
+
+/* Consistent page rhythm and touch targets, including RTL. */
+body[data-hybrid-home] #dashboard:not([hidden]){display:flex;flex-direction:column;gap:14px}
+body[data-hybrid-home] .quick-play button{align-items:center;text-align:center}
+body[data-hybrid-home] .quick-play button>span{font-weight:700}
+body[data-hybrid-home] .lobby-hero .hero-copy{overflow:visible}
+body[data-hybrid-home] #mobile-game-settings{border:1px solid #d2cbb9;background:#fffdf8}
+body[data-hybrid-home=more] .account-actions,html[dir=rtl] body[data-hybrid-home=more] .account-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+body[data-hybrid-home=more] .account-actions button{border:1px solid #d8d2c3;min-height:48px}
+body[data-hybrid-home=more] .account-actions [data-preferences]{width:100%}
+body[data-hybrid-home=more] .lobby-bottom>section:has(#lobby-stats[hidden]){display:none}
+body[data-hybrid-home] #unfinished-matches .unfinished-heading-row{gap:8px}
+body[data-hybrid-home] #match-notice{max-width:calc(100% - 28px);font-size:.78rem;line-height:1.35}
+
+/* Use the original Royal Arena chess artwork, not a network-dependent stock image. */
+body[data-hybrid-home]:not(.playing){
+ background:linear-gradient(180deg,#f7f5ee 0%,#f7f5eeeb 36%,#f7f5ee9c 73%,#f7f5eeac 100%),url('/court.webp') center bottom/cover fixed no-repeat;
+}
+body[data-hybrid-home]:not(.playing) .topbar{background:transparent}
+body[data-hybrid-home] .quick-play button:not(:first-child){background:#fffdf9f2}
+body[data-hybrid-home] #mobile-game-settings{background:#fffdf9f2}
+body[data-hybrid-home] #online-search-dialog{background:linear-gradient(180deg,#fffdf8f5,#fffdf8e8),url('/court.webp') center/cover;border-radius:24px}
+body[data-hybrid-home] #search-details,body[data-hybrid-home] #search-action-hint{display:none}
+body[data-hybrid-home] #online-search-status{min-height:1.5em;margin:12px 0}
+body[data-hybrid-home] #online-search-dialog .eyebrow{display:none}
+body[data-hybrid-home] #online-search-dialog .online-pair{margin:18px 0;padding:12px;min-height:136px}
+.search-roster-window{min-width:0;overflow:hidden;display:grid;align-items:center}
+#search-roster{min-width:0}
+#search-roster-caption{font-size:.69rem;line-height:1.25}
+#search-opponent-name{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#search-roster[data-has-players=true] .search-placeholder{border-style:solid}
+@keyframes arena-roster-slide{from{transform:translateY(28px);opacity:0}to{transform:translateY(0);opacity:1}}
+@media(prefers-reduced-motion:no-preference){[data-searching=true] .search-roster-slide[data-has-players=true]{animation:arena-roster-slide .36s cubic-bezier(.2,.7,.2,1) both}}
+@media(max-height:500px){body[data-hybrid-home] #online-search-dialog .online-pair{min-height:84px;margin:6px 0;padding:6px}}
+
+body[data-hybrid-home=settings] .mode-online{display:block;margin-top:12px}
+body[data-hybrid-home=settings] .mode-online #public-time-hint{margin-block:10px}
+body[data-hybrid-home=settings] .mode-online #play-online{width:100%}
+
+/* The search duration is never displayed; the match clock is configurable in Game settings. */
+body[data-hybrid-home] #search-time-control{display:none}
+body[data-hybrid-home] #online-search-dialog .online-person strong{min-height:2.5em;display:grid;align-items:center;line-height:1.2}
