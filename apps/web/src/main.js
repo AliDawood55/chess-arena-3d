@@ -9,6 +9,7 @@ import {setupMonthlyCompetition} from './monthly-competition.js';
 import {setupTournamentStaff} from './tournament-staff.js';
 import './tournament-staff.css';
 import {setupFriends} from './friends.js';
+import {setupDesktop} from './desktop.js';
 import {setupNavigation,setPresentation,paintHistory} from './experience-visual.js';
 import {localClock} from './local-clock.js';
 import {clearResult,presentResult} from './endgame.js';
@@ -116,6 +117,7 @@ async function ensureBoard(){
   return boardLoading;
 }
 let timer=null,timeout=null;
+setupDesktop();
 setupNavigation();
 setupPreferences(name=>{
   if(name==='presentation'){setPresentation(preferences.presentation);return;}
