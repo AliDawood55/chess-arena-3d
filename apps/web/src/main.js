@@ -1,3 +1,4 @@
+import {setupDesktop} from './desktop.js';
 import {t,isolate} from './i18n.js';
 import {hybrid,serviceState,serviceAvailable,startServiceMonitor,probeService} from './hybrid-network.js';
 import './style.css';
@@ -138,6 +139,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)persistLoca
 window.addEventListener('arena:language',paintLocalResume);
 $('local-resume').addEventListener('click',()=>{const saved=readLocalSave();if(saved&&!playing)enterGame(saved.mode,{restoreLocal:saved});});
 setupMobileHome();
+setupDesktop();
 setupNavigation();
 setupPreferences(name=>{
   if(name==='presentation'){setPresentation(preferences.presentation);return;}
