@@ -7,12 +7,13 @@ test('unconfigured providers are explicit, disabled and translated',async({page}
  await page.locator('#sign-in').click();
  await expect(page.locator('#social-auth')).toBeVisible();
  await expect(page.locator('#social-login-google')).toBeDisabled();
+ await expect(page.locator('#social-login-google')).toHaveText('Continue with Google');
  await expect(page.locator('#social-login-facebook')).toBeDisabled();
  await expect(page.locator('#social-auth-status')).toHaveText('Social sign-in is not configured.');
  await page.locator('#auth-close').click();
  await page.locator('#language-switch').click();
  await page.locator('#sign-in').click();
- await expect(page.locator('#social-login-google')).toContainText('المتابعة باستخدام Google');
+ await expect(page.locator('#social-login-google')).toHaveText('\u0627\u0644\u0645\u062a\u0627\u0628\u0639\u0629 \u0628\u0627\u0633\u062a\u062e\u062f\u0627\u0645 Google');
  await expect(page.locator('#social-auth-status')).toContainText('لم يتم تهيئة');
  await expect(page.locator('#account-form')).toBeVisible();
 });

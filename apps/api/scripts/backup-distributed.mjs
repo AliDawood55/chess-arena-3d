@@ -13,7 +13,7 @@ const exec=promisify(execFile);
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const archiveName='arena.dump',manifestName='manifest.json';
 const deadline=15*60*1000;
-const tables=['schema_migrations','users','sessions','games','game_invites','game_moves','ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets','fair_play_reports','fair_play_signals','fair_play_audit','mobile_sessions','mobile_refresh_tokens','social_identities','social_login_attempts','social_friends','shop_purchases','shop_equipment','arena_friendships','friend_jobs','friend_notifications','monthly_competitions','monthly_competition_entries','monthly_competition_fixtures','monthly_competition_publications','monthly_competition_placements','monthly_competition_appeals','monthly_competition_analysis','monthly_competition_operations','monthly_staff','monthly_staff_audit'];
+const tables=['schema_migrations','users','sessions','games','game_invites','game_moves','ratings','game_settlements','rating_events','reward_events','user_achievements','request_budgets','cosmetic_xp_events','game_presence','account_challenges','matchmaking_tickets','fair_play_reports','fair_play_signals','fair_play_audit','mobile_sessions','mobile_refresh_tokens','social_identities','social_login_attempts','social_friends','shop_purchases','shop_equipment','shop_gem_grants','arena_friendships','friend_jobs','friend_notifications','monthly_competitions','monthly_competition_entries','monthly_competition_fixtures','monthly_competition_publications','monthly_competition_placements','monthly_competition_appeals','monthly_competition_analysis','monthly_competition_operations','monthly_staff','monthly_staff_audit'];
 const idPattern=/^[a-f0-9]{12,64}$/;
 function containerId(value){
  if(typeof value!=='string'||!idPattern.test(value))throw Error('Expected exact Docker container ID');
@@ -160,6 +160,12 @@ export async function verifyBackup(directory,verify=async()=>{}){
   if(contextVersion!=='1')throw Error('Expected fair-play context migration 028 not found');
   const rulesVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='029_monthly_rules.sql'");
   if(rulesVersion!=='1')throw Error('Expected tournament rules migration 029 not found');
+  const grantsVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='030_shop_gem_grants.sql'");
+  if(grantsVersion!=='1')throw Error('Expected shop grants migration 030 not found');
+  const skinVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='031_match_arena_skin.sql'");
+  if(skinVersion!=='1')throw Error('Expected shared match skin migration 031 not found');
+  const skillVersion=await sql(id,'arena_restore',"SELECT count(*) FROM public.schema_migrations WHERE name='032_skill_matchmaking.sql'");
+  if(skillVersion!=='1')throw Error('Expected skill matchmaking migration 032 not found');
   const contextIndexes=await sql(id,'arena_restore',"SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexname IN ('fair_play_history_white','fair_play_history_black')");
   if(contextIndexes!=='2')throw Error('Fair-play history indexes missing');
   const nativeIndex=await sql(id,'arena_restore',"SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE i.indrelid='public.mobile_refresh_tokens'::regclass AND c.relname='mobile_refresh_current_idx' AND i.indisunique AND i.indisvalid AND i.indisready");

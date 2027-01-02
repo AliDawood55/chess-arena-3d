@@ -1,3 +1,4 @@
+import {hybrid,serviceAvailable} from './hybrid-network.js';
 import {apiFetch,gameEventsSupported,openGameEvents,nativeTransportSelected} from './api-client.js';
 import {t,errorKey,isolate} from './i18n.js';
 import {estimateClock} from './match-clock.js';
@@ -24,7 +25,7 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
   const navigation=createMatchNavigation({native:nativeTransportSelected,location,history});
   const readLink=()=>navigation.read();
   const suspended=()=>pageSuspended||nativeSuspended;
-  const offline=()=>navigator.onLine===false||nativeOffline;
+  const offline=()=>hybrid?!serviceAvailable():navigator.onLine===false||nativeOffline;
   function clearTimer(){clearTimeout(timer);timer=null;}
   function stopStream(){
     clearTimeout(handshake);handshake=null;
@@ -136,13 +137,18 @@ export function createFriendMatch({isFriend,render,resetBoard,applySnapshot,onRo
     }}
     finally{if(epoch===generation&&isFriend()){busy=false;render();schedule();}}
   }
+  if(hybrid)window.addEventListener('arena:service',event=>{
+    if(!event.detail.online){clearTimer();stopStream();if(isFriend()&&roomId&&state?.state!=='finished')pollingFailures=Math.max(1,pollingFailures);}
+    else{streamRetryAt=0;if(isFriend()&&roomId)wake();}
+    if(isFriend())render();
+  });
   window.addEventListener('online',()=>{
-    streamRetryAt=0;
+    if(hybrid)return;    streamRetryAt=0;
     // The browser's online event alone does not confirm game recovery.
     if(isFriend()&&roomId){render();wake();}
   });
   window.addEventListener('offline',()=>{
-    if(isFriend()&&roomId&&state?.state!=='finished')pollingFailures=Math.max(1,pollingFailures);
+    if(hybrid)return;    if(isFriend()&&roomId&&state?.state!=='finished')pollingFailures=Math.max(1,pollingFailures);
     clearTimer();stopStream();if(isFriend())render();
   });
   window.addEventListener('pagehide',()=>{pageSuspended=true;clearTimer();stopStream();});

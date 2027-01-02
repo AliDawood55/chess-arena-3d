@@ -11,7 +11,7 @@ import {loadShopModels} from './shop-models.js';
 import {createTapTracker} from './tap-tracker.js';
 import {DEFAULT_BOARD,validBoard} from './board-themes.js';
 import {cue} from './audio.js';
-import { frameBoard } from './framing.js';
+import { frameBoard,playerOrbitLimits } from './framing.js';
 import {capturedPieces,captureSlot,sampleCapture,markCaptured,TRAY_SCALE,TRAY_CENTER,TRAY_WIDTH,TRAY_LENGTH} from './captured-pieces.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -79,7 +79,7 @@ export async function prepareRoyalBoard(){
  finally{clearTimeout(deadline);}
 }
 export function createBoard(host,onSquare,onContextLost=()=>{},prepared=null){
- let black=false,hallRoot,clock;
+ let black=false,hallRoot,clock,playerView=false;
  let cameraTurn=null,queuedSide=null,canAnimateTurn=false;
  const up=new THREE.Vector3(0,1,0);
  const startup=performance.now(),profileAssets=import.meta.env.DEV||['renderer-profile','native-bridge-test'].includes(import.meta.env.MODE);
@@ -89,7 +89,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{},prepared=null){
  host.dataset.orientation='w';host.dataset.cameraMotion='idle';
  const fallbackResources=new Set();
  const scene=new THREE.Scene();scene.background=new THREE.Color('#fff1db');scene.fog=new THREE.Fog('#fff1db',23,55);
- const camera=new THREE.PerspectiveCamera(34,1,.1,100);frameBoard(camera,host.clientWidth,host.clientHeight);
+ const camera=new THREE.PerspectiveCamera(34,1,.1,100);const initialFrame=frameBoard(camera,Math.max(1,host.clientWidth),Math.max(1,host.clientHeight));
  const renderer=new THREE.WebGLRenderer({antialias:true});renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.81;host.append(renderer.domElement);
  // The directional light is fixed in world space. Orbiting the camera does
  // not change its shadow map. Refresh it only when shadow casters/materials
@@ -112,7 +112,7 @@ export function createBoard(host,onSquare,onContextLost=()=>{},prepared=null){
  const startupWork=prepared?null:startupFence(renderer.getContext());
 const assetStatus=document.getElementById('asset-status');
  const showAssets=(value,message)=>{host.dataset.assets=value;const loading=document.getElementById('loading');if(loading)loading.hidden=true;if(assetStatus)assetStatus.textContent=t(message);};
- const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.44,0);controls.enablePan=false;controls.enableDamping=true;controls.minDistance=8;controls.maxDistance=23;controls.maxPolarAngle=Math.PI/2.65;controls.update();controls.saveState();
+ const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.44,0);controls.enablePan=false;controls.enableDamping=true;Object.assign(controls,playerOrbitLimits(false,false,initialFrame.distance,initialFrame.pitch));controls.update();controls.saveState();
  scene.add(new THREE.HemisphereLight(0xfff7ed,0xffd8ab,.69));
  const key=new THREE.DirectionalLight(0xffe7c8,3.2);key.position.set(-8,10,-4);key.castShadow=true;const resolution=matchMedia('(pointer:coarse)').matches?1024:2048;key.shadow.mapSize.set(resolution,resolution);key.shadow.radius=1.65;Object.assign(key.shadow.camera,{left:-10,right:10,top:12,bottom:-8,near:.1,far:34});key.shadow.bias=-.00025;key.shadow.normalBias=.012;scene.add(key);
  const daylight=windowLight();
@@ -329,6 +329,7 @@ const assetStatus=document.getElementById('asset-status');
     if(import.meta.env.DEV)metrics.contactUpdates++;
    }
    controls.update();
+   const fogStart=Math.max(23,controls.getDistance()+7);scene.fog.near=fogStart;scene.fog.far=fogStart+32;
    print.update(preferences.coordinates,black);
    overlay.draw(camera);
    projectionChanged?.();
@@ -403,7 +404,10 @@ const assetStatus=document.getElementById('asset-status');
   surfaceSuspended=false;
   if(cameraTurn)settleCameraTurn();
   controls.reset();
-  frameBoard(camera,w,h,black,!!clock?.root.visible);
+  controls.target.set(0,.44,0);
+  const frame=frameBoard(camera,w,h,black,!!clock?.root.visible);
+  Object.assign(controls,playerOrbitLimits(black,playerView,frame.distance,frame.pitch));
+  host.dataset.cameraMode=playerView?'player':'free';
   clock?.layout(black,w/h<1.18);
   overlay.invalidate();
   controls.update();
@@ -760,9 +764,12 @@ const assetStatus=document.getElementById('asset-status');
   }
   queuedSide=side===current?null:side;tap.cancel();markMotion();requestFrame();
  }
+ function setPlayerView(value){
+  const next=!!value;if(next===playerView)return;
+  playerView=next;resize();
+ }
  function resetCamera(){
-  if(cameraTurn){settleCameraTurn();resize();}
-  else controls.reset();
+  settleCameraTurn(true);resize();
  }
  function syncClock(show,white,blackTime,running){
   if(show&&!clock){
@@ -782,6 +789,6 @@ const assetStatus=document.getElementById('asset-status');
    host.dataset.clockUploads=String(clock.uploads);
   }
  }
- return {point,onProjection:callback=>{projectionChanged=callback;},syncClock,resetCamera,configure,orient,update,resetMotion,setTheme,setShopPack,isAnimating:motionBusy};
+ return {point,onProjection:callback=>{projectionChanged=callback;},syncClock,resetCamera,setPlayerView,configure,orient,update,resetMotion,setTheme,setShopPack,isAnimating:motionBusy};
 
 }

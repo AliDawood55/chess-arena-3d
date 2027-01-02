@@ -1,3 +1,4 @@
+import {OAuth2Client} from 'google-auth-library';
 import {createHash,createHmac,createPublicKey,verify,type JsonWebKey} from 'node:crypto';
 import {facebookAvatar} from './facebook-avatar.js';
 
@@ -42,7 +43,7 @@ async function json(url:string|URL,options:RequestInit={},request:Fetch=fetch):P
  return object(JSON.parse(Buffer.concat(chunks).toString('utf8')));
 }
 
-export function verifyGoogleIdToken(jwt:string,keys:unknown,c:ProviderConfig,nonce:string,now=Math.floor(Date.now()/1000)):Identity {
+export function verifyGoogleIdToken(jwt:string,keys:unknown,c:ProviderConfig,nonce:string,now=Math.floor(Date.now()/1000),androidAzp?:string):Identity {
  const parts=jwt.split('.');
  if(parts.length!==3||parts.some(p=>!/^[A-Za-z0-9_-]+$/.test(p)))throw Error('Invalid ID token');
  const header=object(JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8')));
@@ -53,8 +54,11 @@ export function verifyGoogleIdToken(jwt:string,keys:unknown,c:ProviderConfig,non
  if(matches.length!==1)throw Error('Unknown signing key');
  const pub=createPublicKey({key:matches[0] as JsonWebKey,format:'jwk'});
  if(!verify('RSA-SHA256',Buffer.from(parts[0]+'.'+parts[1]),pub,Buffer.from(parts[2],'base64url')))throw Error('Invalid ID token signature');
+ return googleClaims(claims,c,nonce,now,androidAzp);
+}
+function googleClaims(claims:Json,c:ProviderConfig,nonce:string,now:number,androidAzp?:string):Identity {
  if((claims.iss!=='https://accounts.google.com'&&claims.iss!=='accounts.google.com')||claims.aud!==c.clientId||
-  (claims.azp!==undefined&&claims.azp!==c.clientId)||claims.nonce!==nonce||typeof claims.exp!=='number'||!Number.isSafeInteger(claims.exp)||claims.exp<=now||
+  (claims.azp!==undefined&&claims.azp!==c.clientId&&claims.azp!==androidAzp)||claims.nonce!==nonce||typeof claims.exp!=='number'||!Number.isSafeInteger(claims.exp)||claims.exp<=now||
   typeof claims.iat!=='number'||!Number.isSafeInteger(claims.iat)||claims.iat>now+60||claims.iat<now-900)throw Error('Invalid ID token claims');
  const addr=email(claims.email),domain=addr?.split('@').at(-1);
  const verified=claims.email_verified===true||claims.email_verified==='true';
@@ -127,6 +131,11 @@ async function facebook(c:ProviderConfig,code:string,request:Fetch,includeFriend
  const url=new URL(base+'oauth/access_token');
  url.search=new URLSearchParams({client_id:c.clientId,client_secret:c.clientSecret,redirect_uri:c.redirectUri,code}).toString();
  const access=token((await json(url,{},request)).access_token);
+ return facebookAccessIdentity(c,access,request,includeFriends,includePhoto);
+}
+
+async function facebookAccessIdentity(c:ProviderConfig,access:string,request:Fetch,includeFriends:boolean,includePhoto:boolean):Promise<Identity>{
+ const base='https://graph.facebook.com/'+c.graphVersion+'/';
  const debug=new URL(base+'debug_token');debug.searchParams.set('input_token',access);
  const validated=validateFacebookDebug((await json(debug,{headers:{Authorization:'Bearer '+c.clientId+'|'+c.clientSecret}},request)).data,c);
  const proof=createHmac('sha256',c.clientSecret).update(access).digest('hex');
@@ -147,4 +156,29 @@ export async function exchangeIdentity(c:ProviderConfig,code:string,proof:Attemp
  const deadline=AbortSignal.timeout(18000);
  const bounded:Fetch=(input,init)=>request(input,{...init,signal:init?.signal?AbortSignal.any([deadline,init.signal]):deadline});
  return c.provider==='google'?google(c,code,proof,bounded):facebook(c,code,bounded,includeFriends,includePhoto);
+}
+
+// Explicitly configured native environments. No provider tokens are stored or returned.
+const googleVerifier=new OAuth2Client();
+export async function verifyNativeSocialProof(c:ProviderConfig,proof:unknown,nonce:string,androidClientId:string|undefined,request:Fetch=fetch):Promise<Identity>{
+ const credential=token(proof);
+ const deadline=AbortSignal.timeout(18000);
+ const bounded:Fetch=(input,init)=>request(input,{...init,signal:init?.signal?AbortSignal.any([deadline,init.signal]):deadline});
+ if(c.provider==='google'){
+  if(!androidClientId||!androidClientId.endsWith('.apps.googleusercontent.com'))throw Error('Android client not configured');
+  const keys=await json('https://www.googleapis.com/oauth2/v3/certs',{},bounded);
+  if(!Array.isArray(keys.keys))throw Error('Invalid provider keys');
+  const certs:Record<string,string>={};
+  for(const value of keys.keys){
+   const key=object(value);
+   if(key.kty!=='RSA'||typeof key.kid!=='string'||(key.alg!==undefined&&key.alg!=='RS256')||(key.use!==undefined&&key.use!=='sig'))continue;
+   if(Object.hasOwn(certs,key.kid))throw Error('Invalid provider keys');
+   certs[key.kid]=createPublicKey({key:key as JsonWebKey,format:'jwk'}).export({type:'spki',format:'pem'}).toString();
+  }
+  const header=object(JSON.parse(Buffer.from(credential.split('.')[0],'base64url').toString('utf8')));
+  if(header.alg!=='RS256'||header.crit!==undefined)throw Error('Invalid ID token algorithm');
+  const ticket=await googleVerifier.verifySignedJwtWithCertsAsync(credential,certs,c.clientId,['https://accounts.google.com','accounts.google.com']);
+  return googleClaims(object(ticket.getPayload()),c,nonce,Math.floor(Date.now()/1000),androidClientId);
+ }
+ return facebookAccessIdentity(c,credential,bounded,false,true);
 }

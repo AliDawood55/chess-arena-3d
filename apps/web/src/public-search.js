@@ -1,7 +1,7 @@
 import {apiFetch} from './api-client.js';
 import {t,timeControlDescription} from './i18n.js';
 import {paintAvatar} from './avatars.js';
-import {timeControls,searchRemainingMs,formatSearchRemaining,searchHints,classifySearchError,searchAction,searchLeaseMs} from './experience-journey.js';
+import {timeControls,searchHints,classifySearchError,searchAction} from './experience-journey.js';
 const $=id=>document.getElementById(id);
 const storageKey='arena.public-search.v1';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -13,25 +13,38 @@ async function request(action,record){
  if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Search unavailable');
  const data=await response.json();
  if(data.requestId!==record.id||data.timeControl!==record.preset||data.competition!==record.competition||!['waiting','matched','cancelled','expired'].includes(data.state)||data.state==='matched'&&!uuid.test(data.gameId||''))throw Error('Invalid matchmaking response');
- return {data,remainingMs:searchRemainingMs(data.expiresAt,response.headers.get('date'))};
+ return data;
 }
 export function createPublicSearch({onMatch,onBlocked}){
  const dialog=$('online-search-dialog');
- let account=null,active=null,timer=null,displayTimer=null,lastPreset='5+3',lastCompetition='casual',message='',phase='connecting',terminal=false;
+ let roster=[],rosterIndex=0,rosterKey='',rosterTimer=null;
+ let account=null,active=null,timer=null,lastPreset='5+3',lastCompetition='casual',message='',phase='connecting',terminal=false;
  // Generated nodes keep the visual branch free to redesign the existing markup.
  const details=document.createElement('div');details.id='search-details';
  function paragraph(id){
   const node=document.createElement('p');node.id=id;node.className='muted';return node;
  }
- const description=paragraph('search-time-description'),compatibility=paragraph('search-compatibility'),countdown=paragraph('search-countdown'),hint=paragraph('search-action-hint');
- countdown.setAttribute('aria-live','off');countdown.hidden=true;
- details.append(description,compatibility,countdown);
+ const description=paragraph('search-time-description'),compatibility=paragraph('search-compatibility'),hint=paragraph('search-action-hint');
+ details.append(description,compatibility);
  $('search-time-control').after(details);$('online-search-status').after(hint);
  function updateText(node,value){if(node.textContent!==value)node.textContent=value;}
- function paintCountdown(){
-  const time=active&&formatSearchRemaining(active.deadline,performance.now());
-  countdown.hidden=!time||!!active?.cancelling;
-  updateText(countdown,!time?'':time.seconds?t('Search time remaining: {0}',time.label):t('Search limit reached. Checking the final result…'));
+ function paintRoster(){
+  const slot=$('search-roster'),person=roster[rosterIndex%Math.max(1,roster.length)];
+  const avatar=$('search-opponent-avatar'),name=$('search-opponent-name');
+  slot.dataset.hasPlayers=String(!!person);
+  if(person){
+   paintAvatar(avatar,person.username,person.avatar);name.textContent=person.username;
+   slot.classList.remove('search-roster-slide');void slot.offsetWidth;slot.classList.add('search-roster-slide');
+  }else{
+   avatar.classList.remove('arena-avatar');delete avatar.dataset.photo;delete avatar.dataset.initial;
+   avatar.replaceChildren();avatar.textContent='?';name.textContent=t('Opponent');
+  }
+  $('search-roster-caption').textContent=t(person?'Players searching':'Waiting for players');
+ }
+ function updateRoster(value){
+  const next=Array.isArray(value)?value.filter(p=>p&&typeof p.username==='string'&&/^[A-Za-z0-9_]{3,24}$/.test(p.username)&&p.username!==account?.username).slice(0,4).map(p=>({username:p.username,avatar:typeof p.avatar==='string'&&p.avatar.length<=11000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(p.avatar)?p.avatar:null})):[];
+  const key=JSON.stringify(next);
+  if(key===rosterKey)return;roster=next;rosterKey=key;rosterIndex=0;paintRoster();
  }
  function persist(){
   try{
@@ -50,14 +63,14 @@ export function createPublicSearch({onMatch,onBlocked}){
   updateText(compatibility,t('Opponents must select the same match type and time control.'));
   updateText(hint,t(searchHints[phase]||searchHints.unavailable));
   dialog.dataset.searchPhase=phase;
-  paintCountdown();
+  if(!roster.length)paintRoster();else $('search-roster-caption').textContent=t('Players searching');
   dialog.dataset.searching=String(!!active&&!active.cancelling);
   $('search-retry').hidden=!terminal;
   $('search-cancel').disabled=!!active?.cancelling;
   $('search-cancel').textContent=t(active?'Cancel search':'Close search');
  }
  function setMessage(key,nextPhase=phase){message=key;phase=nextPhase;paint();}
- function stop(){clearTimeout(timer);clearInterval(displayTimer);timer=null;displayTimer=null;active=null;persist();}
+ function stop(){clearTimeout(timer);clearInterval(rosterTimer);timer=null;rosterTimer=null;active=null;updateRoster([]);persist();}
  function finish(key,retry=true,nextPhase='unavailable'){stop();terminal=retry;setMessage(key,nextPhase);}
  function schedule(record,delay){
   clearTimeout(timer);
@@ -65,30 +78,27 @@ export function createPublicSearch({onMatch,onBlocked}){
  }
  async function tick(record){
   if(active!==record||record.busy)return;
-  const cancelling=record.cancelling,now=performance.now();
-  const action=searchAction(record,now);
-  if(action==='status'&&!record.restoring&&record.finalCheckUntil===null)record.finalCheckUntil=now+30000;
-  if(record.finalCheckUntil!==null&&now>=record.finalCheckUntil&&!cancelling){finish('Search unavailable. Check your connection or recent games.',true,'unknown');return;}
+  const cancelling=record.cancelling;
+  const action=searchAction(record);
   record.busy=true;
   let immediate=false;
   try{
-   const {data:result,remainingMs}=await request(action,record);
+   const result=await request(action,record);
    if(active!==record)return;
    record.failures=0;
    const wasRestoring=record.restoring;record.restoring=false;
-   if(remainingMs!==null){
-    const confirmed=performance.now()+remainingMs;
-    // A retry never extends a confirmed server lease. Use monotonic time
-    // for the display even if the local wall clock changes.
-    record.deadline=Number.isFinite(record.deadline)?Math.min(record.deadline,confirmed):confirmed;
-   }
    if(result.state==='matched'){
     stop();terminal=false;dialog.close();onMatch(result.gameId,record.competition);return;
    }
-   if(result.state==='cancelled'||result.state==='expired'){
-    finish(result.state==='cancelled'?'Search cancelled.':'No opponent found. You can search again.',true,result.state);return;
+   if(result.state==='expired'&&!record.cancelling&&!wasRestoring){
+    // Only replace a ticket after the server confirms that it cannot match.
+    record.id=crypto.randomUUID();updateRoster([]);persist();immediate=true;return;
    }
-   if(action==='status'&&wasRestoring&&!record.cancelling&&searchAction(record,performance.now())==='join')immediate=true;
+   if(result.state==='cancelled'||result.state==='expired'){
+    finish(record.cancelling||result.state==='cancelled'?'Search cancelled.':'No opponent found. You can search again.',true,record.cancelling?'cancelled':result.state);return;
+   }
+   if(action==='join'&&result.state==='waiting')updateRoster(result.queuedPlayers);
+   if(action==='status'&&wasRestoring&&!record.cancelling)immediate=true;
    setMessage(record.cancelling?'Cancelling search…':'Searching for a real opponent…',record.cancelling?'cancelling':action==='status'&&!wasRestoring?'checking':'waiting');
   }catch(error){
    if(active!==record)return;
@@ -104,9 +114,8 @@ export function createPublicSearch({onMatch,onBlocked}){
     }
     finish('Search unavailable. Check your connection or recent games.',outcome.retry,outcome.phase);return;
    }
-   record.failures=Math.min(3,record.failures+1);
+   updateRoster([]);record.failures=Math.min(3,record.failures+1);
    if(record.cancelling&&record.failures>=3){finish('Search unavailable. Check your connection or recent games.',false,'cancelUnknown');return;}
-   if(record.restoring&&performance.now()>=record.admissionUntil){finish('Search unavailable. Check your connection or recent games.',true,'unknown');return;}
    setMessage('Connection interrupted. Retrying search…',outcome.phase);
   }finally{
    record.busy=false;
@@ -116,9 +125,10 @@ export function createPublicSearch({onMatch,onBlocked}){
  function start(preset,competition='casual',restore=null){
   if(!account?.signedIn||!account.id||active||!presets.includes(preset)||!['casual','ranked'].includes(competition))return false;
   lastPreset=preset;lastCompetition=competition;terminal=false;
-  active={owner:account.id,id:restore?.id||crypto.randomUUID(),preset,competition,cancelling:!!restore?.cancelling,busy:false,failures:0,deadline:null,restoring:!!restore,admissionUntil:performance.now()+searchLeaseMs,finalCheckUntil:null};
+  active={owner:account.id,id:restore?.id||crypto.randomUUID(),preset,competition,cancelling:!!restore?.cancelling,busy:false,failures:0,restoring:!!restore};
   persist();setMessage(active.cancelling?'Cancelling search…':'Searching for a real opponent…',active.cancelling?'cancelling':active.restoring?'restoring':'connecting');
-  displayTimer=setInterval(paintCountdown,1000);
+  updateRoster([]);paintRoster();
+  rosterTimer=setInterval(()=>{if(active&&!active.cancelling&&roster.length>1){rosterIndex=(rosterIndex+1)%roster.length;paintRoster();}},1450);
   if(!dialog.open)dialog.showModal();
   void tick(active);return true;
  }
@@ -131,7 +141,7 @@ export function createPublicSearch({onMatch,onBlocked}){
  $('search-retry').addEventListener('click',()=>start(lastPreset,lastCompetition));
  dialog.addEventListener('cancel',event=>{event.preventDefault();cancel();});
  window.addEventListener('arena:language',paint);
- window.addEventListener('online',()=>{if(active&&!active.busy)schedule(active,0);});
+ for(const event of ['online','arena:service'])window.addEventListener(event,()=>{if(active&&!active.busy)schedule(active,0);});
  return {start,isActive:()=>!!active,setAccount(next,allowRestore){
   const previous=account;account=next;
   if(previous?.id&&previous.id!==next.id){stop();terminal=false;if(dialog.open)dialog.close();}

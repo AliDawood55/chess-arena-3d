@@ -224,3 +224,44 @@ test('ranked queue is disabled by default even for a verified account',{timeout:
  assert.equal(r.status,403);assert.equal(r.data.message,'Ranked matchmaking is not open yet.');
  assert.equal((await request(1,'/me/progression',{player:a})).data.ranked.enabled,false);
 });
+
+test('live search renews beyond the old two minute deadline and remains cancellable',{timeout:30000},async()=>{
+ const a=await player(),id=randomUUID();
+ const initial=check(await join(0,a,id),'waiting');
+ await pool.query("UPDATE matchmaking_tickets SET created_at=clock_timestamp()-interval '20 minutes',expires_at=clock_timestamp()+interval '10 seconds',last_seen_at=clock_timestamp() WHERE user_id=$1 AND request_id=$2",[a.id,id]);
+ const renewed=check(await join(1,a,id),'waiting');
+ assert.equal(renewed.requestId,initial.requestId);
+ const r=await pool.query("SELECT extract(epoch FROM clock_timestamp()-created_at) AS age,extract(epoch FROM expires_at-clock_timestamp()) AS lease FROM matchmaking_tickets WHERE user_id=$1 AND request_id=$2",[a.id,id]);
+ assert.ok(Number(r.rows[0].age)>1190);assert.ok(Number(r.rows[0].lease)>110);
+ assert.deepEqual(renewed.queuedPlayers,[]);
+ check(await cancel(0,a,id),'cancelled');check(await join(1,a,id),'cancelled');
+});
+test('server picks the closest skill rather than oldest and roster contains only real live players',{timeout:30000},async()=>{
+ const a=await player(),b=await player(),c=await player(),offline=await player(),stale=await player();
+ for(const [p,rating] of [[a,1000],[b,1300],[c,1250],[offline,1200],[stale,1700]])await pool.query('INSERT INTO ratings(user_id,rating,games_played) VALUES($1,$2,1)',[p.id,rating]);
+ const ta=randomUUID(),tb=randomUUID(),tc=randomUUID(),ts=randomUUID();
+ check(await join(0,a,ta),'waiting');check(await join(1,b,tb),'waiting');
+ const roster=check(await join(0,b,tb),'waiting').queuedPlayers;
+ assert.deepEqual(roster,[{username:a.username,avatar:null}]);
+ check(await join(0,stale,ts),'waiting');
+ await pool.query("UPDATE matchmaking_tickets SET last_seen_at=clock_timestamp()-interval '26 seconds' WHERE user_id=$1",[stale.id]);
+ const refresh=check(await join(1,b,tb),'waiting');
+ assert.deepEqual(refresh.queuedPlayers,[{username:a.username,avatar:null}]);
+ const match=check(await join(0,c,tc),'matched');
+ assert.equal(check(await status(1,b,tb),'matched').gameId,match.gameId);
+ check(await status(1,a,ta),'waiting');check(await status(0,stale,ts),'expired');
+});
+test('casual skill starts neutral, incorporates real recent results, and expands the gap with waiting',{timeout:30000},async()=>{
+ const a=await player(),b=await player(),c=await player();
+ async function skill(p){return (await pool.query('SELECT arena_match_skill($1,false) AS skill',[p.id])).rows[0].skill;}
+ assert.equal(await skill(a),1200);assert.equal(await skill(b),1200);
+ const fen='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+ await pool.query("INSERT INTO games(id,white_id,black_id,state,initial_fen,current_fen,competition,rated,clock_preset,clock_mode,white_ms,black_ms,result,reason,ended_at) SELECT gen_random_uuid(),$1,$2,'finished',$3,$3,'casual',false,'5+3','automatic',300000,300000,'1-0','checkmate',clock_timestamp() FROM generate_series(1,20)",[a.id,b.id,fen]);
+ assert.ok(await skill(a)>1400);assert.ok(await skill(b)<1000);assert.equal(await skill(c),1200);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM ratings WHERE user_id=ANY($1::uuid[])',[[a.id,b.id]])).rows[0].n,0);
+ const ta=randomUUID(),tb=randomUUID();check(await join(0,a,ta),'waiting');check(await join(1,b,tb),'waiting');
+ // Simulate elapsed queue time while both clients keep sending heartbeats.
+ await pool.query("UPDATE matchmaking_tickets SET created_at=clock_timestamp()-interval '150 seconds',last_seen_at=clock_timestamp(),expires_at=clock_timestamp()+interval '2 minutes' WHERE user_id=ANY($1::uuid[])",[[a.id,b.id]]);
+ const m=check(await join(0,a,ta),'matched');
+ assert.equal(check(await status(1,b,tb),'matched').gameId,m.gameId);
+});

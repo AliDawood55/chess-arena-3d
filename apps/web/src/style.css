@@ -538,6 +538,7 @@ html[dir=rtl] #square-info{direction:rtl}
 .auth-dialog .social-facebook{background:#1877f2;color:white;border:1px solid #1877f2}
 .auth-dialog .social-provider:disabled{opacity:.45;cursor:not-allowed}
 .social-provider>span:first-child{font-size:1.1rem;font-weight:800}
+.social-google-mark{flex:none;display:block}
 .social-profile{border:1px solid #e3d3b8;border-radius:12px;padding:12px}
 .social-profile h3{font-size:1rem;margin:0}
 .social-actions{display:grid;gap:6px}

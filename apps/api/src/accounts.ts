@@ -508,6 +508,7 @@ export class Accounts {
         await client.query("UPDATE monthly_competition_appeals SET reason='Removed after account erasure' WHERE appellant_id=$1",[userId]);
         await client.query('DELETE FROM shop_equipment WHERE user_id=$1',[userId]);
         await client.query('DELETE FROM shop_purchases WHERE user_id=$1',[userId]);
+        await client.query('DELETE FROM shop_gem_grants WHERE user_id=$1',[userId]);
         for(const table of ['ratings','rating_events','reward_events','cosmetic_xp_events','user_achievements','fair_play_signals']){
           await client.query('DELETE FROM '+table+' WHERE user_id=$1',[userId]);
         }

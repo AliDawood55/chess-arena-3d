@@ -26,7 +26,7 @@ const square=/^[a-h][1-8]$/;
 const tokenPattern=/^[a-f0-9]{64}$/;
 const digest=(token:string)=>createHash('sha256').update(token).digest('hex');
 const inviteMs=30*60*1000;
-type GameRow=ClockRow&{id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null;rated:boolean;competition:'private'|'casual'|'ranked'|'tournament';ranked_white_start:number|null;ranked_black_start:number|null};
+type GameRow=ClockRow&{id:string;white_id:string;black_id:string|null;white_name:string;black_name:string|null;state:'waiting'|'active'|'finished';version:number;initial_fen:string;current_fen:string;result:string|null;reason:string|null;created_at:Date;ended_at:Date|null;rated:boolean;competition:'private'|'casual'|'ranked'|'tournament';ranked_white_start:number|null;ranked_black_start:number|null;arena_skin_pack_id:string|null;arena_skin_owner:'w'|'b'|null};
 type SnapshotMove={from_square:string;to_square:string;promotion:string|null;san:string};
 type MoveRow=SnapshotMove & {fen_after:string;retry:boolean};
 function validId(value:unknown):string {
@@ -44,7 +44,7 @@ function version(input:unknown):number {
 function color(g:GameRow,user:string):'w'|'b'|null{return g.white_id===user?'w':g.black_id===user?'b':null;}
 function member(g:GameRow,user:string){if(!color(g,user))throw new NotFoundException('Game not found');}
 function summary(g:GameRow,user:string){
-  return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:g.rated,competition:g.competition,timeControl:g.clock_preset,clockMode:g.clock_mode,awaitingClockPress:g.awaiting_clock_press};
+  return {id:g.id,state:g.state,version:g.version,myColor:color(g,user),white:g.white_name,black:g.black_name,fen:g.current_fen,result:g.result,reason:g.reason,createdAt:g.created_at.toISOString(),endedAt:g.ended_at?.toISOString()||null,rated:g.rated,competition:g.competition,timeControl:g.clock_preset,clockMode:g.clock_mode,awaitingClockPress:g.awaiting_clock_press,arenaSkin:g.arena_skin_pack_id&&g.arena_skin_owner?{packId:g.arena_skin_pack_id,owner:g.arena_skin_owner}:null};
 }
 
 @Injectable()

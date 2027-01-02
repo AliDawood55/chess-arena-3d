@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PerspectiveCamera,Vector3} from 'three';
 import {createGame} from '@arena/chess-core';
-import {frameBoard} from '../../apps/web/src/framing.js';
+import {frameBoard,playerOrbitLimits} from '../../apps/web/src/framing.js';
 import {checkedKing} from '../../apps/web/src/motion.js';
 import {sampleCapture} from '../../apps/web/src/captured-pieces.js';
 
@@ -49,4 +49,27 @@ test('timed camera fits both seats, trays, frame and clock casing with compact b
       }
     }
   }
+});
+
+test('mirrored seat cameras have matching framing, narrow lenses and bounded orbit',()=>{
+ for(const [w,h] of [[320,740],[390,844],[768,1024],[1280,800],[844,390],[1440,960]])for(const timed of [false,true]){
+  const white=new PerspectiveCamera(),black=new PerspectiveCamera();
+  const a=frameBoard(white,w,h,false,timed),b=frameBoard(black,w,h,true,timed);
+  assert.deepEqual(a,b);assert.ok(white.fov<=64.01);
+  assert.ok(Math.abs(white.position.z+black.position.z)<1e-9);
+  assert.equal(white.position.y,black.position.y);
+  for(const [x,y,z] of [[-4.45,.1,4.45],[4.45,.1,-4.45],[5.85,1,2.8]]){
+   const p=new Vector3(x,y,z).project(white),q=new Vector3(-x,y,-z).project(black);
+   assert.ok(p.distanceTo(q)<1e-9);
+  }
+  for(const [side,frame] of [[false,a],[true,b]]){
+   const limits=playerOrbitLimits(side,true,frame.distance,frame.pitch),center=side?Math.PI:0;
+   assert.ok(limits.minAzimuthAngle<center&&limits.maxAzimuthAngle>center);
+   assert.ok(limits.maxAzimuthAngle-limits.minAzimuthAngle<Math.PI/2);
+   assert.equal(limits.minDistance,frame.distance);
+   assert.ok(limits.maxDistance>=frame.distance);
+   assert.ok(limits.minPolarAngle<Math.PI/2-frame.pitch&&limits.maxPolarAngle>Math.PI/2-frame.pitch);
+   assert.equal(playerOrbitLimits(side,false,frame.distance,frame.pitch).minAzimuthAngle,-Infinity);
+  }
+ }
 });

@@ -1,4 +1,6 @@
 import {apiFetch,requestDeadline} from './api-client.js';
+import {hybrid,serviceAvailable,probeService} from './hybrid-network.js';
+import bundledCatalog from '../../../assets/blender/shop_catalog.json';
 import {language,t} from './i18n.js';
 import {shopWeb,validPack,packUrl} from './shop-packs.js';
 const $=id=>document.getElementById(id);
@@ -20,29 +22,36 @@ async function request(path,body,signal){
 const name=p=>language==='ar'?p.nameAr:p.name;
 const description=p=>language==='ar'?p.descriptionAr:p.description;
 export function setupShop({onAuth,onEquip}){
- if(!shopWeb)return {setAccount(){},refresh(){}};
+ if(!shopWeb)return {setAccount(){},refresh(){},connectionChanged(){}};
  let account=null,generation=0,serial=0,busy=false,data=null,publicData=null,filter='all',pending=null,message='',refreshQueued=false;
  let guestLoad=null;
+ const offline=()=>hybrid&&!serviceAvailable();
+ const preferenceKey='arena.local-cosmetic-preview.v1';
+ let localPreview=null;
+ if(hybrid){publicData=catalog({packs:bundledCatalog,welcomeGems:120});try{localPreview=bundledCatalog.find(p=>p.id===localStorage.getItem(preferenceKey))||null;}catch{}}
+ function setPreview(pack){localPreview=pack||null;try{if(localPreview)localStorage.setItem(preferenceKey,localPreview.id);else localStorage.removeItem(preferenceKey);}catch{}onEquip(localPreview);}
  const dialog=$('royal-shop'),grid=$('shop-grid'),tabs=$('shop-tabs'),confirmDialog=$('shop-confirm');
  function announce(key){message=key;$('shop-status').textContent=t(key);}
  function getEquipped(){return data?.packs.find(p=>p.id===data.equipped)||null;}
  function paint(){
   $('shop-status').textContent=t(message);
-  const packs=(data||publicData)?.packs||[];
-  const own=new Set(data?.owned||[]);
-  $('shop-balance').textContent=data?String(data.balance):'—';
-  $('shop-lobby-balance').textContent=data?t('{0} gems',data.balance):t('20 original fantasy sets');
-  $('shop-lobby-equipped').textContent=getEquipped()?name(getEquipped()):t('Original collection board');
-  $('shop-owned-count').textContent=t('{0} / 20 owned',own.size);
-  $('shop-sign-in').hidden=!!account;
-  $('shop-classic').disabled=busy||!data?.equipped;
-  $('shop-classic').textContent=data?.equipped?t('Restore original collection board'):t('Classic board active');
+  const local=offline(),current=local?null:data;
+  const packs=(current||publicData)?.packs||[];
+  const own=new Set(current?.owned||[]);
+  $('shop-balance').textContent=current?String(current.balance):'—';
+  $('shop-lobby-balance').textContent=current?t('{0} gems',current.balance):t('20 original fantasy sets');
+  const shown=local?localPreview:getEquipped();
+  $('shop-lobby-equipped').textContent=shown?name(shown):t('Original collection board');
+  $('shop-owned-count').textContent=local?t('Offline gallery'):t('{0} / 20 owned',own.size);
+  $('shop-sign-in').hidden=!!account||local;
+  $('shop-classic').disabled=busy||!(local?localPreview:data?.equipped);
+  $('shop-classic').textContent=(local?localPreview:data?.equipped)?t('Restore original collection board'):t('Classic board active');
   for(const b of tabs.children){b.setAttribute('aria-pressed',String(b.dataset.filter===filter));b.disabled=busy;}
   const visible=packs.filter(p=>filter==='all'||filter==='owned'&&own.has(p.id)||p.category===filter);
   const focused=document.activeElement?.closest?.('[data-pack-id]')?.dataset.packId;
   grid.replaceChildren();
   for(const p of visible){
-   const owned=own.has(p.id),equipped=data?.equipped===p.id;
+   const owned=own.has(p.id),equipped=local?localPreview?.id===p.id:current?.equipped===p.id;
    const article=document.createElement('article');article.className='shop-card';article.dataset.packId=p.id;
    const img=document.createElement('img');img.alt=name(p);img.loading='lazy';img.decoding='async';img.src=packUrl(p,'png');img.width=480;img.height=360;
    const copy=document.createElement('div');copy.className='shop-card-copy';
@@ -53,9 +62,11 @@ export function setupShop({onAuth,onEquip}){
    for(const c of [p.light,p.dark,p.frame,p.accent]){const dot=document.createElement('span');dot.style.backgroundColor=c;palette.append(dot);}
    const action=document.createElement('button');action.type='button';action.dataset.shopAction=owned?'equip':'buy';
    action.textContent=equipped?t('Equipped'):owned?t('Equip set'):t('Buy · {0} gems',p.price);
-   action.disabled=busy||equipped||!!account&&!data||!!data&&!owned&&data.balance<p.price;
-   action.addEventListener('click',()=>{if(!account){dialog.close();onAuth();return;}if(owned)void mutate('equip',p.id);else confirmBuy(p);});
+   action.disabled=busy||equipped||!local&&(!!account&&!current||!!current&&!owned&&current.balance<p.price);
+   if(local){action.dataset.shopAction='preview';action.textContent=t(equipped?'Local preview active':'Try in local play');}
+   action.addEventListener('click',()=>{if(offline()){setPreview(p);announce('Local preview only. Purchases and online designs require a connection.');paint();return;}if(!account){dialog.close();onAuth();return;}if(owned)void mutate('equip',p.id);else confirmBuy(p);});
    const state=document.createElement('small');state.className='shop-card-state';state.textContent=equipped?t('Active design'):owned?t('Owned'):data&&data.balance<p.price?t('Not enough gems'):t('Board + 12 piece models');
+   if(local)state.textContent=t('Local preview only');
    copy.append(cat,heading,desc,palette,action,state);article.append(img,copy);grid.append(article);
   }
   $('shop-empty').hidden=visible.length!==0;
@@ -64,7 +75,7 @@ export function setupShop({onAuth,onEquip}){
  for(const f of categories){
   const b=document.createElement('button');b.type='button';b.className='subtle';b.dataset.filter=f;b.textContent=t(title[f]);b.addEventListener('click',()=>{filter=f;paint();});tabs.append(b);
  }
- function apply(value){data=inventory(value);onEquip(getEquipped());}
+ function apply(value){data=inventory(value);if(hybrid)setPreview(getEquipped());else onEquip(getEquipped());}
  async function loadCatalog(controller){
   try{
    const result=await request('/shop/catalog',undefined,requestDeadline(10000,controller.signal));
@@ -77,6 +88,7 @@ export function setupShop({onAuth,onEquip}){
   }
  }
  async function refresh(){
+  if(offline()){announce('Local preview only. Purchases and online designs require a connection.');paint();return;}
   // Lobby refreshes need equipped pieces for players, but no catalog for guests.
   if(!account){
    if(!dialog.open)return;
@@ -107,7 +119,7 @@ export function setupShop({onAuth,onEquip}){
  });
  confirmDialog.addEventListener('close',()=>{pending=null;});
  async function mutate(action,id){
-  if(!account||busy||!data)return;
+  if(offline()||!account||busy||!data)return;
   const epoch=generation;++serial;busy=true;announce('Updating your collection…');paint();
   try{
    const result=inventory(await request('/me/shop/'+action,{packId:id}));
@@ -121,16 +133,18 @@ export function setupShop({onAuth,onEquip}){
  for(const el of document.querySelectorAll('[data-shop-open]')){el.hidden=false;el.addEventListener('click',open);}
  $('shop-lobby').hidden=false;
  $('shop-sign-in').addEventListener('click',()=>{dialog.close();onAuth();});
- $('shop-classic').addEventListener('click',()=>void mutate('equip',null));
- $('shop-refresh').addEventListener('click',()=>void refresh());
+ $('shop-classic').addEventListener('click',()=>{if(offline()){setPreview(null);paint();}else void mutate('equip',null);});
+ $('shop-refresh').addEventListener('click',async()=>{if(hybrid)await probeService();await refresh();});
  window.addEventListener('arena:language',()=>{for(const b of tabs.children)b.textContent=t(title[b.dataset.filter]);paint();});
+ if(hybrid&&offline())onEquip(localPreview);
  paint();
- return {refresh,setAccount(value){
+ return {refresh,connectionChanged(){if(!hybrid)return;if(offline()){if(confirmDialog.open)confirmDialog.close();pending=null;filter='all';onEquip(localPreview);announce('Local preview only. Purchases and online designs require a connection.');paint();}else{onEquip(getEquipped());announce('');paint();void refresh();}},setAccount(value){
   const next=value?.signedIn?value.user?.id||value.id||'signed-in':null;
   if(next===account){if(account)void refresh();return;}
   guestLoad?.controller.abort();guestLoad=null;
-  generation++;serial++;account=next;data=null;busy=false;refreshQueued=false;pending=null;
-  if(confirmDialog.open)confirmDialog.close();announce('');onEquip(null);paint();
+  const previous=account;generation++;serial++;account=next;data=null;busy=false;refreshQueued=false;pending=null;
+  if(hybrid&&previous&&previous!==next)setPreview(null);
+  if(confirmDialog.open)confirmDialog.close();announce('');onEquip(offline()?localPreview:null);paint();
   if(account||dialog.open)void refresh();
  }};
 }

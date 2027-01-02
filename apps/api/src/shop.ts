@@ -7,7 +7,7 @@ import {config} from './config.js';
 import {consume} from './http.js';
 import {shopCatalog,SHOP_WELCOME_GEMS} from './shop-catalog.js';
 
-type BalanceRow={earned:number;spent:number;owned:string[];equipped:string|null};
+type BalanceRow={earned:number;granted:number;spent:number;owned:string[];equipped:string|null};
 @Injectable()
 export class Shop {
  constructor(private readonly db:Database,private readonly accounts:Accounts){}
@@ -15,11 +15,12 @@ export class Shop {
  private async snapshot(client:PoolClient,user:string){
   const {rows}=await client.query<BalanceRow>(`
    SELECT COALESCE((SELECT sum(xp) FROM cosmetic_xp_events WHERE user_id=$1),0)::int AS earned,
+   COALESCE((SELECT sum(amount) FROM shop_gem_grants WHERE user_id=$1),0)::int AS granted,
    COALESCE((SELECT sum(price) FROM shop_purchases WHERE user_id=$1),0)::int AS spent,
    ARRAY(SELECT pack_id FROM shop_purchases WHERE user_id=$1 ORDER BY pack_id) AS owned,
    (SELECT pack_id FROM shop_equipment WHERE user_id=$1) AS equipped`,[user]);
-  const {earned,spent,owned,equipped}=rows[0];
-  return {...this.catalog(),earned,spent,balance:Math.max(0,SHOP_WELCOME_GEMS+earned-spent),owned,equipped};
+  const {earned,granted,spent,owned,equipped}=rows[0];
+  return {...this.catalog(),earned,granted,spent,balance:Math.max(0,SHOP_WELCOME_GEMS+earned+granted-spent),owned,equipped};
  }
  async state(token:string|null){
   return this.accounts.withShopAccount(token,(client,id)=>this.snapshot(client,id));

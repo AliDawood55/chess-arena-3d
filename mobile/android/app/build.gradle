@@ -17,8 +17,8 @@ android {
     defaultConfig {
         applicationId "com.royalarena.chess"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 6
+        versionName "1.3.2-lan-google"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -34,9 +34,26 @@ android {
         htmlReport = true
         textReport = true
     }
-    buildFeatures { buildConfig = true }
+    buildFeatures { buildConfig = true; resValues = true }
     buildTypes {
-        debug { applicationIdSuffix ".debug" }
+        debug {
+            def origin=System.getenv('ARENA_HYBRID_ORIGIN') ?: 'https://127.0.0.1:8445'
+            def lan = origin == 'https://192.168.0.105:8446'
+            applicationIdSuffix lan ? ".debug.lan" : ".debug.connected"
+            if(lan) {
+                resValue "string", "lan_preview_label", "Royal Arena LAN"
+            }else{
+                resValue "string", "lan_preview_label", "Royal Arena Connected"
+            }
+            if(!lan && origin != 'https://127.0.0.1:8445' && (!(origin ==~ /https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,63}/) || origin.endsWith('.local') || origin.endsWith('.localhost'))) throw new GradleException('Expected a canonical HTTPS staging origin')
+            buildConfigField 'String','ARENA_HYBRID_ORIGIN','"'+origin+'"'
+            def appId=lan ? '0' : (System.getenv('ARENA_FACEBOOK_APP_ID') ?: '0')
+            def clientToken=lan ? '' : (System.getenv('ARENA_FACEBOOK_CLIENT_TOKEN') ?: '')
+            if(!(appId ==~ /[0-9]+/) || !(clientToken ==~ /[A-Za-z0-9_-]*/)) throw new GradleException('Invalid Facebook Android config')
+            resValue 'string','facebook_app_id',appId
+            resValue 'string','fb_login_protocol_scheme','fb'+appId
+            resValue 'string','facebook_client_token',clientToken
+        }
         release {
             minifyEnabled true
             shrinkResources = true
@@ -46,6 +63,10 @@ android {
 }
 
 dependencies {
+    debugImplementation 'androidx.credentials:credentials:1.6.0'
+    debugImplementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+    debugImplementation 'com.google.android.libraries.identity.googleid:googleid:1.2.1'
+    debugImplementation 'com.facebook.android:facebook-login:19.0.1'
     debugImplementation "androidx.webkit:webkit:$rootProject.ext.androidxWebkitVersion"
     debugImplementation 'com.squareup.okhttp3:okhttp:5.5.1'
     debugImplementation 'com.google.code.gson:gson:2.15.0'

@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 
 export const webRoot=fileURLToPath(new URL('../',import.meta.url));
-export const nativeModes=Object.freeze({'native-bundled':'dist-native','native-test':'dist-native-test','native-bridge-test':'dist-native-bridge-test'});
+export const nativeModes=Object.freeze({'native-bundled':'dist-native','native-test':'dist-native-test','native-bridge-test':'dist-native-bridge-test','native-hybrid':'dist-native-hybrid'});
 export const nativeMode=mode=>Object.hasOwn(nativeModes,mode);
 const keys=[...['w','b'].flatMap(color=>[...'prnbqk'].map(piece=>color+piece)),'board','hall'];
 const modelFiles=keys.map(k=>'models/royal/'+k+'.glb');
@@ -30,7 +30,7 @@ async function regular(root,name,optional=false){
  }
  return readFile(path);
 }
-export async function nativePublicAssets(publicRoot){
+export async function nativePublicAssets(publicRoot,mode){
  const files=new Map();
  for(const name of required)files.set(name,await regular(publicRoot,name));
  for(const name of icons){const bytes=await regular(publicRoot,name,true);if(bytes)files.set(name,bytes);}
@@ -39,6 +39,22 @@ export async function nativePublicAssets(publicRoot){
  for(const name of modelFiles){
   const bytes=files.get(name),file=name.split('/').at(-1);
   if(bytes.length<20||bytes.length!==manifest.files[file]||bytes.readUInt32LE(0)!==0x46546c67||bytes.readUInt32LE(4)!==2||bytes.readUInt32LE(8)!==bytes.length)throw Error('Invalid Royal asset: '+file);
+ }
+ if(mode==='native-hybrid'){
+  const catalog=JSON.parse(await readFile(join(webRoot,'../../assets/blender/shop_catalog.json'),'utf8'));
+  if(catalog.length!==20||new Set(catalog.map(p=>p.id)).size!==20)throw Error('Invalid shop catalog');
+  const manifest=await regular(publicRoot,'models/shop/manifest.json');
+  const sizes=JSON.parse(manifest).packs;
+  files.set('models/shop/manifest.json',manifest);
+  for(const pack of catalog){
+   if(!/^[a-z0-9-]{1,40}$/.test(pack.id))throw Error('Invalid shop id');
+   for(const ext of ['glb','png']){
+    const name='models/shop/'+pack.id+'.'+ext,bytes=await regular(publicRoot,name);
+    if(ext==='glb'&&(bytes.length<20||bytes.length!==sizes[pack.id]||bytes.readUInt32LE(0)!==0x46546c67||bytes.readUInt32LE(4)!==2||bytes.readUInt32LE(8)!==bytes.length||bytes.length>3*1024*1024))throw Error('Invalid shop model '+name);
+    if(ext==='png'&&(bytes.length<24||bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'))throw Error('Invalid shop image '+name);
+    files.set(name,bytes);
+   }
+  }
  }
  return files;
 }
@@ -77,7 +93,7 @@ export function nativeDistributionPlugin(publicRoot,mode){
   }},
   async generateBundle(_options,bundle){
    for(const entry of Object.values(bundle))assertNativeChunk(entry);
-   for(const [fileName,source] of await nativePublicAssets(publicRoot)){
+   for(const [fileName,source] of await nativePublicAssets(publicRoot,mode)){
     if(bundle[fileName])throw Error('Public asset collision: '+fileName);
     this.emitFile({type:'asset',fileName,source});
    }
@@ -95,8 +111,8 @@ async function walk(root,dir=root){
  }
  return out;
 }
-export async function verifyNativeOutput(output,publicRoot){
- const expected=await nativePublicAssets(publicRoot);
+export async function verifyNativeOutput(output,publicRoot,mode){
+ const expected=await nativePublicAssets(publicRoot,mode);
  const files=await walk(output),found=new Set(files);
  if(!found.has('index.html')||!files.some(name=>/^assets\/[^/]+\.js$/.test(name)))throw Error('Missing application bundle');
  for(const [name,bytes] of expected){

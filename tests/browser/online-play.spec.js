@@ -66,7 +66,7 @@ test('real queue pairs two authenticated browsers automatically and shows each s
   await expect(pa.locator('#search-self-avatar img')).toHaveAttribute('src',aa);
   await expect(pa.locator('#online-search-status')).toHaveText('Searching for a real opponent…');
   await expect(pa.locator('#search-compatibility')).toContainText('same match type and time control');
-  await expect(pa.locator('#search-countdown')).toHaveText(/^Search time remaining: [0-2]:[0-5][0-9]$/);
+  await expect(pa.locator('#search-countdown')).toHaveCount(0);
   await preview(pa,'test-results/online-search.png');
   // Two real accounts, mismatched presets: both tickets must wait.
   const secondJoin=pb.waitForResponse(r=>r.url().endsWith('/api/v1/matchmaking/join')&&r.status()===200);

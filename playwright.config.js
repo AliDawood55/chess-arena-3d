@@ -1,5 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
-const origin='http://127.0.0.1:5173';
+const webPort=process.env.ARENA_BROWSER_PORT||'5273';
+const apiPort=process.env.ARENA_TEST_PORT||'3107';
+if(!/^[0-9]{4,5}$/.test(webPort)||!/^[0-9]{4,5}$/.test(apiPort))throw Error('Invalid test port');
+const origin='http://127.0.0.1:'+webPort;
+process.env.ARENA_TEST_ORIGIN=origin;
+process.env.ARENA_TEST_PORT=apiPort;
 // Full-suite phases run in independent Playwright processes, and therefore
 // independent API processes. Keep the real registration budget enabled.
 const suite=process.env.ARENA_BROWSER_SUITE;
@@ -15,7 +20,7 @@ export default defineConfig({
   reporter:process.env.CI?'line':'list',
   use:{...devices['Desktop Chrome'],baseURL:origin,launchOptions:{args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}},
   webServer:[
-    {command:'npm run dev:api',url:'http://127.0.0.1:3000/api/v1/health',env:{APP_ORIGIN:origin,PORT:'3000',API_HOST:'127.0.0.1',NODE_ENV:'test',ARENA_RANKED_ENABLED:'1'},reuseExistingServer:false,timeout:60000},
-    {command:'npm run dev --workspace=@arena/web -- --host 127.0.0.1 --strictPort',url:origin,reuseExistingServer:false,timeout:60000}
+    {command:'npm run dev:api',url:'http://127.0.0.1:'+apiPort+'/api/v1/health',env:{APP_ORIGIN:origin,PORT:apiPort,API_HOST:'127.0.0.1',NODE_ENV:'test',ARENA_RANKED_ENABLED:'1'},reuseExistingServer:false,timeout:60000},
+    {command:'npm run dev --workspace=@arena/web -- --host 127.0.0.1 --strictPort --port '+webPort,url:origin,reuseExistingServer:false,timeout:60000}
   ]
 });

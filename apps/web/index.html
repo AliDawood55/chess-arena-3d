@@ -19,6 +19,7 @@
     </section>
   </header>
   <section id="dashboard" class="dashboard" aria-labelledby="lobby-title">
+    <button id="mobile-page-back" class="subtle mobile-page-back" type="button" hidden>Back to play</button>
     <section id="unfinished-matches" class="lobby-panel unfinished-matches" aria-labelledby="unfinished-heading" hidden>
       <div class="section-heading compact unfinished-heading-row">
         <div><span class="eyebrow" id="unfinished-kicker"></span><h2 id="unfinished-heading" tabindex="-1"></h2></div>
@@ -52,6 +53,7 @@
             <span id="friend-label">Play with a friend</span><small id="friend-access">Checking your account…</small>
           </button>
         </div>
+        <button id="mobile-game-settings" data-mobile-page="settings" class="subtle mobile-game-settings" type="button" hidden>Game settings</button>
         <button id="pwa-install" class="subtle" type="button" aria-expanded="false" aria-controls="pwa-help" hidden>Install game</button>
         <p id="pwa-help" class="muted" role="status" hidden></p>
       </div>
@@ -60,6 +62,7 @@
     <section id="invite-notice" class="invite-notice" hidden aria-label="Private invitation">
       <div><strong>Your friend has invited you.</strong><p class="muted">Sign in to accept the private match or open a saved game. The invitation is not redeemed automatically.</p></div><button id="invite-enter" type="button">Open invitation</button>
     </section>
+    <section id="local-resume-card" class="lobby-panel local-resume-card" hidden><div><strong>Saved local match</strong><p id="local-resume-detail" class="muted"></p></div><button id="local-resume" type="button">Resume match</button></section>
     <div class="match-choices">
       <h2>Match settings</h2>
       <div class="display-options">
@@ -122,6 +125,13 @@
       </section>
       <footer>CHESS ARENA &middot; ROYAL EDITION &middot; <a href="/engine/stockfish-19.0.2/NOTICE.txt">Stockfish GPLv3 &amp; source</a> &middot; <a href="/engine/stockfish-19.0.2/source.tar.gz">Engine source</a> &middot; <a href="/engine/stockfish-19.0.2/nn-61e7af4bb97d.nnue">Lite network</a></footer>
   </section>
+  <nav id="mobile-nav" class="mobile-nav" aria-label="Arena navigation" hidden>
+    <button type="button" data-mobile-page="play" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 17h12c0-7 2-12-8-15l.5 3L4 11l2 3 5-2c-.2 2-3 3-5 5Z"/></svg><span>Play</span></button>
+    <button type="button" data-mobile-page="games"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>My games</span></button>
+    <button type="button" data-mobile-page="gallery"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 21-10-12 5-6h10l5 6-10 12ZM2 9h20M7 3l5 18 5-18"/></svg><span>Gallery</span></button>
+    <button type="button" data-mobile-page="more"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span>More</span></button>
+  </nav>
+  <dialog id="mobile-service-dialog" class="auth-dialog mobile-service-dialog" aria-labelledby="mobile-service-title"><h2 id="mobile-service-title">Connection interrupted</h2><p id="mobile-service-description">Connect to continue with this online feature.</p><div class="mobile-service-actions"><form method="dialog"><button class="subtle" type="submit">Close</button></form><button id="mobile-service-retry" type="button">Try again</button></div></dialog>
   <section id="match-screen" class="match-screen" aria-label="Chess match" hidden>
     <div id="scene" tabindex="0" role="application" aria-label="Chessboard. Use arrows to move, Enter to select and Escape to clear."></div>
     <div id="flat-scene" hidden><div class="flat-shell"><div class="flat-playfield"><div class="flat-capture-tray" data-captured-color="b" role="group" aria-label="Captured black pieces"></div><div id="flat-grid" dir="ltr" role="grid" aria-label="2D chessboard. Use arrow keys to navigate and Enter or Space to play."></div><div class="flat-capture-tray" data-captured-color="w" role="group" aria-label="Captured white pieces"></div></div><p id="flat-note" role="status" hidden></p></div></div>
@@ -147,6 +157,7 @@
         <button id="opponent-profile-link" type="button" class="subtle" aria-label="View player profile" hidden><span id="opponent-avatar" class="seat-avatar"></span><strong id="opponent-name" dir="auto"></strong></button>
         <div id="seats" hidden><span id="seat-w"></span><span id="seat-b"></span></div>
         <div id="match-clocks" role="group" aria-label="Match clocks" hidden><button class="clock-value" id="white-clock-box" type="button" aria-label="White chess clock" disabled><span id="white-seat">White</span> <span id="white-clock" role="timer" aria-live="off" aria-label="White time">—</span><span class="clock-press-label" hidden>PRESS</span></button><button class="clock-value" id="black-clock-box" type="button" aria-label="Black chess clock" disabled><span id="black-seat">Black</span> <span id="black-clock" role="timer" aria-live="off" aria-label="Black time">—</span><span class="clock-press-label" hidden>PRESS</span></button></div>
+        <div id="arena-skin-banner" class="arena-skin-banner" hidden aria-live="polite" aria-atomic="true"><span class="arena-skin-jewel" aria-hidden="true"></span><div><small>ROYAL SHOWCASE</small><strong data-skin-name dir="auto"></strong><span data-skin-owner dir="auto"></span></div></div>
       </div>
       <div id="local-actions">
         <button id="undo" aria-label="Undo" title="Undo">
@@ -261,7 +272,7 @@
   <dialog id="online-search-dialog" class="auth-dialog online-search-dialog" aria-labelledby="online-search-title">
     <span class="eyebrow">LIVE ONLINE / ROYAL ARENA</span>
     <h2 id="online-search-title">Find a real opponent</h2><p id="search-competition" class="mode-label"></p>
-    <div class="online-pair"><div class="online-person"><span id="search-self-avatar" class="account-avatar search-avatar" aria-hidden="true"></span><strong id="search-self-name" dir="auto"></strong><span class="muted">You</span></div><span class="online-versus" aria-hidden="true">VS</span><div class="online-person"><span class="search-avatar search-placeholder" aria-hidden="true">?</span><strong>Opponent</strong><span class="muted">Waiting</span></div></div>
+    <div class="online-pair"><div class="online-person"><span id="search-self-avatar" class="account-avatar search-avatar" aria-hidden="true"></span><strong id="search-self-name" dir="auto"></strong><span class="muted">You</span></div><span class="online-versus" aria-hidden="true">VS</span><div class="search-roster-window"><div id="search-roster" class="online-person"><span id="search-opponent-avatar" class="search-avatar search-placeholder" aria-hidden="true">?</span><strong id="search-opponent-name" dir="auto">Opponent</strong><span id="search-roster-caption" class="muted">Waiting for players</span></div></div></div>
     <div class="online-search-indicator" aria-hidden="true"><span></span><span></span><span></span></div>
     <p class="online-time-control" id="search-time-control" dir="ltr"></p>
     <p id="online-search-status" role="status" aria-live="polite"></p>
@@ -280,7 +291,7 @@
       <button id="auth-submit" type="submit">Sign in</button>
       <section id="social-auth" class="social-auth" aria-label="Social sign-in options" hidden>
         <p class="social-divider"><span>Or continue with a social account</span></p>
-        <button type="button" class="social-provider social-google" id="social-login-google" disabled><span aria-hidden="true">G</span> <span>Continue with Google</span></button>
+        <button type="button" class="social-provider social-google" id="social-login-google" disabled><svg class="social-google-mark" aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 48 48"><path fill="#4285F4" d="M43.61 24.46c0-1.36-.12-2.66-.35-3.92H24v7.42h11a9.4 9.4 0 0 1-4.08 6.16v5h6.6c3.86-3.55 6.09-8.78 6.09-14.66z"/><path fill="#34A853" d="M24 44c5.5 0 10.12-1.82 13.5-4.88l-6.58-5C29.1 35.33 26.78 36 24 36c-5.31 0-9.82-3.58-11.42-8.4H5.79v5.16A20 20 0 0 0 24 44z"/><path fill="#FBBC05" d="M12.58 27.6a12 12 0 0 1 0-7.2v-5.16H5.79a20 20 0 0 0 0 17.52l6.79-5.16z"/><path fill="#EA4335" d="M24 12c3 0 5.69 1.03 7.8 3.05l5.86-5.86C34.1 5.88 29.49 4 24 4A20 20 0 0 0 5.79 15.24l6.79 5.16C14.18 15.58 18.69 12 24 12z"/></svg> <span>Continue with Google</span></button>
         <button type="button" class="social-provider social-facebook" id="social-login-facebook" disabled><span aria-hidden="true">f</span> <span>Continue with Facebook</span></button>
         <p id="social-auth-status" class="muted" role="status"></p>
       </section>
