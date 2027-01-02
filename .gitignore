@@ -27,3 +27,7 @@ test-results/
 
 /.combined-pwa/
 /.combined-backend/
+
+# Generated Android hybrid application payload.
+/apps/web/dist-native-hybrid/
+/mobile/android/app/src/debug/assets/hybrid/

@@ -1,0 +1,12 @@
+FROM arena-distributed-api:local
+USER root
+COPY native-auth/package.json native-auth/package-lock.json /opt/arena-native-auth/
+RUN npm ci --prefix /opt/arena-native-auth --omit=dev --ignore-scripts --no-audit --no-fund \
+ && ln -s /opt/arena-native-auth/node_modules/google-auth-library /app/node_modules/google-auth-library
+RUN rm -rf /app/apps/api/dist /app/apps/api/migrations
+COPY --chown=node:node api/dist /app/apps/api/dist
+COPY --chown=node:node api/migrations /app/apps/api/migrations
+COPY --chown=node:node api/migrate.mjs /app/apps/api/scripts/migrate.mjs
+USER node
+ENV NODE_ENV=production
+CMD ["node","apps/api/dist/main.js"]

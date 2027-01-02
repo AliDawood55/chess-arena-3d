@@ -5,6 +5,7 @@ blender -b --python-exit-code 1 --python assets/blender/generate_royal_arena.py
 from pathlib import Path
 import math
 import json
+import sys
 import bpy
 from mathutils import Vector
 
@@ -13,6 +14,7 @@ if not bpy.app.background:
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "apps" / "web" / "public" / "models" / "royal"
 SOURCE = ROOT / "assets" / "models" / "generated"
+HALL_ONLY = "--hall-only" in (sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else [])
 OUT.mkdir(parents=True, exist_ok=True)
 SOURCE.mkdir(parents=True, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -167,6 +169,7 @@ def join_parts(name,parts):
     return o
 
 def export(name,objects):
+    if HALL_ONLY and name != "hall": return
     bpy.ops.object.select_all(action='DESELECT')
     for o in objects:o.select_set(True)
     bpy.context.view_layer.objects.active=objects[0]
@@ -287,14 +290,14 @@ add(cylinder('Dais upper',5.95,.16,(0,0,-.49),alabaster,96))
 for r in [5.45,5.84]:
     add(ring('Dais gold inlay',r,.018,-.402,gold))
 # Hall modules stay beyond the playable board and out of the close camera.
-for x in [-7,7]:
-    for y in [3.9]:
+for x in [-8.9,8.9]:
+    for y in [5.6]:
         add(cylinder('Marble column',.34,5.4,(x,y,2.22),alabaster))
         for z in [-.35,-.20,4.82,4.98]:
             add(cylinder('Gilt capital',.48,.12,(x,y,z),gold))
         add(box('Column plinth',(.95,.95,.49),(x,y,-.55),alabaster,.045))
 for cx in [-5.2,0,5.2]:
-    coords=[(cx+2.25*math.cos(i*math.pi/32),9.6,4.3+2.25*math.sin(i*math.pi/32)) for i in range(33)]
+    coords=[(cx+2.25*math.cos(i*math.pi/32),14.8,4.3+2.25*math.sin(i*math.pi/32)) for i in range(33)]
     add(tube('Gilt arch',coords,.09,gold))
     add(tube('Arch inner fillet',[(cx+.92*(x-cx),y,4.3+.92*(z-4.3)) for x,y,z in coords],.028,gold))
 paving=material('Hall | satin marble',(.70,.59,.53),.09,.43)
@@ -303,16 +306,31 @@ floor=add(box('Hall pavement',(100,100,.24),(0,0,-.91),paving,0))
 for loop in floor.data.uv_layers.active.data:
     loop.uv *= 18
 for z in [-.68,-.44]:
-    add(box('Apse moulding',(44,.38,.075),(0,10.29,z),gold,.02))
-add(box('Apse wall',(44,.35,11),(0,10.6,4.7),alabaster,.04))
+    add(box('Apse moulding',(44,.38,.075),(0,15.49,z),gold,.02))
+add(box('Apse wall',(44,.35,11),(0,15.8,4.7),alabaster,.04))
+# Set the architecture deeper into the court; keep the central dais intact.
+# Low relief, a continuous cornice and wider side piers give the apse depth.
+for cx in [-5.2,0,5.2]:
+    add(box('Apse recessed field',(4.55,.13,6.7),(cx,15.48,2.7),pale,.06))
+    for x in [cx-2.33,cx+2.33]:
+        add(box('Recess gilt stile',(.075,.08,6.7),(x,15.34,2.7),gold,.01))
+for z in [6.9,7.18]:
+    add(box('Gallery cornice',(44,.48,.13),(0,15.39,z),gold,.025))
+add(box('Gallery entablature',(44,.40,.22),(0,15.48,7.04),alabaster,.025))
+for x in [-11.2,11.2]:
+    add(box('Outer pilaster',(.85,.53,7.35),(x,15.25,2.9),alabaster,.05))
+    for z in [-.56,6.4]:
+        add(box('Pilaster collar',(1.05,.65,.16),(x,15.19,z),gold,.025))
+for radius in [7.8,9.6]:
+    add(ring('Court floor inlay',radius,.012,-.783,gold))
 for x in [-7.45,-2.6,2.6,7.45]:
-    add(cylinder('Arcade shaft',.31,5,(x,9.6,1.75),alabaster))
+    add(cylinder('Arcade shaft',.31,5,(x,14.8,1.75),alabaster))
     for z in [-.56,-.34,4.13,4.3]:
-        add(cylinder('Arcade collar',.46,.12,(x,9.6,z),gold))
+        add(cylinder('Arcade collar',.46,.12,(x,14.8,z),gold))
 for x in [-5.2,0,5.2]:
     def cloth(i,t):
         u=i/16-1
-        return (x+1.04*u,9.38+.074*math.cos(11*u+t)-.12*t,4.09-t*(4.40-.64*abs(u)))
+        return (x+1.04*u,14.58+.074*math.cos(11*u+t)-.12*t,4.09-t*(4.40-.64*abs(u)))
     verts=[cloth(i,t) for t in (0,1) for i in range(33)]
     add(smooth(mesh('Velvet standard',verts,[(i,i+33,i+34,i+1) for i in range(32)],velvet)))
     for i in [1,31]:
@@ -320,12 +338,12 @@ for x in [-5.2,0,5.2]:
     for t in [.91,.98]:
         add(tube('Chevron',[cloth(i,t) for i in range(33)],.022,gold))
     crown=[(-.47,.27),(-.22,0),(0,.43),(.22,0),(.47,.27),(.35,-.27),(-.35,-.27),(-.47,.27)]
-    add(tube('Crown embroidery',[(x+dx,9.16,1.24+dz) for dx,dz in crown],.047,gold))
-    add(sphere('Heart ruby',(x,9.15,1.17),(.105,.06,.13),gem))
+    add(tube('Crown embroidery',[(x+dx,14.36,1.24+dz) for dx,dz in crown],.047,gold))
+    add(sphere('Heart ruby',(x,14.35,1.17),(.105,.06,.13),gem))
 
-    add(box('Banner rail',(1.70,.12,.13),(x,9.49,4.09),gold,.025))
-for x in [-5.85,5.85]:
-    y=3.35
+    add(box('Banner rail',(1.70,.12,.13),(x,14.69,4.09),gold,.025))
+for x in [-7.6,7.6]:
+    y=6.1
     add(cylinder('Brazier pedestal',.27,2.04,(x,y,.22),alabaster))
     add(sphere('Brazier bowl',(x,y,1.26),(.49,.49,.23),gold))
     for height in [-.71,1.04]:
@@ -380,6 +398,10 @@ shaft.rotation_euler=Vector((.75,.4,-1)).to_track_quat('-Z','Y').to_euler()
 cam=bpy.data.cameras.new('Royal hero');camera=bpy.data.objects.new('Royal hero',cam);lights.objects.link(camera)
 camera.location=(0,-15.6,9.4);camera.rotation_euler=(Vector((0,0,.25))-camera.location).to_track_quat('-Z','Y').to_euler()
 cam.lens=42;scene.camera=camera
+# Two mirrored inspection cameras for the editable Blender scene.
+for side,sign in [('White',-1),('Black',1)]:
+    data=bpy.data.cameras.new(side+' player view');view=bpy.data.objects.new(side+' player view',data);lights.objects.link(view)
+    view.location=(0,sign*13.4,12.6);view.rotation_euler=(Vector((0,0,.44))-view.location).to_track_quat('-Z','Y').to_euler();data.lens=38
 scene.world=bpy.data.worlds.new('Daylight gallery');scene.world.color=(.65,.56,.46)
 scene.render.resolution_x=1440;scene.render.resolution_y=900;scene.render.resolution_percentage=100
 for screen in bpy.data.screens:
